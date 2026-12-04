@@ -5,10 +5,15 @@
 //   VERIFIED primary email, so an attacker who registers a Clerk account with
 //   someone else's email cannot hijack the invite.
 //
-// CHANGE (this pass): invite / activate / revoke are transactions with a
-// REQUIRED audit. Revoke refuses to remove your own access or the last active
-// Super Admin (guarded by a roster lock against two Super Admins revoking
-// each other at once). Input is validated.
+// invite / activate / revoke are transactions with a REQUIRED audit. Revoke
+// refuses to remove your own access or the last active Super Admin (guarded
+// by a roster lock against two Super Admins revoking each other at once).
+//
+// FIXES (production):
+//   - Activation refuses a Clerk user who already has a Member record
+//     (rule: a Member/Admin can never be staff).
+//   - Two parallel /staff/me calls on first sign-in no longer return a false
+//     404 to the second call.
 
 import { clerkClient } from "@clerk/express";
 import StaffAccount from "../models/StaffAccount.js";
@@ -19,13 +24,14 @@ import { httpError } from "../utils/httpError.js";
 import Member from "../models/Member.js";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const OBJECT_ID = /^[a-f\d]{24}$/i;
 
 const sendError = (res, label, error) => {
   if (error.statusCode) {
     return res.status(error.statusCode).json({ success: false, message: error.message });
   }
-  console.error(`${label} error:`, error.message);
+  console.error(`${label} error:`, error);
   return res.status(500).json({ success: false, message: "Server error" });
 };
 
@@ -45,6 +51,15 @@ export const getStaffProfile = async (req, res) => {
       return res.status(200).json({
         success: true,
         staff: req.staff,
+      });
+    }
+
+    // A2. A Member / Admin can never become staff. Not an error for the
+    //     frontend: this user is simply not staff.
+    if (req.member) {
+      return res.status(404).json({
+        success: false,
+        message: "Staff profile not found",
       });
     }
 
@@ -68,6 +83,12 @@ export const getStaffProfile = async (req, res) => {
     //    This must be checked BEFORE revoked access so a revoked
     //    staff member can be legitimately re-invited.
     const activated = await runInTransactionWithRetry(async (session) => {
+      // Re-check inside the transaction: a Member may have been created
+      // after protect ran.
+      if (await Member.exists({ clerkUserId: req.clerkUserId }).session(session)) {
+        throw httpError(409, "This account is a society member and cannot be activated as staff.");
+      }
+
       const pending = await StaffAccount.findOne({
         email: normalizedEmail,
         clerkUserId: null,
@@ -106,6 +127,16 @@ export const getStaffProfile = async (req, res) => {
         success: true,
         staff: activated,
       });
+    }
+
+    // C2. A parallel request may have just activated this account.
+    const nowActive = await StaffAccount.findOne({
+      clerkUserId: req.clerkUserId,
+      active: true,
+    }).select("-__v");
+
+    if (nowActive) {
+      return res.status(200).json({ success: true, staff: nowActive });
     }
 
     // D. No pending invitation.
@@ -164,8 +195,7 @@ export const inviteStaff = async (req, res) => {
         throw httpError(400, "An active staff account already exists for this email");
       }
 
-
-            // Staff and members are separate by design (a staff login never gets a
+      // Staff and members are separate by design (a staff login never gets a
       // member dashboard). Refuse an email that already belongs to a member.
       if (await Member.exists({ email: normalizedEmail }).session(session)) {
         throw httpError(409, "This email belongs to a society member. Staff accounts need a separate email.");

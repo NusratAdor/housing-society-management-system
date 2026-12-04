@@ -12,19 +12,26 @@ import { motion } from "framer-motion";
 import { useAppContext } from "../context/AppContext";
 import { toast } from "react-hot-toast";
 import { ChevronRight, Users } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import usePageTitle from "../hooks/usePageTitle";
 
-const CATEGORY_LABELS = {
-  adviser:                "Advisers",
-  formerChairman:         "Former Chairmen",
-  formerGeneralSecretary: "Former General Secretaries",
-  executiveCommittee:     "Executive Committee",
+import { cloudinaryImage, IMG } from "../utils/cloudinary";
+
+// Categories with a list page → their Navbar "About" menu label.
+const LISTED_CATEGORY_NAV_KEY = {
+  adviser:                "aboutMenu.advisoryCommittee",
+  formerChairman:         "aboutMenu.formerPresident",
+  formerGeneralSecretary: "aboutMenu.formerSecretary",
+  executiveCommittee:     "aboutMenu.executiveCommittee",
 };
 
 const CommitteeMemberDetail = () => {
   const { axios } = useAppContext();
   const { id }    = useParams();
   const navigate  = useNavigate();
+  const { t, i18n } = useTranslation("about");
+  const { t: tc } = useTranslation("common");
+  const { t: tn } = useTranslation("navbar");
 
   const [member,  setMember]  = useState(null);
   const [loading, setLoading] = useState(true);
@@ -39,18 +46,19 @@ const CommitteeMemberDetail = () => {
         if (data.success) {
           setMember(data.member);
         } else {
-          toast.error(data.message || "Member not found");
-          navigate("/about-us");
+          toast.error(data.message || i18n.t("about:committee.notFound"));
+          navigate("/about-us", { replace: true });
         }
-      } catch {
-        toast.error("Error loading member. Please try again.");
-        navigate("/about-us");
+      } catch (err) {
+        const status = err?.response?.status;
+        toast.error(i18n.t(status === 400 || status === 404 ? "about:committee.notFound" : "about:committee.loadError"));
+        navigate("/about-us", { replace: true });
       } finally {
         setLoading(false);
       }
     };
     fetchMember();
-  }, [id, navigate, axios]);
+  }, [id, navigate, axios, i18n]);
 
   if (loading) {
     return (
@@ -62,7 +70,8 @@ const CommitteeMemberDetail = () => {
 
   if (!member) return null;
 
-  const categoryLabel = CATEGORY_LABELS[member.category] || "About Us";
+  const navKey = LISTED_CATEGORY_NAV_KEY[member.category];
+  const categoryLabel = navKey ? tn(navKey) : tc("breadcrumb.aboutUs");
   const categoryPath = {
     adviser: "/about-us/advisers",
     formerChairman: "/about-us/former-chairman",
@@ -75,15 +84,15 @@ const CommitteeMemberDetail = () => {
 
       {/* Hero */}
       <div className="relative w-full overflow-hidden">
-        <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.png')] bg-cover bg-center" />
+        <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.webp')] bg-cover bg-center" />
         <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/55 to-black/75" />
 
         <div className="relative z-10 max-w-3xl mx-auto px-4 md:px-8 py-16 md:py-20 flex flex-col items-center text-center">
-          <nav aria-label="Breadcrumb" className="mb-5">
+          <nav aria-label={tc("breadcrumb.label")} className="mb-5">
             <ol className="flex items-center justify-center gap-1.5 text-base flex-wrap">
               <li>
                 <Link to="/" className="text-white/70 hover:text-white font-outfit font-medium transition-colors">
-                  Home
+                  {tc("breadcrumb.home")}
                 </Link>
               </li>
               <li className="flex items-center gap-1.5">
@@ -124,7 +133,7 @@ const CommitteeMemberDetail = () => {
           <div className="p-6 md:p-10 flex flex-col items-center text-center">
             <div className="w-32 h-32 rounded-full overflow-hidden border border-gray-100 bg-gray-50 mb-5">
               {member.photo ? (
-                <img src={member.photo} alt={member.name} className="w-full h-full object-cover" />
+                <img src={cloudinaryImage(member.photo, IMG.avatar)} alt={member.name} className="w-full h-full object-cover" />
               ) : (
                 <div className="w-full h-full flex items-center justify-center">
                   <Users className="h-10 w-10 text-gray-300" />

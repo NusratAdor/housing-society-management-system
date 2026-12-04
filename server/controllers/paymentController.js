@@ -30,7 +30,7 @@ import {
 } from "../services/paymentService.js";
 import axiosLib from "axios";
 import { validatePaymentSelection } from "../services/paymentValidationService.js";
-import { verifySSLCommerzPayment } from "../services/sslCommerzService.js";
+import { recordGatewayConfirmation } from "../services/sslCommerzService.js";
 
 import {
   getMemberFullDashboardData,
@@ -52,6 +52,14 @@ export const getDueBreakdown = async (req, res) => {
     }
 
     const data = await getMemberFullDashboardData(member._id);
+
+//     {
+//   "success": true,
+//   "monthlyDues": [...],
+//   "extraCharges": [...],
+//   "totalDue": 3500,
+//   "advanceBalance": 200
+// }
 
     return res.status(200).json({ success: true, ...data });
   } catch (error) {
@@ -83,6 +91,21 @@ export const getMemberPayments = async (req, res) => {
   }
 };
 
+// {
+//   "success": true,
+//   "payments": [
+//     {
+//       "_id": "...",
+//       "amount": 2500,
+//       "status": "confirmed",
+//       "transactionId": "TX-...",
+//       "createdAt": "..."
+//     }
+//   ]
+// }
+
+
+
 // ─── GET /api/payments/me/history ─────────────────────────────────────────────
 
 export const getMemberHistory = async (req, res) => {
@@ -112,6 +135,11 @@ export const getMemberHistory = async (req, res) => {
     return res.status(500).json({ success: false, message: "Server error" });
   }
 };
+
+// {
+//   "success": true,
+//   "history": [ ... ]
+// }
 
 // ─── GET /api/payments/:id/allocations ───────────────────────────────────────
 
@@ -160,6 +188,16 @@ export const getPaymentAllocations = async (req, res) => {
   }
 };
 
+
+// {
+//   "success": true,
+//   "payment": { ... },
+//   "monthlyAllocations": [...],
+//   "extraAllocations": [...],
+//   "advanceUsed": 0
+// }
+
+
 // ─── POST /api/payments/create ────────────────────────────────────────────────
 // Creates an SSLCommerz payment session.
 //
@@ -169,8 +207,8 @@ export const getPaymentAllocations = async (req, res) => {
 //   advanceAmount       (Number)        — optional extra to bank as credit
 
 export const createPaymentSession = async (req, res) => {
-  let payment = null;
-  let gatewayUrl = null;
+  let payment = null; // payment document not created in db
+  let gatewayUrl = null; // haven't received payment pages link yet
 
   try {
     const {
@@ -178,6 +216,10 @@ export const createPaymentSession = async (req, res) => {
       selectedExtraIds = [],
       advanceAmount = 0,
     } = req.body;
+
+//  { 
+// selectedMonthlyIds: ["m_aug", "m_sep"], 
+// selectedExtraIds: ["e_gate"], advanceAmount: 200 }
 
     if (
       !Array.isArray(selectedMonthlyIds) ||
@@ -227,6 +269,12 @@ export const createPaymentSession = async (req, res) => {
       });
     }
 
+//     if there is a already a pending payment then --
+//     {
+//   "success": false,
+//   "message": "You already have a payment in progress..."
+// }
+
     let validationResult;
     try {
       validationResult = await validatePaymentSelection({
@@ -235,12 +283,29 @@ export const createPaymentSession = async (req, res) => {
         selectedExtraIds,
         advanceAmount,
       });
+
+
+// validationResult = {
+//   totalAmount: 1400,
+//   selectedMonthly: [
+//     { _id: "m_aug", month: 8, year: 2026, amount: 500, status: "Unpaid" },
+//     { _id: "m_sep", month: 9, year: 2026, amount: 500, status: "Unpaid" }
+//   ],
+//   selectedExtra: [
+//     { _id: "e_gate", amount: 200, status: "Unpaid" }
+//   ],
+//   extraChargeAmounts: { "e_gate": 200 },
+//   advanceAmount: 200
+// }
+
+
     } catch (validationError) {
       return res.status(400).json({
         success: false,
         message: validationError.message,
       });
     }
+
 
     const {
       totalAmount,
@@ -249,6 +314,8 @@ export const createPaymentSession = async (req, res) => {
       extraChargeAmounts,
       advanceAmount: verifiedAdvanceAmount,
     } = validationResult;
+
+
 
     const storeId = process.env.SSLCOMMERZ_STORE_ID?.trim();
     const storePass = process.env.SSLCOMMERZ_STORE_PASS?.trim();
@@ -262,6 +329,10 @@ export const createPaymentSession = async (req, res) => {
     }
 
     const tranId = `TX-${Date.now()}-${String(member._id).slice(-6)}`;
+
+    // tranId: "TX-1732512345678-2345ab" (timestamp + member._id's last 6 digits)
+
+  
     payment = await Payment.create({
       member: member._id,
       amount: totalAmount,
@@ -275,6 +346,18 @@ export const createPaymentSession = async (req, res) => {
       pendingExtraAmounts: extraChargeAmounts,
     });
 
+
+//  { 
+// _id: "65f300000000000000001111", 
+// amount: 1400, 
+// advanceAmount: 200, 
+// transactionId: "TX-1732512345678-2345ab", 
+// status: "pending", 
+// pendingMonthlyIds: ["m_aug", "m_sep"],
+// pendingExtraIds: ["e_gate"], 
+// pendingExtraAmounts: { "e_gate": 200 } 
+// }
+
     const isLive = process.env.SSLCOMMERZ_IS_LIVE === "true";
     const sslGatewayUrl = isLive
       ? "https://securepay.sslcommerz.com/gwprocess/v4/api.php"
@@ -283,7 +366,7 @@ export const createPaymentSession = async (req, res) => {
     const fields = [
       `store_id=${storeId}`,
       `store_passwd=${encodeURIComponent(storePass)}`,
-      `total_amount=${totalAmount.toFixed(2)}`,
+      `total_amount=${totalAmount.toFixed(2)}`, // "1400.00" (toFixed(2))
       `currency=BDT`,
       `tran_id=${tranId}`,
       `success_url=${BACKEND}/payment/success`,
@@ -297,7 +380,7 @@ export const createPaymentSession = async (req, res) => {
       `num_of_item=${Math.max(
         selectedMonthly.length + selectedExtra.length,
         1,
-      )}`,
+      )}`,  //Math.max(2 + 1, 1) = 3 ; if only advance Payment then it will be 1
       `cus_name=${encodeURIComponent(member.name)}`,
       `cus_email=${encodeURIComponent(member.email)}`,
       `cus_phone=${encodeURIComponent(member.phone || "")}`,
@@ -310,6 +393,52 @@ export const createPaymentSession = async (req, res) => {
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       timeout: 15000,
     });
+    // sends form data to SSLCommerz with a 15-second timeout
+
+// sslResponse = {
+//   status: 200,
+//   statusText: "OK",
+//   headers: { /* HTTP response headers */ },
+//   data: {
+//     status: "SUCCESS",
+//     failedreason: "",
+//     sessionkey: "9A8B7C6D5E4F3A2B1C0D9E8F7A6B5C4D",
+//     gw: {
+//       visa: "https://sandbox.sslcommerz.com/gwprocess/v4/image/gw/visa.png",
+//       master: "https://sandbox.sslcommerz.com/gwprocess/v4/image/gw/master.png",
+//       amex: "https://sandbox.sslcommerz.com/gwprocess/v4/image/gw/amex.png",
+//       internetbanking: "https://sandbox.sslcommerz.com/gwprocess/v4/image/gw/dbbl.png",
+//       mobilebanking: "https://sandbox.sslcommerz.com/gwprocess/v4/image/gw/bkash.png"
+//     },
+//     redirectGatewayURL: "https://sandbox.sslcommerz.com/gwprocess/v4/gw.php?Q=PAY&SESSIONKEY=9A8B7C6D5E4F3A2B1C0D9E8F7A6B5C4D",
+//     directPaymentURLBank: "",
+//     directPaymentURLCard: "",
+//     directPaymentURL: "",
+//     redirectGatewayURLFailed: "",
+//     GatewayPageURL: "https://sandbox.sslcommerz.com/EasyCheckOut/testcde9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+//     storeBanner: "",
+//     storeLogo: "",
+//     store_name: "Your Society Store",
+//     desc: [
+//       /* পেমেন্ট মেথডগুলোর বিস্তারিত তালিকা */
+//     ],
+//     is_direct_pay_enable: "0"
+//   }
+// }
+
+
+
+// if session failed then sslResponse will be
+// {
+//   status: 200,
+//   statusText: "OK",
+//   data: {
+//     status: "FAILED",
+//     failedreason: "Store Credential Error Or Store is De-active",
+//     sessionkey: "",
+//     GatewayPageURL: ""
+//   }
+// }
 
     if (
       sslResponse.data.status !== "SUCCESS" ||
@@ -341,6 +470,14 @@ export const createPaymentSession = async (req, res) => {
       url: gatewayUrl,
       paymentId: String(payment._id),
     });
+
+//     {
+//   "success": true,
+//   "url": "https://sandbox.sslcommerz.com/...",
+//   "paymentId": "65f300000000000000001111"
+// }
+
+
   } catch (error) {
     // Database-level one-active-payment protection.
     if (error?.code === 11000 && error?.keyPattern?.member) {
@@ -389,111 +526,22 @@ export const createPaymentSession = async (req, res) => {
 // Anything else (failed/cancelled/invalid) is logged and ignored here.
 // Abandoned or failed sessions are cleaned up by the stale-pending expiry
 // (paymentJobs) or by an admin Reject.
+// The logic lives in sslCommerzService.recordGatewayConfirmation, shared
+// with the /payment/success redirect (backup channel if the IPN is lost).
 
 export const paymentCallback = async (req, res) => {
   const { tran_id, status, val_id } = req.body ?? {};
 
-  if (typeof tran_id !== "string" || !tran_id.trim()) {
-    console.error("[IPN] Missing or invalid tran_id in callback");
-    return res.status(400).send("MISSING_TRAN_ID");
-  }
-
-  console.info(
-    `[IPN] Received callback for tran_id: ${tran_id}, status: ${status}`,
-  );
-
   try {
-    const payment = await Payment.findOne({ transactionId: tran_id });
-
-    if (!payment) {
-      console.error(`[IPN] No payment found for tran_id: ${tran_id}`);
-      return res.status(200).send("PAYMENT_NOT_FOUND");
-    }
-
-       // "failed" is allowed on purpose: the expiry job marks abandoned sessions
-    // failed. If the gateway later confirms real money for one, it must still
-    // be recorded. "rejected" (an admin decision) is never revived.
-    if (!["pending", "failed"].includes(payment.status)) {
-      console.info(
-        `[IPN] Payment ${tran_id} is "${payment.status}" — ignoring`,
-      );
-      return res.status(200).send("OK");
-    }
-
-    const successStatuses = ["VALID", "VALIDATED"];
-    if (!successStatuses.includes(status) || typeof val_id !== "string" || !val_id) {
-      console.info(
-        `[IPN] Payment ${tran_id}: non-success callback (status: ${status}) — no state change`,
-      );
-      return res.status(200).send("IGNORED");
-    }
-
-    let verificationResult;
-    try {
-      verificationResult = await verifySSLCommerzPayment({
-        valId: val_id,
-        tranId: tran_id,
-        expectedAmount: payment.amount,
-      });
-    } catch (verifyError) {
-      console.error(
-        `[IPN] Validation API error for ${tran_id}:`,
-        verifyError.message,
-      );
-      // 500 so the gateway retries this callback later.
-      return res.status(500).send("VALIDATION_API_ERROR");
-    }
-
-    if (!verificationResult.isValid) {
-      console.warn(
-        `[IPN] Payment ${tran_id} failed gateway validation — no state change:`,
-        verificationResult.reason || verificationResult.validationData?.status,
-      );
-      return res.status(200).send("VALIDATION_FAILED");
-    }
-
-     let verified;
-    try {
-      verified = await Payment.findOneAndUpdate(
-        { _id: payment._id, status: { $in: ["pending", "failed"] } },
-        {
-          $set: {
-            gatewayValidationId: val_id,
-            status: "verified",
-            verifiedAt: new Date(),
-          },
-        },
-        { new: true },
-      );
-    } catch (error) {
-      // The member already started another payment, so reviving this one
-      // would break the one-active-payment index. Money WAS received.
-      if (error?.code === 11000) {
-        console.error(
-          `[IPN] MANUAL RECONCILIATION NEEDED: gateway confirmed ${tran_id} ` +
-            `(val_id ${val_id}) but the member has another active payment.`,
-        );
-        return res.status(200).send("MANUAL_RECONCILIATION_REQUIRED");
-      }
-      throw error;
-    }
-
-    if (verified) {
-      console.info(
-        `[IPN] Payment ${tran_id} verified by gateway — awaiting admin confirmation`,
-      );
-    } else {
-      console.info(
-        `[IPN] Payment ${tran_id} was no longer "pending" at verification time — skipped`,
-      );
-    }
-
-    return res.status(200).send("OK");
+    const { result, httpStatus } = await recordGatewayConfirmation({
+      tranId: tran_id,
+      status,
+      valId: val_id,
+      source: "IPN",
+    });
+    return res.status(httpStatus).send(result);
   } catch (error) {
-    console.error(
-      `[IPN] Unhandled error for tran_id ${tran_id}:`,
-      error.message,
-    );
+    console.error(`[IPN] Unhandled error for tran_id ${tran_id}:`, error.message);
     return res.status(500).send("ERROR");
   }
 };

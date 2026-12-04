@@ -16,7 +16,11 @@
   "sidebar": {
     "accountStatus": "Account status",
     "duesPaid": "Dues paid",
-    "duesPending": "Dues pending"
+    "duesPending": "Dues pending",
+    "community": "Community",
+    "gallery": "Gallery",
+    "memberSince": "Member since",
+    "memberVerified": "Member · Verified"
   },
   "header": {
     "welcome": "Welcome, {{name}}",

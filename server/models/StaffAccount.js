@@ -15,6 +15,10 @@ const staffAccountSchema = new mongoose.Schema(
     clerkUserId: {
       type: String,
       trim: true,
+      validate: {
+        validator: (value) => value == null || value.length > 0,
+        message: "Clerk user ID cannot be empty.",
+      },
     },
     email: {
       type: String,

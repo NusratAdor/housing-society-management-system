@@ -17,6 +17,7 @@ import { ArrowRight, CalendarDays, Images } from "lucide-react";
 import { formatDate } from "../utils/formatDate.js";
 import useScrollActive from "../hooks/useScrollActive";
 
+import { cloudinaryImage, IMG } from "../utils/cloudinary";
 const GalleryCard = ({ item, onClick, imageHeight = "h-[300px]", index = 0 }) => {
   const [cardRef, isActive] = useScrollActive(0.5);
 
@@ -34,7 +35,9 @@ const GalleryCard = ({ item, onClick, imageHeight = "h-[300px]", index = 0 }) =>
                  shadow-sm hover:shadow-lg transition-shadow duration-300"
     >
       <img
-        src={item.image}
+        src={cloudinaryImage(item.image, IMG.card)}
+        loading="lazy"
+        decoding="async"
         alt={item.title}
         className={`w-full ${imageHeight} object-cover block
                     transition-transform duration-[600ms] ease-out

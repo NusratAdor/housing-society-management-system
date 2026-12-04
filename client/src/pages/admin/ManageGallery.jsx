@@ -54,9 +54,15 @@ import {
 } from "@/components/ui/alert-dialog";
 
 import { useAppContext } from "../../context/AppContext";
+import { getApiErrorMessage } from "../../utils/apiError";
+import {
+  prepareImagesForUpload,
+  validateImageFile,
+} from "../../utils/prepareImageUpload";
 
 import usePageTitle from "../../hooks/usePageTitle";
 
+import { cloudinaryImage, IMG } from "../../utils/cloudinary";
 const ManageGallery = () => {
   const { axios, getToken } = useAppContext();
   usePageTitle("Manage Gallery");
@@ -104,6 +110,15 @@ const ManageGallery = () => {
   const handleImages = (e) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
+    // FE-FIX-027: clear error before upload (same types as the backend).
+    const problem = files.map(validateImageFile).find(Boolean);
+    if (problem) {
+      toast.error(problem);
+      e.target.value = "";
+      return;
+    }
+    // Release the previous blob previews (memory).
+    imagePreviews.forEach((u) => u?.startsWith?.("blob:") && URL.revokeObjectURL(u));
     setFormData((prev) => ({ ...prev, images: files }));
     setImagePreviews(files.map((f) => URL.createObjectURL(f)));
   };
@@ -125,12 +140,23 @@ const ManageGallery = () => {
     }
 
     setLoading(true);
+
+    // FE-FIX-027: shrink phone photos before sending (one at a time).
+    let images;
+    try {
+      images = await prepareImagesForUpload(formData.images);
+    } catch (prepError) {
+      toast.error(prepError.message);
+      setLoading(false);
+      return;
+    }
+
     try {
       const token = await getToken();
       const payload = new FormData();
       payload.append("title", formData.title);
       payload.append("description", formData.description);
-      formData.images.forEach((file) => payload.append("images", file));
+      images.forEach((file) => payload.append("images", file));
 
       let res;
       if (formData._id) {
@@ -154,7 +180,7 @@ const ManageGallery = () => {
         setImagePreviews([]);
       }
     } catch (err) {
-      toast.error("Error saving item");
+      toast.error(getApiErrorMessage(err, "Error saving item"));
     } finally {
       setLoading(false);
     }
@@ -376,7 +402,8 @@ const ManageGallery = () => {
                 >
                   <div className="relative mb-3">
                     <img
-                      src={item.image}
+                      src={cloudinaryImage(item.image, IMG.card)}
+                      loading="lazy"
                       alt={item.title}
                       className="h-36 w-full object-cover rounded"
                     />

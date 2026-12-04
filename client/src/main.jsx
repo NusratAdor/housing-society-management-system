@@ -5,6 +5,7 @@ import App from "./App.jsx";
 import { BrowserRouter } from "react-router-dom";
 import { ClerkProvider } from "@clerk/clerk-react";
 import { AppProvider } from "./context/AppContext.jsx";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import "./i18n";
 
 // Import your Publishable Key
@@ -15,6 +16,7 @@ if (!PUBLISHABLE_KEY) {
 }
 
 createRoot(document.getElementById("root")).render(
+  <ErrorBoundary>
   <ClerkProvider
     publishableKey={PUBLISHABLE_KEY}
     signInUrl="/sign-in"
@@ -27,5 +29,6 @@ createRoot(document.getElementById("root")).render(
         <App />
       </AppProvider>
     </BrowserRouter>
-  </ClerkProvider>,
+  </ClerkProvider>
+  </ErrorBoundary>,
 );

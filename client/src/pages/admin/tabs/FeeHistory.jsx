@@ -7,6 +7,7 @@ import { motion } from "framer-motion";
 import { toast } from "react-hot-toast";
 import { History, TrendingUp, TrendingDown, Minus } from "lucide-react";
 import { useAppContext } from "../../../context/AppContext";
+import { formatAmount } from "../../../utils/formatMoney";
 import { formatDate } from "../../../utils/formatDate";
 
 export default function FeeHistory() {
@@ -128,7 +129,7 @@ export default function FeeHistory() {
                           isCurrent ? "text-blue-800" : "text-gray-800"
                         }`}
                       >
-                        ৳{record.amount.toLocaleString()}
+                        ৳{formatAmount(record.amount)}
                       </span>
                       {isCurrent && (
                         <span

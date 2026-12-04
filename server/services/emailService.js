@@ -25,16 +25,30 @@
 // attributed to that charge in that specific payment, so they're the
 // correct source of truth for a receipt breakdown.
 //
+// CHANGE (email audit, FIX-E02 + RISK-E07): sendEmail now throws errors that
+// carry `transient` (true = may heal by itself, retry later), `resendName`
+// and `statusCode`, so the queue can retry outages without burning the item.
+// In production it refuses to send while RESEND_API_KEY, FROM_EMAIL or
+// FRONTEND_URL is missing (no mail from example.com, no dead links).
+//
 // Also added `remainingDue` — the member's total outstanding balance
 // AFTER this payment. This lets the email say "fully cleared" only when
 // that's actually true, and show a clear remaining-balance line
 // otherwise, instead of always claiming "dues are cleared."
+//
+// CHANGE (FIX-E01): the four queue-driven senders (payment confirmation,
+// credit shortfall, credit applied, due reminder) accept an optional
+// `idempotencyKey` (the email queue item's _id). sendEmail() forwards it to
+// Resend as the Idempotency-Key header, so a retry of the SAME queued email
+// (after a crash or a failed "mark sent" DB write) is not delivered twice.
+// Notice and contact emails do not use it (unchanged behaviour).
 //
 // Internal architecture:
 //   sendEmail()     — single Resend API call, throws on error
 //   emailLayout()   — shared HTML wrapper for all emails
 //   Each public function builds its own bodyContent and calls sendEmail()
 
+import { createHash } from "node:crypto";
 import { Resend } from "resend";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
@@ -42,9 +56,58 @@ import { Resend } from "resend";
 const resend = new Resend(process.env.RESEND_API_KEY);
 const FROM = process.env.FROM_EMAIL
   ? `GOHS <${process.env.FROM_EMAIL}>`
-  : "GOHS <noreply@gohs.example.com>";
+  : "GOHS <noreply@gohs.example.com>";  // "billing@gohs.org" → FROM = "GOHS <billing@gohs.org>"
 const FRONTEND = process.env.FRONTEND_URL || "https://yourdomain.com";
-const SOCIETY = "Government Officer's Housing Society";
+const IS_PRODUCTION = process.env.NODE_ENV === "production";
+
+// The placeholders above are for local development only. In production a
+// missing FROM_EMAIL makes Resend reject every email (unverified domain) and a
+// missing FRONTEND_URL puts dead links in every email. We refuse to send and
+// mark the error TRANSIENT, so queued emails wait (up to ~23 h) until the env
+// is fixed instead of being failed or sent with broken content.
+const MISSING_PRODUCTION_CONFIG = [
+  ["RESEND_API_KEY", process.env.RESEND_API_KEY],
+  ["FROM_EMAIL", process.env.FROM_EMAIL],
+  ["FRONTEND_URL", process.env.FRONTEND_URL],
+]
+  .filter(([, value]) => !value)
+  .map(([name]) => name);
+
+if (IS_PRODUCTION && MISSING_PRODUCTION_CONFIG.length > 0) {
+  console.error(
+    `[Email] Missing env in production: ${MISSING_PRODUCTION_CONFIG.join(", ")}. ` +
+      `No email will be sent until this is fixed.`,
+  );
+}
+
+// ─── Error classification (FIX-E02) ──────────────────────────────────────────
+// The queue dispatcher needs to know whether a failure can heal by itself.
+//   transient  -> network, Resend 5xx, rate/quota limits, a concurrent request
+//                 with the same idempotency key, missing config. Retry later.
+//   permanent  -> bad address, invalid request, rejected key... Retrying the
+//                 same request cannot succeed.
+const TRANSIENT_RESEND_ERRORS = new Set([
+  "application_error", // the SDK's name for "request could not be made" (network)
+  "internal_server_error",
+  "rate_limit_exceeded",
+  "daily_quota_exceeded",
+  "monthly_quota_exceeded",
+  "concurrent_idempotent_requests",
+]);
+
+const emailError = (message, { name = "email_error", statusCode = null, transient }) => {
+  const error = new Error(message);
+  error.resendName = name;
+  error.statusCode = statusCode;
+  error.transient =
+    transient ??
+    (TRANSIENT_RESEND_ERRORS.has(name) ||
+      statusCode === null ||
+      statusCode === 429 ||
+      statusCode >= 500);
+  return error;
+};
+const SOCIETY = "Government Officer's Housing Scheme";
 const MONTH_NAMES = [
   "",
   "January",
@@ -63,14 +126,30 @@ const MONTH_NAMES = [
 
 // ─── Internal helpers ─────────────────────────────────────────────────────────
 
-const fmt = (n) => Number(n).toLocaleString();
+const fmt = (n) => Number(n).toLocaleString(); // fmt(4500) → "4,500"
 const fmtDate = (d) =>
   new Date(d).toLocaleDateString("en-GB", {
     day: "numeric",
     month: "long",
     year: "numeric",
     timeZone: "Asia/Dhaka",
-  });
+  });  // fmtDate("2026-12-01T01:05:00.000Z") → "1 December 2026"
+
+// Resend remembers an Idempotency-Key for 24 hours and rejects (409) the same
+// key if it arrives with a DIFFERENT request body. A due-reminder is rebuilt
+// from live balances on every attempt, and every email footer shows the
+// current year, so the body can legitimately change between two attempts.
+// Appending a short hash of what is actually being sent means:
+//   same queued email + same content  -> same key -> Resend delivers once
+//   same queued email + changed body  -> new key   -> no 409 dead-end
+// The queue item id keeps keys unique per queued email.
+const buildIdempotencyKey = (baseKey, { to, subject, html }) => {
+  const contentHash = createHash("sha256")
+    .update(JSON.stringify([to, subject, html]))
+    .digest("hex")
+    .slice(0, 16);
+  return `${baseKey}-${contentHash}`;
+};
 
 /**
  * Core send function. All public functions call this.
@@ -79,25 +158,58 @@ const fmtDate = (d) =>
  * (e.g. approvePayment catches this and reports emailSent: false, rather
  * than letting a failed email block a payment confirmation that has
  * already succeeded).
+ *
+ * `idempotencyKey` (optional): stable id of the logical email (the queue
+ * item _id). See buildIdempotencyKey above.
  */
-const sendEmail = async ({ to, subject, html, replyTo }) => {
+const sendEmail = async ({ to, subject, html, replyTo, idempotencyKey }) => {
+  if (IS_PRODUCTION && MISSING_PRODUCTION_CONFIG.length > 0) {
+    throw emailError(
+      `Email not sent: missing ${MISSING_PRODUCTION_CONFIG.join(", ")}`,
+      { name: "missing_config", transient: true },
+    );
+  }
+
   if (!process.env.RESEND_API_KEY) {
-    console.info(`[Email] RESEND_API_KEY not set — skipped email to ${to}`);
+    console.warn(`[Email] RESEND_API_KEY not set, skipped email to ${to}`);
     return { skipped: true };
   }
 
-  
-
-  const result = await resend.emails.send({
+  const payload = {
     from: FROM,
     to: Array.isArray(to) ? to : [to],
     subject,
     html,
     ...(replyTo ? { replyTo } : {}),
-  });
+  };
+
+  const result = await resend.emails.send(
+    payload,
+    idempotencyKey
+      ? {
+          idempotencyKey: buildIdempotencyKey(String(idempotencyKey), {
+            to: payload.to,
+            subject,
+            html,
+          }),
+        }
+      : undefined,
+  );
 
   if (result.error) {
-    throw new Error(`Resend error: ${result.error.message}`);
+    throw emailError(`Resend error: ${result.error.message}`, {
+      name: result.error.name,
+      statusCode: result.error.statusCode,
+    });
+  }
+
+  if (!result.data?.id) {
+    // Accepted status but no id: we cannot prove delivery. Retrying with the
+    // same idempotency key is safe, so treat it as transient.
+    throw emailError("Resend did not return an email message ID.", {
+      name: "missing_message_id",
+      transient: true,
+    });
   }
 
   return result;
@@ -277,7 +389,12 @@ const CONFIRMATION_COPY = {
   },
 };
 
-export const sendPaymentConfirmationEmail = async ({ to, name, statement }) => {
+export const sendPaymentConfirmationEmail = async ({
+  to,
+  name,
+  statement,
+  idempotencyKey,
+}) => {
   if (!statement) {
     throw new Error("Payment confirmation email requires a statement payload");
   }
@@ -432,6 +549,7 @@ export const sendPaymentConfirmationEmail = async ({ to, name, statement }) => {
       preheader: `${money(amount)} received · Receipt ${receiptNumber}`,
       bodyContent,
     }),
+    idempotencyKey,
   });
 };
 
@@ -450,6 +568,7 @@ export const sendCreditShortfallEmail = async ({
   feeAmount,
   creditBalance,
   amount,
+  idempotencyKey,
 }) => {
   const label = `${MONTH_NAMES[month]} ${year}`;
 
@@ -489,6 +608,7 @@ export const sendCreditShortfallEmail = async ({
       preheader: `${money(amount)} remaining for ${label}`,
       bodyContent,
     }),
+    idempotencyKey,
   });
 };
 
@@ -504,6 +624,7 @@ export const sendCreditAppliedEmail = async ({
   year,
   amount,
   creditAfter,
+  idempotencyKey,
 }) => {
   const label = `${MONTH_NAMES[month]} ${year}`;
 
@@ -536,6 +657,7 @@ export const sendCreditAppliedEmail = async ({
       preheader: `${label} · ${money(amount)} paid from credit · ${money(creditAfter)} remaining`,
       bodyContent,
     }),
+    idempotencyKey,
   });
 };
 
@@ -555,6 +677,7 @@ export const sendDueReminderEmail = async ({
   unpaidCharges = [],
   creditBalance = 0,
   creditShortfall = 0,
+  idempotencyKey,
 }) => {
   const monthlyRows = unpaidMonths
     .map((m) =>
@@ -685,9 +808,10 @@ export const sendDueReminderEmail = async ({
     subject: `⏰ Payment Reminder — ৳${fmt(totalDue)} Due`,
     html: emailLayout({
       title: "Payment Reminder",
-      preheader: `You have ৳${fmt(totalDue)} outstanding. Please pay before month-end.`,
+      preheader: `You have ৳${fmt(totalDue)} outstanding. Please review your outstanding balance.`,
       bodyContent,
     }),
+    idempotencyKey,
   });
 };
 

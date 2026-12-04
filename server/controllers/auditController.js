@@ -29,6 +29,24 @@ export const getAuditLogHandler = async (req, res) => {
       limit: Number.parseInt(req.query.limit, 10),
     });
 
+
+//   result = {
+//   logs: [
+//     {
+//       _id: "...",
+//       action: "FEE_CHANGED",
+//       performedBy: "admin_01",
+//       description: "Fee changed to ৳600",
+//       createdAt: "2026-11-20T10:00:00.000Z"
+//     },
+//     // আরও ১৯টা...
+//   ],
+//   total: 47,
+//   page: 2,
+//   limit: 20,
+//   totalPages: 3
+// }
+
     return res.status(200).json({ success: true, ...result });
   } catch (error) {
     console.error("getAuditLog error:", error.message);

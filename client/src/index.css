@@ -1,7 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&family=Playfair:ital,opsz,wght@0,5..1200,300..900;1,5..1200,300..900&display=swap');
-
-/* Load Google Font */
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap');
+/* Fonts are loaded with <link> tags in index.html (FE-FIX-009): a CSS
+   @import makes the browser wait for this file before it even starts
+   fetching the font CSS. Playfair was removed: nothing renders with it. */
 
 @import "tailwindcss";
 
@@ -19,13 +18,17 @@
    identity vs. button ink) and now have two different names, so they
    can never collide again. */
 
-*{
-  font-family: Outfit;
-}
-
-
-html[lang="bn"] {
-  font-family: "Noto Sans Bengali", sans-serif;
+/* FE-FIX-008: ONE font stack for the whole app, set through Tailwind's
+   --font-sans (preflight applies it to <html>, everything inherits it).
+   Latin letters and digits come from Outfit; Bangla letters are not in
+   Outfit, so the browser takes them from Noto Sans Bengali.
+   The old `* { font-family: Outfit }` was unlayered, so it beat both the
+   html[lang="bn"] rule (Bangla never got Noto) and every Tailwind
+   font-* utility. --font-outfit makes the existing `font-outfit` class
+   (126 uses, previously undefined) resolve to the same stack. */
+@theme {
+  --font-sans: "Outfit", "Noto Sans Bengali", ui-sans-serif, system-ui, sans-serif;
+  --font-outfit: "Outfit", "Noto Sans Bengali", ui-sans-serif, system-ui, sans-serif;
 }
 
 
@@ -40,7 +43,7 @@ html[lang="bn"] {
    requested for — now render consistently with the rest of the site
    instead of standing out as a leftover serif treatment. */
 .font-playfair{
-  font-family: "Outfit", sans-serif !important;
+  font-family: var(--font-sans) !important;
   font-weight: 700 !important;
 }
 

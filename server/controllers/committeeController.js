@@ -102,14 +102,24 @@ export const updateCommitteeMember = async (req, res) => {
     if (tenureFrom !== undefined) existing.tenureFrom  = tenureFrom;
     if (tenureTo !== undefined)   existing.tenureTo    = tenureTo;
 
+    // New photo first, old photo deleted only after the record is saved:
+    // a failed upload must not leave the member pointing at a deleted file.
+    const oldPhotoId = req.file ? existing.photoPublicId : null;
+    let newPhotoId = null;
     if (req.file) {
-      await deleteImage(existing.photoPublicId);
       const uploaded = await uploadImage(req.file, "housing-system/committee");
       existing.photo = uploaded.secure_url;
-      existing.photoPublicId = uploaded.public_id;
+      existing.photoPublicId = newPhotoId = uploaded.public_id;
     }
 
-    await existing.save();
+    try {
+      await existing.save();
+    } catch (saveError) {
+      await deleteImage(newPhotoId);
+      throw saveError;
+    }
+    await deleteImage(oldPhotoId);
+
     return res.json({ success: true, member: existing });
   } catch (error) {
     console.error("updateCommitteeMember error:", error.message);

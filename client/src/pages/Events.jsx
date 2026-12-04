@@ -12,11 +12,18 @@ import { motion } from "framer-motion";
 import { ChevronRight, CalendarClock, MapPin } from "lucide-react";
 import { useAppContext } from "../context/AppContext";
 import { toast } from "react-hot-toast";
+import { useTranslation } from "react-i18next";
 import usePageTitle from "../hooks/usePageTitle";
+import { getLocale } from "../utils/locale";
+
+import { cloudinaryImage, IMG } from "../utils/cloudinary";
 
 const Events = () => {
   const { axios, navigate } = useAppContext();
-  usePageTitle("Events");
+  const { t, i18n } = useTranslation("events");
+  const { t: tc } = useTranslation("common");
+  const locale = getLocale(i18n.resolvedLanguage);
+  usePageTitle(t("title"));
 
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -29,13 +36,13 @@ const Events = () => {
         const { data } = await axios.get("/api/events/public");
         if (data.success) setEvents(data.events);
       } catch {
-        toast.error("Failed to load events");
+        toast.error(i18n.t("events:loadFailed"));
       } finally {
         setLoading(false);
       }
     };
     fetchEvents();
-  }, [axios]);
+  }, [axios, i18n]);
 
   const now = new Date();
   const upcoming = events
@@ -49,20 +56,20 @@ const Events = () => {
   return (
     <div className="w-full bg-white min-h-screen">
       <div className="relative w-full overflow-hidden">
-        <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.png')] bg-cover bg-center" />
+        <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.webp')] bg-cover bg-center" />
         <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/55 to-black/75" />
 
         <div className="relative z-10 max-w-3xl mx-auto px-4 md:px-8 py-16 md:py-20 flex flex-col items-center text-center">
-          <nav aria-label="Breadcrumb" className="mb-5">
+          <nav aria-label={tc("breadcrumb.label")} className="mb-5">
             <ol className="flex items-center justify-center gap-1.5 text-base">
               <li>
                 <Link to="/" className="text-white/70 hover:text-white font-outfit font-medium transition-colors">
-                  Home
+                  {tc("breadcrumb.home")}
                 </Link>
               </li>
               <li className="flex items-center gap-1.5">
                 <ChevronRight className="h-3.5 w-3.5 text-white/40" strokeWidth={2} />
-                <span className="text-emerald-400 font-outfit font-medium">Events</span>
+                <span className="text-emerald-400 font-outfit font-medium">{t("title")}</span>
               </li>
             </ol>
           </nav>
@@ -72,7 +79,7 @@ const Events = () => {
             animate={{ opacity: 1, y: 0 }}
             className="text-3xl md:text-4xl font-bold text-white leading-tight"
           >
-            Community <span className="text-emerald-400">Events</span>
+            {tc("community")} <span className="text-emerald-400">{t("highlight")}</span>
           </motion.h1>
         </div>
       </div>
@@ -81,8 +88,8 @@ const Events = () => {
         <div className="flex justify-center mb-10">
           <div className="inline-flex items-center gap-0.5 rounded-full border border-gray-200 p-1 bg-gray-50">
             {[
-              { key: "upcoming", label: `Upcoming (${upcoming.length})` },
-              { key: "past", label: `Past (${past.length})` },
+              { key: "upcoming", label: t("tabs.upcoming", { count: upcoming.length }) },
+              { key: "past", label: t("tabs.past", { count: past.length }) },
             ].map((opt) => (
               <button
                 key={opt.key}
@@ -107,7 +114,7 @@ const Events = () => {
           <div className="text-center py-16">
             <CalendarClock className="h-10 w-10 text-gray-200 mx-auto mb-3" />
             <p className="text-gray-400 font-outfit">
-              {tab === "upcoming" ? "No upcoming events scheduled." : "No past events yet."}
+              {tab === "upcoming" ? t("empty.upcoming") : t("empty.past")}
             </p>
           </div>
         ) : (
@@ -128,7 +135,9 @@ const Events = () => {
                   <div className="relative h-40 overflow-hidden bg-gray-50">
                     {event.image ? (
                       <img
-                        src={event.image}
+                        src={cloudinaryImage(event.image, IMG.card)}
+                        loading="lazy"
+                        decoding="async"
                         alt={event.title}
                         className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                       />
@@ -138,9 +147,11 @@ const Events = () => {
                       </div>
                     )}
                     <div className="absolute top-3 left-3 bg-white rounded-lg shadow-md px-3 py-1.5 text-center leading-none">
-                      <p className="text-emerald-600 font-bold text-lg">{d.getDate()}</p>
+                      <p className="text-emerald-600 font-bold text-lg">
+                        {d.toLocaleString(locale, { day: "numeric", timeZone: "Asia/Dhaka" })}
+                      </p>
                       <p className="text-gray-500 text-[10px] font-semibold uppercase tracking-wide">
-                        {d.toLocaleString("en-US", { month: "short" })}
+                        {d.toLocaleString(locale, { month: "short", timeZone: "Asia/Dhaka" })}
                       </p>
                     </div>
                   </div>

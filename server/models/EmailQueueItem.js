@@ -35,6 +35,9 @@ const emailQueueItemSchema = new mongoose.Schema(
     sentAt: { type: Date },
     error: { type: String },
     retryCount: { type: Number, default: 0 },
+    // First failed send attempt. Transient errors are retried for ~23 h from
+    // here (Resend keeps an idempotency key for 24 h from the first request).
+    firstAttemptAt: { type: Date },
         // Optional idempotency key: one email per business event, independent of
     // whether the in-app notification already exists.
     dedupeKey:  { type: String, trim: true },

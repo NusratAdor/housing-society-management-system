@@ -8,12 +8,17 @@ import { motion } from "framer-motion";
 import { useAppContext } from "../context/AppContext";
 import { toast } from "react-hot-toast";
 import { ChevronRight, CalendarClock, MapPin } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import usePageTitle from "../hooks/usePageTitle";
+
+import { cloudinaryImage, IMG } from "../utils/cloudinary";
 
 const EventDetail = () => {
   const { axios } = useAppContext();
   const { id } = useParams();
   const navigate = useNavigate();
+  const { t, i18n } = useTranslation("events");
+  const { t: tc } = useTranslation("common");
 
   const [event, setEvent] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -28,18 +33,19 @@ const EventDetail = () => {
         if (data.success) {
           setEvent(data.event);
         } else {
-          toast.error(data.message || "Event not found");
-          navigate("/events");
+          toast.error(data.message || i18n.t("events:detail.notFound"));
+          navigate("/events", { replace: true });
         }
-      } catch {
-        toast.error("Error loading event. Please try again.");
-        navigate("/events");
+      } catch (err) {
+        const status = err?.response?.status;
+        toast.error(i18n.t(status === 400 || status === 404 ? "events:detail.notFound" : "events:detail.loadError"));
+        navigate("/events", { replace: true });
       } finally {
         setLoading(false);
       }
     };
     fetchEvent();
-  }, [id, navigate, axios]);
+  }, [id, navigate, axios, i18n]);
 
   if (loading) {
     return (
@@ -56,21 +62,21 @@ const EventDetail = () => {
   return (
     <div className="w-full bg-white min-h-screen">
       <div className="relative w-full overflow-hidden">
-        <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.png')] bg-cover bg-center" />
+        <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.webp')] bg-cover bg-center" />
         <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/55 to-black/75" />
 
         <div className="relative z-10 max-w-3xl mx-auto px-4 md:px-8 py-16 md:py-20 flex flex-col items-center text-center">
-          <nav aria-label="Breadcrumb" className="mb-5">
+          <nav aria-label={tc("breadcrumb.label")} className="mb-5">
             <ol className="flex items-center justify-center gap-1.5 text-base flex-wrap">
               <li>
                 <Link to="/" className="text-white/70 hover:text-white font-outfit font-medium transition-colors">
-                  Home
+                  {tc("breadcrumb.home")}
                 </Link>
               </li>
               <li className="flex items-center gap-1.5">
                 <ChevronRight className="h-3.5 w-3.5 text-white/40" strokeWidth={2} />
                 <Link to="/events" className="text-white/70 hover:text-white font-outfit font-medium transition-colors">
-                  Events
+                  {t("title")}
                 </Link>
               </li>
               <li className="flex items-center gap-1.5 min-w-0">
@@ -102,14 +108,16 @@ const EventDetail = () => {
           <div className="h-1" style={{ backgroundColor: "#84A98C" }} />
 
           {event.image && (
-            <img src={event.image} alt={event.title} className="w-full h-64 md:h-80 object-cover" />
+            <img src={cloudinaryImage(event.image, IMG.hero)} alt={event.title} className="w-full h-64 md:h-80 object-cover" />
           )}
 
           <div className="p-6 md:p-10">
             <div className="flex flex-wrap items-center gap-4 mb-6 text-sm text-gray-500">
               <span className="flex items-center gap-1.5">
                 <CalendarClock size={14} strokeWidth={2} className="text-emerald-600" />
-                {d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}
+                {d.toLocaleDateString(i18n.resolvedLanguage === "bn" ? "bn-BD" : "en-GB", {
+                  day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Dhaka",
+                })}
               </span>
               {event.location && (
                 <span className="flex items-center gap-1.5">

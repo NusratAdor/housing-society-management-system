@@ -31,6 +31,9 @@ import {
 import Title from "../../components/Title";
 import { useAppContext } from "../../context/AppContext";
 import usePageTitle from "../../hooks/usePageTitle";
+import { getApiErrorMessage } from "../../utils/apiError";
+import { isAllowedLink } from "../../utils/safeLink";
+import { getDhakaDateInputValue } from "../../utils/formatDate";
 
 const TYPE_OPTIONS = [
   { value: "info",    label: "Info" },
@@ -96,7 +99,9 @@ const resolveStatuses = (list) => {
   return map;
 };
 
-const toDateInputValue = (value) => (value ? new Date(value).toISOString().slice(0, 10) : "");
+// Show the Dhaka calendar day. The backend stores start/end as the first/last
+// moment of that Dhaka day; a UTC slice would show the start one day early.
+const toDateInputValue = (value) => (value ? getDhakaDateInputValue(new Date(value)) : "");
 
 const ManageAnnouncement = () => {
   const { axios, getToken } = useAppContext();
@@ -138,6 +143,11 @@ const ManageAnnouncement = () => {
       toast.error("Announcement text is required");
       return;
     }
+    // Same rule as AnnouncementBar: any other link would show as plain text.
+    if (formData.link.trim() && !isAllowedLink(formData.link)) {
+      toast.error("Link must start with / (a page on this site) or https://");
+      return;
+    }
 
     setLoading(true);
     try {
@@ -168,8 +178,8 @@ const ManageAnnouncement = () => {
         fetchAnnouncements();
         resetForm();
       }
-    } catch {
-      toast.error("Error saving announcement");
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "Error saving announcement"));
     } finally {
       setLoading(false);
     }

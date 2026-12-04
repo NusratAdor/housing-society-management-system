@@ -46,9 +46,46 @@ const EMAIL_ON_CREDIT_APPLIED = false;
 
 // Credit left on one deposit. Shared by the per-member and the bulk reader.
 const remainingCredit = (deposit, totalAllocated) => {
-  const chargesPortion = deposit.amount - deposit.advanceAmount;
-  const appliedFromCredit = Math.max(0, totalAllocated - chargesPortion);
-  return deposit.advanceAmount - appliedFromCredit;
+
+//  deposit = {
+//   "_id": "pay_101",
+//   "member": "m_rafiq",
+//   "amount": 1200,
+//   "advanceAmount": 800,
+//   "status": "completed",
+//   "paidAt": "2026-09-05T10:00:00.000Z"
+// }
+
+
+  // totalAllocated: sum of PaymentAllocation.amount sourced from this deposit (Payment._id).
+  // PaymentAllocation rows are only created when a charge is paid—not when a payment is made or credit is banked.
+
+
+// PaymentAllocation collection, first one from direct payment
+//  {
+//   "_id": "alloc_1",
+//   "payment": "pay_101",
+//   "member": "m_rafiq",
+//   "chargeType": "monthly",
+//   "chargeId": "ch_sep",
+//   "amount": 400
+// }
+
+// this one from credit 
+// {
+//   "_id": "alloc_2",
+//   "payment": "pay_101",
+//   "member": "m_rafiq",
+//   "chargeType": "monthly",
+//   "chargeId": "ch_oct",
+//   "amount": 400
+// }
+
+// totalAllocated = 400 + 400 = 800
+  
+  const chargesPortion = deposit.amount - deposit.advanceAmount;      // 1200 - 800 = 400 
+  const appliedFromCredit = Math.max(0, totalAllocated - chargesPortion);  // Math.max(0, 800 - 400) = 400
+  return deposit.advanceAmount - appliedFromCredit;   // 800 - 400 = 400 (remaining credit from advanceAmount)
 };
 
 
@@ -68,9 +105,12 @@ const getAvailableCreditDeposits = async (memberId, session = null) => {
   if (session) depositQuery.session(session);
   const deposits = await depositQuery.lean();
 
+  // deposits = [{ _id: "pay_101", amount: 1200, advanceAmount: 800, paidAt: 2026-09-05T10:00:00.000Z }]
+
   if (deposits.length === 0) return [];
 
   const depositIds = deposits.map((d) => d._id);
+  // ["pay_101"]
 
   const allocationTotalsAgg = PaymentAllocation.aggregate([
     { $match: { payment: { $in: depositIds } } },
@@ -79,17 +119,40 @@ const getAvailableCreditDeposits = async (memberId, session = null) => {
   if (session) allocationTotalsAgg.session(session);
   const allocationTotals = await allocationTotalsAgg;
 
+  // e.g., if `pay_101` had two allocations of 400 and 400, `allocationTotals` would be [{ _id: "pay_101", total: 800 }].
+
   const allocatedByPayment = Object.fromEntries(
     allocationTotals.map((a) => [String(a._id), a.total]),
   );
+ //   alloc_1 (ch_sep) = 400, alloc_2 (ch_oct) = 400 -> totalAllocated = 800
+//   allocatedByPayment = { pay_101: 800 }
 
   return deposits
         .map((deposit) => ({
       paymentId: deposit._id,
-      remaining: remainingCredit(deposit, allocatedByPayment[String(deposit._id)] || 0),
-    }))
+      remaining: remainingCredit(deposit, allocatedByPayment[String(deposit._id)] || 0),   // remainingCredit(deposit, 800)
+    }))     
     .filter((d) => d.remaining > 0);
 };
+
+// Step 1 (.map):
+//   chargesPortion = 1200 - 800 = 400
+//   appliedFromCredit = Math.max(0, 800 - 400) = 400
+//   remaining = 800 - 400 = 400
+//   -> [{ paymentId: "pay_101", remaining: 400 }]
+//
+// Step 2 (.filter):
+//   400 > 0 is true, so it stays in the returned array.
+//
+// Final return value:
+// [{ paymentId: "pay_101", remaining: 400 }]
+
+
+// (And if `totalAllocated` were 1200 —> meaning all 800 of the credit was used up—then `remaining` would be 0, and `.filter((d) => d.remaining > 0)` would drop it and return `[]`.)
+
+
+
+
 
 // ─── getMemberCreditBalance ───────────────────────────────────────────────
 
@@ -97,6 +160,21 @@ export const getMemberCreditBalance = async (memberId, session = null) => {
   const deposits = await getAvailableCreditDeposits(memberId, session);
   return deposits.reduce((sum, d) => sum + d.remaining, 0);
 };
+
+// With:
+//   deposits = [{ paymentId: "pay_101", remaining: 400 }, { paymentId: "pay_102", remaining: 100 }]
+//
+// .reduce((sum, d) => sum + d.remaining, 0):
+//   start: sum = 0
+//   d_1 (400): 0 + 400 = 400
+//   d_2 (100): 400 + 100 = 500
+//
+// Final return value:
+//   500 (or 0 if deposits is [])
+
+
+
+
 
 // ─── applyCreditToMonthlyCharge ───────────────────────────────────────────
 // Returns true if the charge was fully cleared by credit, false otherwise.
@@ -116,12 +194,21 @@ export const applyCreditToMonthlyCharge = async (
 
     const charge = await MonthlyCharge.findById(chargeId).session(session);
 
+    // charge = { _id: "ch_dec", member: "m_rafiq", month: 12, year: 2026, amount: 500, status: "Unpaid" }
+
+    // Edge case: missing charge or already "Paid" -> do nothing, return { applied: false }.
     if (!charge || charge.status !== "Unpaid") {
       return { applied: false };
     }
 
-    const deposits = await getAvailableCreditDeposits(memberId, session);
+    const deposits = await getAvailableCreditDeposits(memberId, session); 
+     //   deposits = [{ paymentId: "pay_101", remaining: 400 }] 
+
     const totalAvailable = deposits.reduce((sum, d) => sum + d.remaining, 0);
+
+    // totalAvailable = 400
+    // All-or-nothing guard: if credit < charge.amount, nothing is allocated or deducted.
+    
 
     if (totalAvailable < charge.amount) {
       return {
@@ -134,7 +221,14 @@ export const applyCreditToMonthlyCharge = async (
       };
     }
 
-    let remainingToCover = charge.amount;
+    //   400 < 500 is true -> returns { applied: false, shortfall: true, available: 400, chargeAmount: 500, month: 12, year: 2026 }
+
+    //   No PaymentAllocation created, ch_dec stays "Unpaid", 400 credit stays untouched, shortfall notice/email queued.
+
+
+    // Example B (Cleared after member pays remaining 100 -> totalAvailable = 500 across pay_101 (400) & pay_102 (100)):
+
+    let remainingToCover = charge.amount;  // 500
     const allocationDocs = [];
     const sourcePaymentIds = [];
     const now = new Date();
@@ -144,9 +238,14 @@ export const applyCreditToMonthlyCharge = async (
 
       const amountFromThisDeposit = Math.min(deposit.remaining, remainingToCover);
 
+      // pay_101: min(400, 500) = 400 
+      // pay_102: min(100, 100) = 100
+
       if (amountFromThisDeposit > 0) {
         sourcePaymentIds.push(String(deposit.paymentId));
       }
+      // sourcePaymentIds pushes "pay_101"
+      // sourcePaymentIds pushes "pay_102"
 
       allocationDocs.push({
         payment: deposit.paymentId,
@@ -157,9 +256,38 @@ export const applyCreditToMonthlyCharge = async (
         allocatedAt: now,
       });
 
+
+  // [
+  //   {
+  //     _id: ObjectId("674a1...01"),
+  //     payment: ObjectId("pay_101"),
+  //     member: ObjectId("m_rafiq"),
+  //     chargeType: "monthly",
+  //     chargeId: ObjectId("ch_dec"),
+  //     amount: 400,
+  //     allocatedAt: ISODate("2026-11-30T15:00:00.000Z")
+  //   },
+
+
+  //   {
+  //     _id: ObjectId("674a1...02"),
+  //     payment: ObjectId("pay_102"),
+  //     member: ObjectId("m_rafiq"),
+  //     chargeType: "monthly",
+  //     chargeId: ObjectId("ch_dec"),
+  //     amount: 100,
+  //     allocatedAt: ISODate("2026-11-30T15:00:00.000Z")
+  //   }
+  // ]
+
+
       remainingToCover -= amountFromThisDeposit;
+      // remainingToCover = 100
+      // remainingToCover = 0 -> break
     }
 
+
+    // Persist allocations, mark monthly charge "Paid", and write required audit log in the same transaction.
     await PaymentAllocation.insertMany(allocationDocs, { session, ordered: true });
 
     charge.status = "Paid";
@@ -194,13 +322,20 @@ export const applyCreditToMonthlyCharge = async (
     };
   });
 
- // ── After commit only: notifications and email. Never inside the
-  // transaction, and never able to fail a financial operation.
+  //   returns outcome = { applied: true, month: 12, year: 2026, amount: 500, creditAfter: 0 } -> outer returns true.
+  // if totalAvailable 700 and charge.amount 500, then creditAfter = 200
+
+
+ // Runs strictly AFTER commit so rolled-back txns never notify and notification/email errors never fail payments.
+  // notify:false is passed during admin payment approval because the approval statement already covers it.
+
   if (notify && (outcome.applied || outcome.shortfall)) {
     try {
       const member = await Member.findById(memberId)
         .select("clerkUserId name email")
         .lean();
+
+        // { clerkUserId: "user_rafiq", name: "Rafiq", email: "rafiq@mail.com" }
 
       if (member) {
         if (outcome.applied) {
@@ -251,6 +386,8 @@ export const applyCreditToMonthlyCharge = async (
 
           // The email has its OWN key: a failed enqueue is retried by the next
           // reconcile run (the daily sweep); a queued one is never repeated.
+
+          // remaining = 500 - 400 = 100; dedupeKey `CREDIT_SHORT:${chargeId}` prevents duplicate queueing.
           if (member.email) {
             const remaining = outcome.chargeAmount - outcome.available;
             try {
@@ -268,6 +405,9 @@ export const applyCreditToMonthlyCharge = async (
                   amount: remaining,
                 },
               });
+
+              // payload: { name: "Rafiq", month: 12, year: 2026, feeAmount: 500, creditBalance: 400, amount: 100 }
+              
             } catch (queueError) {
               console.error(
                 `[CreditService] credit_shortfall email not queued:`,
@@ -302,6 +442,9 @@ export const reconcileMemberCredit = async (memberId, { notify = true } = {}) =>
     .select("_id")
     .lean();
 
+// outstandingCharges = [{ _id: "ch_dec" }, { _id: "ch_jan" }]
+
+
   const cleared = [];
 
   for (const charge of outstandingCharges) {
@@ -319,6 +462,10 @@ export const getCreditBalanceMap = async () => {
     .select("member amount advanceAmount")
     .lean();
   if (deposits.length === 0) return new Map();
+
+  // With:
+//   pay_101 (member: "m_rafiq", amount: 1200, advanceAmount: 800), totalAllocated = 800 -> remaining = 400
+//   -> balances Map has key "m_rafiq" => 400 (returns empty Map if no completed advance deposits exist).
 
   const totals = await PaymentAllocation.aggregate([
     { $match: { payment: { $in: deposits.map((d) => d._id) } } },

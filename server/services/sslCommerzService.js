@@ -27,6 +27,7 @@
 // strings and can carry minor formatting differences.
 
 import axiosLib from "axios";
+import Payment from "../models/Payment.js";
 
 const AMOUNT_TOLERANCE = 0.01; // BDT — accounts for string/float formatting only
 
@@ -43,6 +44,13 @@ const AMOUNT_TOLERANCE = 0.01; // BDT — accounts for string/float formatting o
 // Throws on network error — let the caller decide how to handle.
 
 export const verifySSLCommerzPayment = async ({ valId, tranId, expectedAmount }) => {
+
+
+// valId: "241128abc999"
+// tranId: "TX-1732512345678-12m901"
+// expectedAmount: 1400 (payment.amount (DB value) )
+
+
   if (expectedAmount === undefined || expectedAmount === null) {
     // Fail closed — a missing expected amount must never be treated as
     // "skip the check". This should only ever happen from a programming
@@ -54,9 +62,14 @@ export const verifySSLCommerzPayment = async ({ valId, tranId, expectedAmount })
   const storePass = process.env.SSLCOMMERZ_STORE_PASS?.trim();
 
   const isLive = process.env.SSLCOMMERZ_IS_LIVE === "true";
+
   const validationUrl = isLive
     ? "https://securepay.sslcommerz.com/validator/api/validationserverAPI.php"
     : "https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php";
+
+
+    // GET request is sent to SSLCommerz's validation API to confirm a payment is genuine.
+    // axiosLib is used to make the request.
 
   const response = await axiosLib.get(validationUrl, {
     params: {
@@ -66,9 +79,14 @@ export const verifySSLCommerzPayment = async ({ valId, tranId, expectedAmount })
       format:      "json",
     },
     timeout: 10000, // 10 second timeout for the validation call
+    // after 10 seconds, timeout error is thrown which is caught in paymentCallback and VALIDATION_API_ERROR is returned so that gateway can retry the payment.
   });
 
+
   const data          = response.data;
+
+  // data: { status: "VALID", tran_id: "TX-1732512345678-12m901", amount: "1400.00", currency_type: "BDT" }
+
   const validStatuses = ["VALID", "VALIDATED"];
   const statusIsValid = validStatuses.includes(data?.status);
 
@@ -91,6 +109,8 @@ export const verifySSLCommerzPayment = async ({ valId, tranId, expectedAmount })
   // customer-paid transaction amount (not store_amount, which is net
   // of gateway fees — the wrong field to compare against our order total).
   const confirmedAmount = Number(data.amount);
+  // confirmedAmount = 1400
+
   if (!Number.isFinite(confirmedAmount)) {
     return {
       isValid:        false,
@@ -99,6 +119,8 @@ export const verifySSLCommerzPayment = async ({ valId, tranId, expectedAmount })
     };
   }
 
+  // expectedAmount = 1400
+  // amountDiff = 0 <= 0.01 
   const amountDiff = Math.abs(confirmedAmount - Number(expectedAmount));
   if (amountDiff > AMOUNT_TOLERANCE) {
     return {
@@ -107,6 +129,10 @@ export const verifySSLCommerzPayment = async ({ valId, tranId, expectedAmount })
       reason:         `Amount mismatch — expected ৳${expectedAmount}, gateway confirmed ৳${confirmedAmount}`,
     };
   }
+
+  // edge case: expectedAmount = 1400
+  // gateway confirms data.amount = "400.00" -> amountDiff = 1000 > 0.01 -> isValid:false, reason: "Amount mismatch — expected ৳1400, gateway confirmed ৳500"
+ 
 
   // Currency check — this system only ever deals in BDT.
   if (data.currency_type && data.currency_type !== "BDT") {
@@ -118,4 +144,113 @@ export const verifySSLCommerzPayment = async ({ valId, tranId, expectedAmount })
   }
 
   return { isValid: true, validationData: data };
+};
+// ─── recordGatewayConfirmation ───────────────────────────────────────────────
+// The ONE place a gateway confirmation is recorded. Called from:
+//   - the IPN callback      (POST /api/payments/callback)  source "IPN"
+//   - the success redirect  (POST /payment/success)        source "REDIRECT"
+// Two independent channels: if the IPN is lost (server asleep, network
+// error), the member's own redirect still records the payment, and the
+// reverse. Nothing in the request body is trusted — the gateway's
+// validation API decides. Safe to call any number of times: the only state
+// change is a conditional pending/failed -> verified update.
+//
+// Returns { result, httpStatus }. Throws only on unexpected DB errors.
+
+export const recordGatewayConfirmation = async ({
+  tranId,
+  status,
+  valId,
+  source = "IPN",
+}) => {
+  const tag = `[${source}]`;
+
+  if (typeof tranId !== "string" || !tranId.trim()) {
+    console.error(`${tag} Missing or invalid tran_id`);
+    return { result: "MISSING_TRAN_ID", httpStatus: 400 };
+  }
+
+  const payment = await Payment.findOne({ transactionId: tranId });
+
+  if (!payment) {
+    console.error(`${tag} No payment found for tran_id: ${tranId}`);
+    return { result: "PAYMENT_NOT_FOUND", httpStatus: 200 };
+  }
+
+  // "failed" is allowed on purpose: the expiry job marks abandoned sessions
+  // failed. If the gateway later confirms real money for one, it must still
+  // be recorded. "rejected" (an admin decision) is never revived.
+  if (!["pending", "failed"].includes(payment.status)) {
+    console.info(`${tag} Payment ${tranId} is "${payment.status}" — ignoring`);
+    return { result: "OK", httpStatus: 200 };
+  }
+
+  const successStatuses = ["VALID", "VALIDATED"];
+  if (!successStatuses.includes(status) || typeof valId !== "string" || !valId) {
+    console.info(
+      `${tag} Payment ${tranId}: non-success (status: ${status}) — no state change`,
+    );
+    return { result: "IGNORED", httpStatus: 200 };
+  }
+
+  let verificationResult;
+  try {
+    verificationResult = await verifySSLCommerzPayment({
+      valId,
+      tranId,
+      expectedAmount: payment.amount,
+    });
+  } catch (verifyError) {
+    console.error(`${tag} Validation API error for ${tranId}:`, verifyError.message);
+    // 500 so the gateway retries the IPN later.
+    return { result: "VALIDATION_API_ERROR", httpStatus: 500 };
+  }
+
+  if (!verificationResult.isValid) {
+    console.warn(
+      `${tag} Payment ${tranId} failed gateway validation — no state change:`,
+      verificationResult.reason || verificationResult.validationData?.status,
+    );
+    return { result: "VALIDATION_FAILED", httpStatus: 200 };
+  }
+
+  let verified;
+  try {
+    verified = await Payment.findOneAndUpdate(
+      { _id: payment._id, status: { $in: ["pending", "failed"] } },
+      {
+        $set: {
+          gatewayValidationId: valId,
+          status: "verified",
+          verifiedAt: new Date(),
+        },
+      },
+      { new: true },
+    );
+  } catch (error) {
+    if (error?.code !== 11000) throw error;
+
+    // The member already started another payment, so reviving this one would
+    // break the one-active-payment index. Money WAS received: keep the proof
+    // ON the record (status stays "failed") so the office can find it with
+    //   db.payments.find({ status: "failed", gatewayValidationId: { $exists: true } })
+    // instead of it living only in a server log.
+    await Payment.updateOne(
+      { _id: payment._id, status: "failed" },
+      { $set: { gatewayValidationId: valId, verifiedAt: new Date() } },
+    );
+    console.error(
+      `${tag} MANUAL RECONCILIATION NEEDED: gateway confirmed ${tranId} ` +
+        `(val_id ${valId}) but the member has another active payment.`,
+    );
+    return { result: "MANUAL_RECONCILIATION_REQUIRED", httpStatus: 200 };
+  }
+
+  if (verified) {
+    console.info(`${tag} Payment ${tranId} verified — awaiting admin confirmation`);
+  } else {
+    console.info(`${tag} Payment ${tranId} already moved on — skipped`);
+  }
+
+  return { result: "OK", httpStatus: 200 };
 };

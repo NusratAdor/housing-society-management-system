@@ -1,21 +1,28 @@
-// Content shown on the Services pages. Edit here.
+// Data for the Services pages. Display text (titles, descriptions, issue
+// labels) lives in i18n/locales/<lng>/services.json → utility.<type>.
+//
+// issueTypes[].value is what is SAVED with the request (admins read it), so
+// it stays in English and must not be translated or renamed; .key only
+// picks the label shown in the member's language.
 
 // Shown to members only. Billing is handled by the office.
 export const GUEST_HOUSE_RATE = 200; // BDT per night
 
 export const UTILITY_SERVICES = {
   water: {
-    title: "Water",
-    description: "Submit a request for water-related issues or services.",
-    intro: "Submit a request for water-related issues or services within the society.",
-    action: "Request Water Service",
-    issueTypes: ["Water supply issue", "Leakage", "Pipeline / plumbing issue", "Other"],
+    issueTypes: [
+      { key: "supply", value: "Water supply issue" },
+      { key: "leakage", value: "Leakage" },
+      { key: "pipeline", value: "Pipeline / plumbing issue" },
+      { key: "other", value: "Other" },
+    ],
   },
   electrical: {
-    title: "Electrical",
-    description: "Submit a request for electrical issues or services.",
-    intro: "Submit a request for electrical issues or services within the society.",
-    action: "Request Electrical Service",
-    issueTypes: ["Electrical fault", "Lighting issue", "Switch / socket issue", "Other"],
+    issueTypes: [
+      { key: "fault", value: "Electrical fault" },
+      { key: "lighting", value: "Lighting issue" },
+      { key: "switchSocket", value: "Switch / socket issue" },
+      { key: "other", value: "Other" },
+    ],
   },
 };

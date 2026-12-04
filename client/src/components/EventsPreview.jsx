@@ -21,6 +21,8 @@ import { useAppContext } from "../context/AppContext";
 import { toast } from "react-hot-toast";
 import { getLocale } from "../utils/locale";
 
+import { cloudinaryImage, IMG } from "../utils/cloudinary";
+
 const EventCard = ({ event, i }) => {
   const { i18n } = useTranslation("home");
   const locale = getLocale(i18n.resolvedLanguage || i18n.language);
@@ -38,7 +40,9 @@ const EventCard = ({ event, i }) => {
       <div className="relative h-40 overflow-hidden bg-gray-50">
         {event.image ? (
           <img
-            src={event.image}
+            src={cloudinaryImage(event.image, IMG.card)}
+            loading="lazy"
+            decoding="async"
             alt=""
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
@@ -51,10 +55,10 @@ const EventCard = ({ event, i }) => {
 
         <div className="absolute top-3 left-3 bg-white rounded-lg shadow-md px-3 py-1.5 text-center leading-none">
           <p className="text-emerald-600 font-bold text-lg">
-            {d.toLocaleString(locale, { day: "numeric" })}
+            {d.toLocaleString(locale, { day: "numeric", timeZone: "Asia/Dhaka" })}
           </p>
           <p className="text-gray-500 text-[10px] font-semibold uppercase tracking-wide">
-            {d.toLocaleString(locale, { month: "short" })}
+            {d.toLocaleString(locale, { month: "short", timeZone: "Asia/Dhaka" })}
           </p>
         </div>
       </div>

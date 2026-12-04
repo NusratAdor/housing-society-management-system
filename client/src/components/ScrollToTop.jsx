@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { ChevronUp } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 // ─── ScrollRestorer ────────────────────────────────────────────────────────
 // Renders nothing visible. Watches pathname and scrolls to top on change.
@@ -40,6 +41,7 @@ export const ScrollRestorer = () => {
 // where it would be pointless, and doesn't obstruct content on load.
 
 export const ScrollToTopButton = () => {
+  const { t } = useTranslation("common");
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -59,7 +61,7 @@ export const ScrollToTopButton = () => {
           exit={{    opacity: 0, scale: 0.8, y: 10 }}
           transition={{ duration: 0.2 }}
           onClick={scrollToTop}
-          aria-label="Scroll to top"
+          aria-label={t("a11y.scrollToTop")}
           // z-40 keeps it below Clerk modals (z-50) and dropdowns (z-30+)
           // but above regular page content
           className="fixed bottom-6 right-6 z-40

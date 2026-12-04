@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { toast } from "react-hot-toast";
 import { ImageIcon } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import usePageTitle from "../../hooks/usePageTitle";
 import { useAppContext } from "../../context/AppContext";
 import { getDhakaDateInputValue } from "../../utils/formatDate";
@@ -32,6 +33,7 @@ const nextDay = (text) =>
 
 const BookingForm = () => {
   const { axios, getToken, memberProfile } = useAppContext();
+  const { t } = useTranslation("services");
   const today = getDhakaDateInputValue();
 
   const initial = {
@@ -60,17 +62,17 @@ const BookingForm = () => {
 
   const validate = () => {
     const e = {};
-    if (!form.checkIn) e.checkIn = "Choose a check-in date";
-    else if (form.checkIn < today) e.checkIn = "Check-in cannot be in the past";
-    if (!form.checkOut) e.checkOut = "Choose a check-out date";
+    if (!form.checkIn) e.checkIn = t("guestHouse.errors.checkInRequired");
+    else if (form.checkIn < today) e.checkIn = t("guestHouse.errors.checkInPast");
+    if (!form.checkOut) e.checkOut = t("guestHouse.errors.checkOutRequired");
     const guests = Number(form.guests);
     if (!Number.isInteger(guests) || guests < 1 || guests > 20)
-      e.guests = "Enter 1 to 20";
+      e.guests = t("guestHouse.errors.guests");
     if (form.guestName.trim().length < 2)
-      e.guestName = "Enter the guest's name";
+      e.guestName = t("guestHouse.errors.guestName");
     if (!isValidPhone(form.contactNumber))
-      e.contactNumber = "Enter a valid contact number";
-    if (!form.purpose.trim()) e.purpose = "Enter the purpose of stay";
+      e.contactNumber = t("guestHouse.errors.contact");
+    if (!form.purpose.trim()) e.purpose = t("guestHouse.errors.purpose");
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -79,7 +81,7 @@ const BookingForm = () => {
     event.preventDefault();
     if (submitting) return;
     if (!validate()) {
-      toast.error("Please correct the highlighted fields");
+      toast.error(t("common.fixFields"));
       return;
     }
     setSubmitting(true);
@@ -94,7 +96,7 @@ const BookingForm = () => {
       setForm(initial);
     } catch (error) {
       toast.error(
-        error.response?.data?.message || "Could not send your request",
+        error.response?.data?.message || t("common.sendFailed"),
       );
     } finally {
       setSubmitting(false);
@@ -110,7 +112,7 @@ const BookingForm = () => {
       className="rounded-xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6"
     >
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field id="gh-in" label="Check-in date" error={errors.checkIn}>
+        <Field id="gh-in" label={t("guestHouse.form.checkIn")} error={errors.checkIn}>
           <input
             id="gh-in"
             type="date"
@@ -121,7 +123,7 @@ const BookingForm = () => {
             className={inputClass(errors.checkIn)}
           />
         </Field>
-        <Field id="gh-out" label="Check-out date" error={errors.checkOut}>
+        <Field id="gh-out" label={t("guestHouse.form.checkOut")} error={errors.checkOut}>
           <input
             id="gh-out"
             type="date"
@@ -133,7 +135,7 @@ const BookingForm = () => {
           />
         </Field>
 
-        <Field id="gh-name" label="Guest name" error={errors.guestName}>
+        <Field id="gh-name" label={t("guestHouse.form.guestName")} error={errors.guestName}>
           <input
             id="gh-name"
             type="text"
@@ -143,7 +145,7 @@ const BookingForm = () => {
             className={inputClass(errors.guestName)}
           />
         </Field>
-        <Field id="gh-guests" label="Number of guests" error={errors.guests}>
+        <Field id="gh-guests" label={t("guestHouse.form.guests")} error={errors.guests}>
           <input
             id="gh-guests"
             type="number"
@@ -158,7 +160,7 @@ const BookingForm = () => {
 
         <Field
           id="gh-phone"
-          label="Contact number"
+          label={t("guestHouse.form.contact")}
           error={errors.contactNumber}
         >
           <input
@@ -170,7 +172,7 @@ const BookingForm = () => {
             className={inputClass(errors.contactNumber)}
           />
         </Field>
-        <Field id="gh-purpose" label="Purpose of stay" error={errors.purpose}>
+        <Field id="gh-purpose" label={t("guestHouse.form.purpose")} error={errors.purpose}>
           <input
             id="gh-purpose"
             type="text"
@@ -182,7 +184,7 @@ const BookingForm = () => {
         </Field>
       </div>
 
-      <Field id="gh-note" label="Additional note" optional className="mt-4">
+      <Field id="gh-note" label={t("guestHouse.form.note")} optional className="mt-4">
         <textarea
           id="gh-note"
           rows={3}
@@ -194,26 +196,28 @@ const BookingForm = () => {
       </Field>
 
       <SubmitButton submitting={submitting}>
-        Submit Booking Request
+        {t("guestHouse.form.submit")}
       </SubmitButton>
     </form>
   );
 };
 
 const GuestHouse = () => {
-  usePageTitle("Guest House");
+  const { t } = useTranslation("services");
+  const { t: tc } = useTranslation("common");
+  usePageTitle(t("guestHouse.pageTitle"));
 
   return (
     <div className="w-full bg-white min-h-screen">
       <ServiceHero
         crumbs={[
-          { label: "Home", to: "/" },
-          { label: "Services", to: "/our-services" },
-          { label: "Guest House" },
+          { label: tc("breadcrumb.home"), to: "/" },
+          { label: t("breadcrumb.services"), to: "/our-services" },
+          { label: t("breadcrumb.guestHouse") },
         ]}
-        title="Guest"
-        highlight="House"
-        subtitle="A convenient accommodation facility for society members and their guests."
+        title={t("guestHouse.title")}
+        highlight={t("guestHouse.highlight")}
+        subtitle={t("guestHouse.subtitle")}
       />
 
       <div className="max-w-3xl mx-auto px-4 md:px-8 mt-10 pb-20 space-y-8">
@@ -221,7 +225,7 @@ const GuestHouse = () => {
           {GUEST_HOUSE_IMAGE ? (
             <img
               src={GUEST_HOUSE_IMAGE}
-              alt="The society guest house"
+              alt={t("guestHouse.imageAlt")}
               loading="lazy"
               decoding="async"
               className="h-full w-full object-cover"
@@ -229,25 +233,25 @@ const GuestHouse = () => {
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-gray-400">
               <ImageIcon className="h-8 w-8" />
-              <span className="text-sm">Guest house photo</span>
+              <span className="text-sm">{t("guestHouse.photoPlaceholder")}</span>
             </div>
           )}
         </div>
 
         <div className="inline-flex flex-wrap items-baseline gap-x-2 rounded-xl border border-gray-200 bg-gray-50 px-5 py-3">
-          <span className="text-sm text-gray-600">Accommodation Rate</span>
+          <span className="text-sm text-gray-600">{t("guestHouse.rate")}</span>
           <span className="text-2xl font-bold text-gray-900">
             ৳{GUEST_HOUSE_RATE}
           </span>
-          <span className="text-sm text-gray-600">per night</span>
+          <span className="text-sm text-gray-600">{t("guestHouse.perNight")}</span>
         </div>
 
         <section>
           <h2 className="text-lg font-semibold text-gray-900">
-            Booking Request
+            {t("guestHouse.bookingTitle")}
           </h2>
           <p className="mb-4 mt-1 text-sm text-gray-500 font-outfit">
-            Submit a request to stay at the society guest house.
+            {t("guestHouse.bookingSubtitle")}
           </p>
           <MemberGate>
             <BookingForm />

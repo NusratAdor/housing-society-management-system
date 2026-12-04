@@ -23,11 +23,14 @@ import {
   getDhakaYearMonth,
 } from "../../utils/formatDate";
 import { downloadBlob, filenameFromResponse } from "../../utils/downLoadFile";
+import { API_BASE_URL } from "../../utils/axiosInstance";
+import { formatAmount } from "../../utils/formatMoney";
 
-const BACKEND = import.meta.env.VITE_BACKEND_URL || "";
+// FE-FIX-001/011: one validated backend URL for fetch downloads too.
+const BACKEND = API_BASE_URL;
 
-const money = (n) => `৳${Number(n || 0).toLocaleString()}`;
-const dash = (n) => (n ? Number(n).toLocaleString() : "—");
+const money = (n) => `৳${formatAmount(n)}`;
+const dash = (n) => (n ? formatAmount(n) : "—");
 const monthLabel = ({ month, year }) =>
   `${new Date(2000, month - 1).toLocaleDateString("en-GB", { month: "short" })} ${year}`;
 
@@ -270,12 +273,12 @@ const REPORTS = {
       {
         label: "Due",
         align: "right",
-        render: (r) => Number(r.due ?? 0).toLocaleString(),
+        render: (r) => formatAmount(r.due ?? 0),
       },
       {
         label: "Credit bal.",
         align: "right",
-        render: (r) => Number(r.creditBalance ?? 0).toLocaleString(),
+        render: (r) => formatAmount(r.creditBalance ?? 0),
       },
     ],
     note: "Cash is money received. Credit used is a month paid from the credit balance (not new money). Cancelled charges are not shown.",
@@ -536,7 +539,9 @@ const ReportView = ({ reportKey, config }) => {
         if (!response.ok) {
           const err = await response.json().catch(() => ({}));
           toast.error(
-            err.message || `Failed to download ${format.toUpperCase()}`,
+            response.status < 500 && typeof err.message === "string" && err.message
+              ? err.message
+              : `Failed to download ${format.toUpperCase()}`,
           );
           return;
         }

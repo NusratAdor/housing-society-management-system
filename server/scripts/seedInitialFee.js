@@ -1,68 +1,82 @@
 // server/scripts/seedInitialFee.js
 //
-// Run ONCE, before any MemberSeat CSV import or member registration.
-// Creates the genesis FeeHistory record — the fee that applied for
-// every historical month before the system went live. Without this,
-// getFeeForMonth() has nothing to find for backdated months, and
-// (as of this fix) throws rather than silently guessing a number into
-// a permanently-locked MonthlyCharge.amount.
+// FIRST-TIME SETUP: the "genesis" monthly fee, effective 2020-01. It prices
+// every historical month before the first fee change made in the admin
+// panel. Run it BEFORE importing seats / opening registration, because
+// registration creates back-dated monthly charges using these fees.
 //
-// effectiveFrom is fixed to 2020-01-01 — matching MonthlyCharge's own
-// schema-enforced minimum year (2020). This guarantees every month
-// this system can ever legally record a charge for is covered.
+// Usage: node scripts/seedInitialFee.js <amount>
+//   node scripts/seedInitialFee.js 500
 //
-// Usage:
-//   node -r dotenv/config scripts/seedInitialFee.js 300 dotenv_config_path=.env.production
+// If the fee was different in some past period, add those changes from the
+// admin panel (Fee settings) BEFORE members register.
 
-import mongoose from "mongoose";
 import "dotenv/config";
+import mongoose from "mongoose";
+import connectDB from "../configs/db.js";
 import FeeHistory from "../models/FeeHistory.js";
 import { writeAuditLog } from "../services/auditService.js";
+import { runInTransactionWithRetry } from "../utils/transactionRetry.js";
 
-const DB_NAME = process.env.MONGODB_DB_NAME || "housing_society";
+// Before any membership month in the seat CSV.
+const GENESIS_DATE = new Date(Date.UTC(2020, 0, 1));
 const amount = Number(process.argv[2]);
 
-const GENESIS_DATE = new Date(Date.UTC(2020, 0, 1));
-
 const run = async () => {
-  if (!amount || isNaN(amount) || amount < 1) {
-    console.log("❌ Usage: node scripts/seedInitialFee.js <amount>");
-    process.exit(1);
+  if (!Number.isFinite(amount) || amount < 1) {
+    console.error("❌ Usage: node scripts/seedInitialFee.js <amount>   (e.g. 500)");
+    process.exitCode = 1;
+    return;
   }
 
-  await mongoose.connect(`${process.env.MONGODB_URI}/${DB_NAME}`);
-  console.log(`Connected to ${DB_NAME}`);
+  await connectDB();
 
-  const existingGenesis = await FeeHistory.findOne({ effectiveFrom: GENESIS_DATE });
+  const existingGenesis = await FeeHistory.findOne({ effectiveFrom: GENESIS_DATE }).lean();
   if (existingGenesis) {
-    console.log(`❌ A genesis fee record already exists (৳${existingGenesis.amount}, effective ${GENESIS_DATE.toISOString()}). Aborting — this script is for first-time setup only.`);
-    process.exit(1);
+    console.error(
+      `❌ A genesis fee already exists (৳${existingGenesis.amount}). First-time setup only.`,
+    );
+    process.exitCode = 1;
+    return;
   }
 
-  const anyRecord = await FeeHistory.findOne();
-  if (anyRecord) {
-    console.log(`⚠️  FeeHistory already has records, but none at the genesis date. This may mean fees were set through the admin panel before running this script — historical months before the earliest existing record will still be uncovered. Proceeding to add the genesis record anyway.`);
+  if (await FeeHistory.exists({})) {
+    console.log("⚠️  FeeHistory already has later records; adding the genesis record before them.");
   }
 
-  const record = await FeeHistory.create({
-    amount,
-    effectiveFrom: GENESIS_DATE,
-    createdBy: "SYSTEM_SEED",
-    reason: "Genesis fee — covers all historical months before digital launch",
+  const record = await runInTransactionWithRetry(async (session) => {
+    const [created] = await FeeHistory.create(
+      [
+        {
+          amount,
+          effectiveFrom: GENESIS_DATE,
+          createdBy: "SYSTEM_SEED",
+          reason: "Genesis fee — covers all historical months before digital launch",
+        },
+      ],
+      { session },
+    );
+
+    await writeAuditLog({
+      action: "FEE_CHANGED",
+      performedBy: "SYSTEM_SEED",
+      targetId: created._id,
+      description: `Genesis monthly fee set to ৳${amount}, effective from 2020-01-01`,
+      after: { amount, effectiveFrom: created.effectiveFrom },
+      metadata: { genesis: true },
+      session,
+      required: true,
+    });
+
+    return created;
   });
 
-  await writeAuditLog({
-    action: "FEE_CHANGED",
-    performedBy: "SYSTEM_SEED",
-    targetId: record._id,
-    description: `Genesis monthly fee set to ৳${amount}, effective from ${GENESIS_DATE.toISOString().slice(0, 10)}`,
-    after: { amount, effectiveFrom: record.effectiveFrom },
-    metadata: { genesis: true },
-  });
-
-  console.log(`✅ Genesis fee record created: ৳${amount}, effective from ${GENESIS_DATE.toISOString().slice(0, 10)}`);
-  console.log("You can now safely import the MemberSeat CSV and open registration.");
-  process.exit(0);
+  console.log(`✅ Genesis fee: ৳${record.amount}, effective from 2020-01-01.`);
 };
 
-run();
+run()
+  .catch((error) => {
+    console.error("❌ seedInitialFee failed:", error.message);
+    process.exitCode = 1;
+  })
+  .finally(() => mongoose.disconnect());

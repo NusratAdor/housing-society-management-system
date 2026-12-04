@@ -26,7 +26,7 @@ const notificationSchema = new mongoose.Schema(
       ],
     },
     content: { type: String, required: true },
-    clerkUserId: { type: String, default: null, index: true }, // null = broadcast
+    clerkUserId: { type: String, default: null }, // null = broadcast
     adminOnly: { type: Boolean, default: true },
     eventKey: { type: String, trim: true },
     // Clerk ids that have read this notification. Works for personal and
@@ -36,6 +36,15 @@ const notificationSchema = new mongoose.Schema(
 
   { timestamps: true },
 );
+
+// The member bell asks: "my notices OR broadcasts, newest first, 20".
+// With {clerkUserId, createdAt} each half of that $or is read already
+// sorted, and MongoDB merges the two lists and stops at 20. The old
+// single-field clerkUserId index made it load EVERY broadcast (and every
+// admin-only notice, which also has clerkUserId null) and sort in memory,
+// on every bell refresh by every member. It also serves plain clerkUserId
+// lookups, so it replaces the old index (drop "clerkUserId_1" in prod).
+notificationSchema.index({ clerkUserId: 1, createdAt: -1 });
 
 notificationSchema.index(
   { eventKey: 1 },

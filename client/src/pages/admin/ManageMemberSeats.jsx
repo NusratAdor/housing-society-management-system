@@ -51,6 +51,7 @@ import { toast } from "react-hot-toast";
 
 import { useAppContext } from "../../context/AppContext";
 import usePageTitle from "../../hooks/usePageTitle";
+import { logApiError } from "../../utils/apiError";
 import { normalizePhone } from "../../utils/phoneUtils";
 
 import { Button } from "@/components/ui/button";
@@ -208,7 +209,7 @@ export default function ManageMemberSeats() {
 
       setSeats(data.seats || []);
     } catch (err) {
-      console.error(
+      logApiError(
         "ManageMemberSeats fetch error:",
         err,
       );
@@ -430,7 +431,7 @@ export default function ManageMemberSeats() {
 
       closeForm();
     } catch (err) {
-      console.error(
+      logApiError(
         "ManageMemberSeats save error:",
         err,
       );
@@ -504,7 +505,7 @@ export default function ManageMemberSeats() {
         "Member seat deleted.",
       );
     } catch (err) {
-      console.error(
+      logApiError(
         "ManageMemberSeats delete error:",
         err,
       );
@@ -641,7 +642,7 @@ export default function ManageMemberSeats() {
       // server state once.
       await fetchSeats();
     } catch (err) {
-      console.error(
+      logApiError(
         "ManageMemberSeats import error:",
         err,
       );

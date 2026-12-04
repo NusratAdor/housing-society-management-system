@@ -17,75 +17,50 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ChevronRight, Award, Trophy, ShieldCheck, Users2, Leaf, BadgeCheck } from "lucide-react";
+import { Trans, useTranslation } from "react-i18next";
 import usePageTitle from "../hooks/usePageTitle";
 
+// Title/description: i18n/locales/<lng>/about.json → achievements.items.<id>.
+// Dummy content (see header) — replace with the society's real awards.
 const ACHIEVEMENTS = [
-  {
-    year: "2023",
-    title: "Best Managed Housing Society Award",
-    description: "Recognized by the National Housing Cooperative Board for excellence in community governance and member services.",
-    icon: Trophy,
-  },
-  {
-    year: "2022",
-    title: "500th Member Milestone",
-    description: "Welcomed our 500th registered member family, marking two decades of steady community growth.",
-    icon: Users2,
-  },
-  {
-    year: "2021",
-    title: "ISO 9001 Certification",
-    description: "Achieved international certification for quality management in administrative and financial processes.",
-    icon: BadgeCheck,
-  },
-  {
-    year: "2020",
-    title: "Green Community Recognition",
-    description: "Awarded for sustained investment in green spaces, waste management, and energy-efficient common areas.",
-    icon: Leaf,
-  },
-  {
-    year: "2019",
-    title: "Zero Security Incident Record",
-    description: "Completed five consecutive years without a reported security incident across the community.",
-    icon: ShieldCheck,
-  },
-  {
-    year: "2018",
-    title: "Excellence in Financial Transparency",
-    description: "Commended for our fully auditable, member-accessible financial reporting system.",
-    icon: Award,
-  },
+  { id: "bestManaged", year: "2023", icon: Trophy },
+  { id: "member500", year: "2022", icon: Users2 },
+  { id: "iso9001", year: "2021", icon: BadgeCheck },
+  { id: "greenCommunity", year: "2020", icon: Leaf },
+  { id: "zeroIncident", year: "2019", icon: ShieldCheck },
+  { id: "financialTransparency", year: "2018", icon: Award },
 ];
 
 const Achievements = () => {
-  usePageTitle("Achievements");
+  const { t } = useTranslation("about");
+  const { t: tc } = useTranslation("common");
+  usePageTitle(t("achievements.pageTitle"));
 
   return (
     <div className="w-full bg-white min-h-screen">
 
       {/* Hero */}
       <div className="relative w-full overflow-hidden">
-        <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.png')] bg-cover bg-center" />
+        <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.webp')] bg-cover bg-center" />
         <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/55 to-black/75" />
 
         <div className="relative z-10 max-w-4xl mx-auto px-4 md:px-8 py-16 md:py-20 flex flex-col items-center text-center">
-          <nav aria-label="Breadcrumb" className="mb-5">
+          <nav aria-label={tc("breadcrumb.label")} className="mb-5">
             <ol className="flex items-center justify-center gap-1.5 text-base flex-wrap">
               <li>
                 <Link to="/" className="text-white/70 hover:text-white font-outfit font-medium transition-colors">
-                  Home
+                  {tc("breadcrumb.home")}
                 </Link>
               </li>
               <li className="flex items-center gap-1.5">
                 <ChevronRight className="h-3.5 w-3.5 text-white/40" strokeWidth={2} />
                 <Link to="/about-us" className="text-white/70 hover:text-white font-outfit font-medium transition-colors">
-                  About Us
+                  {tc("breadcrumb.aboutUs")}
                 </Link>
               </li>
               <li className="flex items-center gap-1.5">
                 <ChevronRight className="h-3.5 w-3.5 text-white/40" strokeWidth={2} />
-                <span className="text-emerald-400 font-outfit font-medium">Achievements</span>
+                <span className="text-emerald-400 font-outfit font-medium">{t("achievements.breadcrumb")}</span>
               </li>
             </ol>
           </nav>
@@ -95,7 +70,11 @@ const Achievements = () => {
             animate={{ opacity: 1, y: 0 }}
             className="text-3xl md:text-4xl font-bold text-white leading-tight"
           >
-            Our <span className="text-emerald-400">Achievements</span>
+            <Trans
+              t={t}
+              i18nKey="achievements.heroTitle"
+              components={{ hl: <span className="text-emerald-400" /> }}
+            />
           </motion.h1>
         </div>
       </div>
@@ -107,7 +86,7 @@ const Achievements = () => {
             const Icon = item.icon;
             return (
               <motion.div
-                key={item.title}
+                key={item.id}
                 initial={{ opacity: 0, y: 20 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
@@ -121,8 +100,8 @@ const Achievements = () => {
                   </div>
                   <span className="text-xs font-semibold text-gray-400 tracking-wide">{item.year}</span>
                 </div>
-                <h3 className="font-bold text-gray-900 mb-2">{item.title}</h3>
-                <p className="text-gray-500 text-sm font-outfit leading-relaxed">{item.description}</p>
+                <h3 className="font-bold text-gray-900 mb-2">{t(`achievements.items.${item.id}.title`)}</h3>
+                <p className="text-gray-500 text-sm font-outfit leading-relaxed">{t(`achievements.items.${item.id}.description`)}</p>
               </motion.div>
             );
           })}

@@ -13,13 +13,16 @@
 import FeeHistory from "../models/FeeHistory.js";
 import { getDhakaDateParts } from "../utils/dateTime.js";
 import { MAX_PREPAY_MONTHS } from "../configs/paymentConfig.js";
+import { httpError } from "../utils/httpError.js";
 
 const noFeeError = (month, year) =>
-  new Error(
-    `No fee configured for ${month}/${year}. ` +
-      `Run scripts/seedInitialFee.js or set a fee covering this month before generating charges.`,
+  httpError(
+    500,
+    `No fee configured for ${month}/${year}. Run scripts/seedInitialFee.js or set a fee covering this month before generating charges.`,
   );
 
+
+ 
 // ─── getFeeForMonth ───────────────────────────────────────────────────────────
 
 export const getFeeForMonth = async (month, year, session = null) => {
@@ -43,6 +46,11 @@ export const getFeeForMonth = async (month, year, session = null) => {
 export const getFeesForMonths = async (periods, session = null) => {
   if (periods.length === 0) return [];
 
+  //   Periods = [
+//   { month: 10, year: 2026 },
+//   { month: 11, year: 2026 }
+// ]
+
   const query = FeeHistory.find({})
     .sort({ effectiveFrom: 1 })
     .select("amount effectiveFrom");
@@ -50,11 +58,16 @@ export const getFeesForMonths = async (periods, session = null) => {
   if (session) query.session(session);
 
   const records = await query.lean();
+//   records = [
+//   { amount: 400, effectiveFrom: 2026-01-01 },
+//   { amount: 500, effectiveFrom: 2026-07-01 },
+//   { amount: 600, effectiveFrom: 2027-01-01 }
+// ]
 
   return periods.map(({ month, year }) => {
-    const monthStart = Date.UTC(year, month - 1, 1);
+    const monthStart = Date.UTC(year, month - 1, 1);      // 1 October 2026
 
-    let match = null;
+    let match = null; // { amount: 500, effectiveFrom: 2026-07-01 }
     for (const record of records) {
       if (record.effectiveFrom.getTime() <= monthStart) match = record;
       else break;
@@ -63,6 +76,9 @@ export const getFeesForMonths = async (periods, session = null) => {
     if (!match) throw noFeeError(month, year);
     return { month, year, amount: match.amount };
   });
+
+  // { month: 10, year: 2026, amount: 500 },
+  // { month: 11, year: 2026, amount: 500 }
 };
 
 // ─── getCurrentFee ────────────────────────────────────────────────────────────
@@ -72,12 +88,21 @@ export const getCurrentFee = async () => {
   const { month, year } = getDhakaDateParts();
   return getFeeForMonth(month, year);
 };
+// amount: 500
+
 
 // ─── getFeeHistory ────────────────────────────────────────────────────────────
 
 export const getFeeHistory = async () => {
   return FeeHistory.find().sort({ effectiveFrom: -1 }).lean();
 };
+
+// [
+//   { amount: 600, effectiveFrom: 2027-01-01, ... },
+//   { amount: 500, effectiveFrom: 2026-07-01, ... },
+//   { amount: 400, effectiveFrom: 2026-01-01, ... },
+//   { amount: 300, effectiveFrom: 2020-01-01, ... }  // genesis
+// ]
 
 // ─── getPrepayPlan ────────────────────────────────────────────────────────────
 // What a member can prepay, priced at each month's real FeeHistory fee.
@@ -94,27 +119,64 @@ export const getFeeHistory = async () => {
 
 const monthIndex = ({ month, year }) => year * 12 + (month - 1);
 
+
 const shiftMonth = ({ month, year }, n) => {
   const idx = monthIndex({ month, year }) + n;
   return { month: (idx % 12) + 1, year: Math.floor(idx / 12) };
 };
 
+// shiftMonth({11,2026}, 1) -> { month: 12, year: 2026 }
+// shiftMonth({12,2026}, 1) -> { month: 1, year: 2027 }
+// shiftMonth({9,2026}, 3) ->{ month: 12, year: 2026 }
+
 export const getPrepayPlan = async ({ newestCharge = null, creditBalance = 0 }) => {
   const { year, month } = getDhakaDateParts();
-  const current = { month, year };
+  const current = { month, year };  // { month: 11, year: 2026 }
+
+
 
   // First month not billed yet: the month after the newest charge, never
   // earlier than the current Dhaka month.
-  const afterNewest = newestCharge ? shiftMonth(newestCharge, 1) : current;
+  const afterNewest = newestCharge ? shiftMonth(newestCharge, 1) : current;  
+  
+  //newestCharge = { month: 9, year: 2026 }
+  // → shiftMonth(..., 1) → October -2026
+  // afterNewest = { month: 10, year: 2026 }
+
   const firstUnbilled =
     monthIndex(afterNewest) >= monthIndex(current) ? afterNewest : current;
+
+// monthIndex(afterNewest) = 24321 (October)
+// monthIndex(current) = 24322 (November)
+// 24321 < 24322 → So, firstUnbilled = current
+
+// firstUnbilled = { month: 11, year: 2026 }
 
   const periods = Array.from({ length: MAX_PREPAY_MONTHS }, (_, i) =>
     shiftMonth(firstUnbilled, i),
   );
+
+//   periods = [
+//   { month: 11, year: 2026 }, // i=0
+//   { month: 12, year: 2026 }, // i=1
+//   { month: 1,  year: 2027 }, // i=2
+//   { month: 2,  year: 2027 }, // i=3
+//   { month: 3,  year: 2027 }, // i=4
+//   { month: 4,  year: 2027 }, // i=5
+// ]
+
   const fees = await getFeesForMonths(periods);
 
-  const capacity = fees.reduce((sum, f) => sum + f.amount, 0);
+//   fees = [
+//   { month: 11, year: 2026, amount: 500 },
+//   { month: 12, year: 2026, amount: 500 },
+//   { month: 1,  year: 2027, amount: 500 },
+//   { month: 2,  year: 2027, amount: 500 },
+//   { month: 3,  year: 2027, amount: 500 },
+//   { month: 4,  year: 2027, amount: 500 },
+// ]
+
+  const capacity = fees.reduce((sum, f) => sum + f.amount, 0);     // capacity = 3000
 
   // Existing credit covers whole months, oldest first (all-or-nothing).
   let remaining = creditBalance;
@@ -123,12 +185,28 @@ export const getPrepayPlan = async ({ newestCharge = null, creditBalance = 0 }) 
     remaining -= fees[covered].amount;
     covered += 1;
   }
+  // remaining = 300
+  // covered = 0
+
+
 
   let running = -remaining;
   const options = fees.slice(covered).map((f) => {
     running += f.amount;
     return { month: f.month, year: f.year, fee: f.amount, cost: running };
   });
+
+//   options = [
+//   { month: 11, year: 2026, fee: 500, cost: 200 },
+//   { month: 12, year: 2026, fee: 500, cost: 700 },
+//   { month: 1,  year: 2027, fee: 500, cost: 1200 },
+//   { month: 2,  year: 2027, fee: 500, cost: 1700 },
+//   { month: 3,  year: 2027, fee: 500, cost: 2200 },
+//   { month: 4,  year: 2027, fee: 500, cost: 2700 },
+// ]
+
+
+
 
   return {
     fees,
@@ -140,6 +218,19 @@ export const getPrepayPlan = async ({ newestCharge = null, creditBalance = 0 }) 
         : null,
   };
 };
+
+// say, there is credit 300
+// {
+//   fees: [...],
+//   capacity: 3000,
+//   options: [
+//     { month: 11, year: 2026, fee: 500, cost: 200 },
+//     { month: 12, year: 2026, fee: 500, cost: 700 },
+//     { month: 1, year: 2027, fee: 500, cost: 1200 },
+//     ...
+//   ],
+//   coveredThrough: null
+// }
 
 // ─── createFeeRecord ─────────────────────────────────────────────────────────
 // effectFromNext: true → effective the 1st of NEXT Dhaka month (default)

@@ -14,7 +14,7 @@
 
 import PDFDocument from "pdfkit";
 
-const SOCIETY = "Government Officer's Housing Society";
+const SOCIETY = "Government Officer's Housing Scheme";
 const A4 = [595.28, 841.89];
 const MARGIN = 50;
 const COL_WIDTH = A4[0] - MARGIN * 2;
@@ -43,7 +43,7 @@ const MONTH_NAMES = [
 
 // ── Formatters ────────────────────────────────────────────────────────────────
 
-const fmt = (n) => `BDT ${Number(n || 0).toLocaleString("en-US")}`;
+const fmt = (n) => `BDT ${Number(n || 0).toLocaleString("en-US")}`;  // "BDT 4,500"
 const num = (n) => Number(n || 0).toLocaleString("en-US");
 const dash = (n) => (Number(n || 0) === 0 ? "-" : num(n));
 

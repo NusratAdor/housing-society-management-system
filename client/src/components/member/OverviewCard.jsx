@@ -29,8 +29,21 @@ import {
   IdCard, MapPin, Briefcase,
 } from "lucide-react";
 import { Link }          from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { useAppContext } from "../../context/AppContext";
 import { formatDate }    from "../../utils/formatDate";
+import { formatTaka }    from "../../utils/formatMoney";
+import { getLocale }     from "../../utils/locale";
+import i18n              from "../../i18n";
+
+import { cloudinaryImage, IMG } from "../../utils/cloudinary";
+// "December 2026" in the UI language; UTC so the device timezone cannot
+// shift the month (FE-FIX-015).
+const formatMonthYear = (month, year) =>
+  `${new Intl.DateTimeFormat(getLocale(i18n.resolvedLanguage), {
+    month: "long",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(2000, month - 1, 1)))} ${year}`;
 
 // ─── Skeleton ─────────────────────────────────────────────────────────────────
 
@@ -84,11 +97,12 @@ const BuildingIllustration = () => (
 
 // ─── Greeting ─────────────────────────────────────────────────────────────────
 
-const getGreeting = () => {
+// Greeting by the member's own clock (it is about their time of day).
+const getGreeting = (t) => {
   const h = new Date().getHours();
-  if (h < 12) return "Good Morning";
-  if (h < 17) return "Good Afternoon";
-  return "Good Evening";
+  if (h < 12) return t("card.greeting.morning");
+  if (h < 17) return t("card.greeting.afternoon");
+  return t("card.greeting.evening");
 };
 
 // ─── Notification type meta ───────────────────────────────────────────────────
@@ -153,9 +167,11 @@ export default function OverviewCard({
   memberProfile,
   breakdown,
   loadingBreakdown,
+  breakdownError = false,
   joinDate,
 }) {
   const { axios, getToken } = useAppContext();
+  const { t } = useTranslation("overview");
 
   const [notices,             setNotices]             = useState([]);
   const [loadingNotices,      setLoadingNotices]      = useState(true);
@@ -203,7 +219,7 @@ export default function OverviewCard({
   }, [fetchNotices, fetchNotifications, fetchPendingQuestions]);
 
   // Derived values
-  const firstName          = memberProfile?.name?.split(" ")[0] ?? "there";
+  const firstName          = memberProfile?.name?.split(" ")[0] ?? t("card.fallbackName");
   const totalDue           = breakdown?.totalDue      ?? 0;
   const isPaid             = breakdown?.paymentStatus === "Paid";
   const lastPayment        = breakdown?.lastPayment   ?? null;
@@ -256,19 +272,20 @@ export default function OverviewCard({
     {/* Left */}
     <div className="flex-1 min-w-0">
       <p className="text-slate-500 text-sm font-medium mb-1">
-        {getGreeting()}, {firstName}
+        {getGreeting(t)}, {firstName}
       </p>
       <h1 className="text-slate-800 text-xl md:text-2xl font-semibold
         font-playfair leading-tight mb-1">
-        Welcome to GOMCS
+        {t("card.welcome")}
       </h1>
 
       <div className="mt-3 inline-flex items-center px-3 py-1.5
         bg-white rounded-full border border-slate-200 shadow-sm">
         <span className="text-slate-600 text-xs">
-          {new Date().toLocaleDateString(undefined, {
+          {new Date().toLocaleDateString(getLocale(i18n.resolvedLanguage), {
             weekday: "long", day: "numeric",
             month: "long", year: "numeric",
+            timeZone: "Asia/Dhaka",
           })}
         </span>
       </div>
@@ -287,7 +304,7 @@ export default function OverviewCard({
       </div>
       <div className="min-w-0">
         <p className="text-[10px] text-gray-400 uppercase tracking-wide">
-          Member ID
+          {t("card.memberId")}
         </p>
         <p className="text-xs font-semibold text-gray-800 font-mono">
           {memberProfile?.membershipNo ?? "—"}
@@ -304,7 +321,7 @@ export default function OverviewCard({
 
       <div className="min-w-0">
         <p className="text-[10px] text-gray-400 uppercase tracking-wide">
-          Plots
+          {t("card.plots")}
         </p>
 
         <p className="text-xs font-semibold text-gray-800">
@@ -326,7 +343,7 @@ export default function OverviewCard({
         </div>
         <div className="min-w-0">
           <p className="text-[10px] text-gray-400 uppercase tracking-wide">
-            Designation
+            {t("card.designation")}
           </p>
           <p className="text-xs font-semibold text-gray-800">
             {memberProfile.designation}
@@ -342,42 +359,48 @@ export default function OverviewCard({
       {/* ── 2. Stat strip — 4 cards, all actionable ─────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <StatCard
-  label="New Notices"
+  label={t("card.stats.newNotices")}
   value={loadingNotices ? "—" : String(newNoticesCount)}
   icon={FileText}
   iconBg="bg-blue-50"    iconColor="text-blue-600"
   badgeBg="bg-blue-600"
   onClick={onGoToNotices}
-  sub="View all →"
+  sub={t("card.stats.viewAll")}
 />
         <StatCard
-  label="Notifications"
+  label={t("card.stats.notifications")}
   value={loadingNotifs ? "—" : String(unreadNotifCount)}
   icon={Bell}
   iconBg="bg-violet-50"  iconColor="text-violet-600"
   badgeBg="bg-violet-600"
   onClick={() => {}}
-  sub="Recent activity"
+  sub={t("card.stats.recentActivity")}
 />
         <StatCard
-          label="Payment Status"
-          value={isPaid ? "Paid" : "Due"}
+          label={t("card.stats.paymentStatus")}
+          value={breakdownError ? "—" : isPaid ? t("card.stats.paid") : t("card.stats.due")}
           icon={CreditCard}
           iconBg={isPaid ? "bg-emerald-50" : "bg-amber-50"}
           iconColor={isPaid ? "text-emerald-600" : "text-amber-600"}
           badgeBg={isPaid ? "bg-emerald-600" : "bg-amber-500"}
           onClick={onGoToPayment}
-          sub={isPaid ? "All clear ✓" : `৳${totalDue.toLocaleString()} outstanding`}
+          sub={
+            breakdownError
+              ? t("card.stats.couldNotLoad")
+              : isPaid
+                ? t("card.stats.allClear")
+                : t("card.stats.outstanding", { amount: formatTaka(totalDue) })
+          }
           valueIsText
         />
         <StatCard
-          label="My Questions"
+          label={t("card.stats.myQuestions")}
           value={String(pendingQCount)}
           icon={HelpCircle}
           iconBg="bg-orange-50"  iconColor="text-orange-600"
           badgeBg="bg-orange-500"
           onClick={onGoToFAQs}
-          sub="Pending answers"
+          sub={t("card.stats.pendingAnswers")}
         />
       </div>
 
@@ -393,7 +416,7 @@ export default function OverviewCard({
               {/* FileText icon instead of Bell — avoids confusion with action bell */}
               <FileText className="h-4 w-4 text-gray-400" />
               <h3 className="text-sm font-semibold text-gray-800">
-                Recent Notices
+                {t("card.recentNotices")}
               </h3>
             </div>
             <button
@@ -401,7 +424,7 @@ export default function OverviewCard({
               className="text-xs font-semibold text-[var(--color-primary)]
                 hover:underline flex items-center gap-1"
             >
-              View all <ArrowRight className="h-3 w-3" />
+              {t("card.viewAll")} <ArrowRight className="h-3 w-3" />
             </button>
           </div>
 
@@ -420,7 +443,7 @@ export default function OverviewCard({
           ) : notices.length === 0 ? (
             <div className="px-5 py-10 text-center">
               <FileText className="h-7 w-7 text-gray-200 mx-auto mb-2" />
-              <p className="text-sm text-gray-400">No notices yet</p>
+              <p className="text-sm text-gray-400">{t("card.noNotices")}</p>
             </div>
           ) : (
             <div className="divide-y divide-gray-50">
@@ -437,7 +460,8 @@ export default function OverviewCard({
                     <div className="w-12 h-12 rounded-xl bg-gray-100
                       flex-shrink-0 overflow-hidden border border-gray-100">
                       {notice.image ? (
-                        <img src={notice.image} alt={notice.title}
+                        <img src={cloudinaryImage(notice.image, IMG.thumb)} alt={notice.title}
+                          loading="lazy" decoding="async"
                           className="w-full h-full object-cover" />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center bg-slate-50">
@@ -455,7 +479,7 @@ export default function OverviewCard({
                           <span className="flex-shrink-0 text-[9px] font-bold
                             px-1.5 py-0.5 bg-blue-100 text-blue-700
                             rounded-full uppercase tracking-wide">
-                            New
+                            {t("card.new")}
                           </span>
                         )}
                       </div>
@@ -486,7 +510,7 @@ export default function OverviewCard({
             <div className="flex items-center gap-2">
   <Bell className="h-4 w-4 text-gray-400" />
   <h3 className="text-sm font-semibold text-gray-800">
-    Latest Notifications
+    {t("card.latestNotifications")}
   </h3>
 </div>
           </div>
@@ -506,7 +530,7 @@ export default function OverviewCard({
           ) : memberNotifications.length === 0 ? (
             <div className="px-5 py-10 text-center">
               <Activity className="h-7 w-7 text-gray-200 mx-auto mb-2" />
-              <p className="text-sm text-gray-400">No notifications yet</p>
+              <p className="text-sm text-gray-400">{t("card.noNotifications")}</p>
             </div>
           ) : (
             <div className="divide-y divide-gray-50 overflow-y-auto max-h-72">
@@ -557,39 +581,40 @@ export default function OverviewCard({
         }`} />
       </div>
       <div>
-        <p className="text-xs text-gray-500 mb-0.5">Payment Overview</p>
+        <p className="text-xs text-gray-500 mb-0.5">{t("card.paymentOverview")}</p>
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           {nextDue && (
             <div>
               <span className="text-[10px] text-gray-400 uppercase tracking-wide">
-                Next Due{" "}
+                {t("card.nextDue")}{" "}
               </span>
               <span className="text-sm font-semibold text-gray-800">
-                {new Date(nextDue.year, nextDue.month - 1)
-                  .toLocaleDateString(undefined, { month: "long", year: "numeric" })}
+                {formatMonthYear(nextDue.month, nextDue.year)}
               </span>
             </div>
           )}
           <div>
             <span className="text-[10px] text-gray-400 uppercase tracking-wide">
-              Due Amount{" "}
+              {t("card.dueAmount")}{" "}
             </span>
             <span className={`text-sm font-bold font-playfair ${
               isPaid ? "text-emerald-600" : "text-amber-700"
             }`}>
-              {isPaid ? "৳0 — All clear!" : `৳${totalDue.toLocaleString()}`}
+              {breakdownError
+                ? t("card.dueUnavailable")
+                : isPaid
+                  ? t("card.dueAllClear")
+                  : formatTaka(totalDue)}
             </span>
           </div>
           {lastPayment && (
             <div>
               <span className="text-[10px] text-gray-400 uppercase tracking-wide">
-                Last Payment{" "}
+                {t("card.lastPayment")}{" "}
               </span>
               <span className="text-sm font-semibold text-gray-700">
-                ৳{lastPayment.amount.toLocaleString()} ·{" "}
-                {new Date(lastPayment.paidAt).toLocaleDateString("en-GB", {
-                  day: "numeric", month: "short", year: "numeric",
-                })}
+                {formatTaka(lastPayment.amount)} ·{" "}
+                {formatDate(lastPayment.paidAt)}
               </span>
             </div>
           )}
@@ -607,7 +632,7 @@ export default function OverviewCard({
         active:scale-95 bg-[var(--color-primary)] text-white
         hover:opacity-90"
     >
-      View Payment Details
+      {t("card.viewPaymentDetails")}
       <ArrowRight className="h-4 w-4" />
     </button>
   </div>

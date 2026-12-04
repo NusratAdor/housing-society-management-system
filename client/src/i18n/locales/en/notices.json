@@ -16,9 +16,20 @@
   "detail": {
     "backToNotices": "Back to Notices",
     "date": "Date",
-    "postedOn": "Posted on"
+    "postedOn": "Posted on",
+    "notFound": "Notice not found.",
+    "loadFailed": "Failed to load notice",
+    "loadError": "Error loading notice. Please try again.",
+    "attachment": "Attachment"
   },
   "list": {
     "posted": "Posted:"
+  },
+  "heroSubtitle": "A quick look at what's happening around your community.",
+  "searchPlaceholder": "Search notices by title or keywords...",
+  "filter": {
+    "startDate": "Start date",
+    "endDate": "End date",
+    "clear": "Clear"
   }
 }

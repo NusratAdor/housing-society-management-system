@@ -70,7 +70,7 @@ export default function DashboardMobileNav() {
             hover:border-gray-300 transition-all duration-150"
         >
           <Image style={{ width: 11, height: 11 }} />
-          Gallery
+          {t("sidebar.gallery")}
         </Link>
       </div>
     </div>

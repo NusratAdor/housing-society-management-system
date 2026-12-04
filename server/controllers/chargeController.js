@@ -38,6 +38,15 @@ export const createCharge = async (req, res) => {
   try {
     const { label, purpose, amount, dueDate, targetType, memberIds } = req.body;
 
+//     {
+//   "label": "গেট পেইন্ট",
+//   "purpose": "মেইন গেট নতুন করে পেইন্ট করতে হবে",
+//   "amount": 500,
+//   "dueDate": "2026-12-15",
+//   "targetType": "all",
+//   "memberIds": []
+// }
+
     if (typeof label !== "string" || !label.trim() || label.trim().length > MAX_LABEL) {
       return res.status(400).json({
         success: false,
@@ -111,6 +120,14 @@ export const createCharge = async (req, res) => {
       batchId: result.batchId,
       created: result.created,
     });
+
+// {
+//   "success": true,
+//   "message": "Charge created for 45 member(s)",
+//   "batchId": "65f1a2b3c4d5e6f7a8b9c0d1",
+//   "created": 45
+// }
+
   } catch (error) {
     return sendError(res, "createCharge", error);
   }
@@ -138,11 +155,28 @@ export const getAllCharges = async (req, res) => {
       limit: req.query.limit,
     });
 
+//   result = {
+//   charges: [ {...}, {...} ],
+//   total: 120,
+//   page: 1,
+//   limit: 20,
+//   totalPages: 6
+// }
+
     return res.status(200).json({ success: true, ...result });
   } catch (error) {
     return sendError(res, "getAllCharges", error);
   }
 };
+
+// {
+//   "success": true,
+//   "charges": [...],
+//   "total": 120,
+//   "page": 1,
+//   "limit": 20,
+//   "totalPages": 6
+// }
 
 // ─── GET /api/charges/me ──────────────────────────────────────────────────────
 
@@ -155,11 +189,28 @@ export const getMemberCharges = async (req, res) => {
 
     const charges = await getUnpaidExtraChargesForMember(member._id);
 
+//     charges = [
+//   {
+//     _id: "65f1a2b3...",
+//     label: "গেট পেইন্ট",
+//     purpose: "মেইন গেট পেইন্ট",
+//     amount: 500,
+//     status: "Unpaid",
+//     dueDate: "2026-12-15",
+//     batchId: "65f1..."
+//   }
+// ]
+
     return res.status(200).json({ success: true, charges });
   } catch (error) {
     return sendError(res, "getMemberCharges", error);
   }
 };
+
+// {
+//   "success": true,
+//   "charges": [ ... ]
+// }
 
 // ─── DELETE /api/charges/:id ──────────────────────────────────────────────────
 // Cancels (status "Cancelled"); never deletes the record.
@@ -185,6 +236,20 @@ export const cancelCharge = async (req, res) => {
     return sendError(res, "cancelCharge", error);
   }
 };
+
+
+// {
+//   "success": true,
+//   "message": "Charge \"গেট পেইন্ট\" has been cancelled",
+//   "charge": {
+//     "_id": "...",
+//     "label": "গেট পেইন্ট",
+//     "status": "Cancelled",
+//     "cancelledBy": "...",
+//     "cancelReason": "ভুল চার্জ"
+//   }
+// }
+
 
 // ─── GET /api/charges/:id ─────────────────────────────────────────────────────
 
@@ -219,3 +284,25 @@ export const getChargeById = async (req, res) => {
     return sendError(res, "getChargeById", error);
   }
 };
+
+// {
+//   "success": true,
+//   "charge": {
+//     "_id": "...",
+//     "label": "গেট পেইন্ট",
+//     "amount": 500,
+//     "status": "Unpaid",
+//     "member": {
+//       "name": "রহিম উদ্দিন",
+//       "email": "rahim@example.com",
+//       "membershipNo": "M-102"
+//     },
+//     "batchId": "..."
+//   },
+//   "batchSummary": {
+//     "total": 45,
+//     "unpaid": 30,
+//     "paid": 12,
+//     "cancelled": 3
+//   }
+// }

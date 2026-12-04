@@ -22,14 +22,22 @@ import {
 } from "@/components/ui/alert-dialog";
 
 import { useAppContext } from "../../context/AppContext";
+import { getApiErrorMessage } from "../../utils/apiError";
+import {
+  prepareImagesForUpload,
+  validateImageFile,
+} from "../../utils/prepareImageUpload";
 import usePageTitle from "../../hooks/usePageTitle";
 
+import { cloudinaryImage, IMG } from "../../utils/cloudinary";
+// value = stored category (never change); label = the public section name
+// shown in the Navbar "About" menu (owner decision, 2026-12-04).
 const CATEGORY_OPTIONS = [
-  { value: "chairman",                label: "Chairman" },
+  { value: "chairman",                label: "President" },
   { value: "generalSecretary",        label: "General Secretary" },
-  { value: "adviser",                 label: "Adviser" },
-  { value: "formerChairman",          label: "Former Chairman" },
-  { value: "formerGeneralSecretary",  label: "Former General Secretary" },
+  { value: "adviser",                 label: "Advisory Committee" },
+  { value: "formerChairman",          label: "Former President" },
+  { value: "formerGeneralSecretary",  label: "Former Secretary" },
   { value: "executiveCommittee",      label: "Executive Committee" },
 ];
 
@@ -87,6 +95,13 @@ const ManageCommittee = () => {
   const handlePhoto = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const problem = validateImageFile(file); // FE-FIX-027
+    if (problem) {
+      toast.error(problem);
+      e.target.value = "";
+      return;
+    }
+    if (photoPreview?.startsWith("blob:")) URL.revokeObjectURL(photoPreview);
     setPhotoFile(file);
     setPhotoPreview(URL.createObjectURL(file));
   };
@@ -107,13 +122,23 @@ const ManageCommittee = () => {
     }
 
     setLoading(true);
+
+    let readyPhoto = null;
+    try {
+      if (photoFile) [readyPhoto] = await prepareImagesForUpload([photoFile]);
+    } catch (prepError) {
+      toast.error(prepError.message);
+      setLoading(false);
+      return;
+    }
+
     try {
       const token = await getToken();
       const payload = new FormData();
       Object.entries(formData).forEach(([key, value]) => {
         if (key !== "_id") payload.append(key, value);
       });
-      if (photoFile) payload.append("photo", photoFile);
+      if (readyPhoto) payload.append("photo", readyPhoto);
 
       let res;
       if (formData._id) {
@@ -131,8 +156,8 @@ const ManageCommittee = () => {
         fetchMembers();
         resetForm();
       }
-    } catch {
-      toast.error("Error saving member");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Error saving member"));
     } finally {
       setLoading(false);
     }
@@ -373,7 +398,7 @@ const ManageCommittee = () => {
                   <div className="flex items-center gap-3 mb-2">
                     <div className="w-12 h-12 rounded-full overflow-hidden bg-gray-50 border border-gray-100 flex-shrink-0">
                       {member.photo ? (
-                        <img src={member.photo} alt={member.name} className="w-full h-full object-cover" />
+                        <img src={cloudinaryImage(member.photo, IMG.avatar)} alt={member.name} loading="lazy" className="w-full h-full object-cover" />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center">
                           <Users className="h-5 w-5 text-gray-300" />

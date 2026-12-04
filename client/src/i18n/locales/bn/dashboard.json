@@ -16,10 +16,14 @@
   "sidebar": {
     "accountStatus": "অ্যাকাউন্টের অবস্থা",
     "duesPaid": "বকেয়া পরিশোধিত",
-    "duesPending": "বকেয়া বাকি"
+    "duesPending": "বকেয়া বাকি",
+    "community": "কমিউনিটি",
+    "gallery": "গ্যালারি",
+    "memberSince": "সদস্য হয়েছেন",
+    "memberVerified": "সদস্য · যাচাইকৃত"
   },
   "header": {
-    "welcomeBack": "স্বাগতম, {{name}}",
-    "plot": "প্লট"
+    "plot": "প্লট",
+    "welcome": "স্বাগতম, {{name}}"
   }
 }

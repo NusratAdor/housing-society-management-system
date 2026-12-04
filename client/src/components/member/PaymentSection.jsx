@@ -21,6 +21,21 @@
 // Everything else — Opening-Balance-free summary card, Paid Through
 // indicator, credit balance banner, extra charge checkboxes, receipt
 // download, i18next usage, ExportControl — is unchanged.
+//
+// AUDIT Batch 4 (frontend, 2026-12-04):
+//   FE-FIX-011  Receipt + statement downloads use downloadBlob (late
+//               revoke; immediate revoke broke iOS Safari/Firefox) and
+//               API_BASE_URL; one receipt download at a time; the
+//               server's error message is shown.
+//   FE-FIX-012  If the breakdown cannot be loaded, an error card with
+//               "Try again" is shown — never a fake "৳0 outstanding".
+//   FE-FIX-013  Back button from the payment gateway (page restored from
+//               the browser cache) no longer leaves the Pay button stuck
+//               on "paying"; dues are re-fetched.
+//   FE-FIX-014  Only an https gateway URL from the server is followed.
+//   FE-FIX-015  Money always "৳125,000" (same as PDF); month names follow
+//               the UI language, not the phone's locale. The extra-charge
+//               total is the server's totalExtraDue (no client sum).
 
 import React, {
   useState,
@@ -49,15 +64,46 @@ import {
   CalendarRange,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import i18n from "../../i18n";
 import { useAppContext } from "../../context/AppContext";
 import {
   formatDate,
   getDhakaDateInputValue,
   getDhakaDateMonthsAgo,
 } from "../../utils/formatDate";
+import { formatAmount } from "../../utils/formatMoney";
+import { downloadBlob, filenameFromResponse } from "../../utils/downLoadFile";
+import { API_BASE_URL } from "../../utils/axiosInstance";
+import { getApiErrorMessage } from "../../utils/apiError";
+import { getLocale } from "../../utils/locale";
 
+// Month name in the UI language (not the phone's locale). Built in UTC so
+// the device timezone can never shift it to the previous month.
 const monthName = (month, format = "long") =>
-  new Date(2000, month - 1).toLocaleDateString(undefined, { month: format });
+  new Intl.DateTimeFormat(getLocale(i18n.resolvedLanguage), {
+    month: format,
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(2000, month - 1, 1)));
+
+// Reads the JSON { message } a failed download endpoint returns.
+const downloadErrorMessage = async (response, fallback) => {
+  const body = await response.json().catch(() => ({}));
+  if (response.status >= 500) return fallback;
+  return typeof body.message === "string" && body.message ? body.message : fallback;
+};
+
+// FE-FIX-014: follow only an https URL (the SSLCommerz checkout page).
+const redirectToGateway = (url) => {
+  try {
+    if (new URL(url).protocol === "https:") {
+      window.location.assign(url);
+      return true;
+    }
+  } catch {
+    /* invalid URL */
+  }
+  return false;
+};
 
 const Skeleton = ({ className }) => (
   <div className={`animate-pulse bg-gray-100 rounded ${className}`} />
@@ -115,8 +161,6 @@ const ExportControl = ({ t }) => {
 
   const btnRef = useRef(null);
   const panelRef = useRef(null);
-  const BACKEND = import.meta.env.VITE_BACKEND_URL || "";
-
   const handleOpen = () => {
     // Force a fresh measurement every time it's reopened — the button's
     // position on screen may have changed (scroll, resize) since the
@@ -165,35 +209,35 @@ const ExportControl = ({ t }) => {
   }, [open]);
 
   const handleDownload = async (type) => {
+    if (downloading) return;
     setDownloading(type);
     try {
       const token = await getToken();
-      const url = `${BACKEND}/api/reports/me/${type}?startDate=${startDate}&endDate=${endDate}`;
-      const response = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const query = new URLSearchParams({ startDate, endDate });
+      const response = await fetch(
+        `${API_BASE_URL}/api/reports/me/${type}?${query}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
       if (!response.ok) {
-        const err = await response.json().catch(() => ({}));
-        toast.error(err.message || `Failed to generate ${type.toUpperCase()}`);
+        toast.error(
+          await downloadErrorMessage(
+            response,
+            t("toast.exportFailed", { format: type.toUpperCase() }),
+          ),
+        );
         return;
       }
       const blob = await response.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      const filename =
-        response.headers
-          .get("Content-Disposition")
-          ?.match(/filename="([^"]+)"/)?.[1] ||
-        `payment-history-${startDate}-${endDate}.${type}`;
-      anchor.href = blobUrl;
-      anchor.download = filename;
-      document.body.appendChild(anchor);
-      anchor.click();
-      document.body.removeChild(anchor);
-      URL.revokeObjectURL(blobUrl);
+      downloadBlob(
+        blob,
+        filenameFromResponse(
+          response,
+          `payment-history-${startDate}-${endDate}.${type}`,
+        ),
+      );
       setOpen(false);
     } catch {
-      toast.error("Download failed. Please try again.");
+      toast.error(t("toast.downloadFailed"));
     } finally {
       setDownloading(null);
     }
@@ -322,6 +366,8 @@ export default function PaymentSection({ onPaymentSuccess }) {
   const [paying, setPaying] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [expandedPayment, setExpandedPayment] = useState(null);
+  const [loadError, setLoadError] = useState(false);
+  const [downloadingReceipt, setDownloadingReceipt] = useState(null);
 
   const fetchBreakdown = useCallback(async () => {
     try {
@@ -331,12 +377,16 @@ export default function PaymentSection({ onPaymentSuccess }) {
       });
       if (data.success) {
         setBreakdown(data);
+        setLoadError(false);
         setSelectedMonthlyIds([]);
         setSelectedFutureCount(0);
         setSelectedExtraIds([]);
+      } else {
+        setLoadError(true);
       }
-    } catch {
-      toast.error("Failed to load payment data");
+    } catch (err) {
+      setLoadError(true);
+      toast.error(getApiErrorMessage(err, i18n.t("payment:toast.loadFailed")));
     } finally {
       setLoadingData(false);
     }
@@ -351,8 +401,8 @@ export default function PaymentSection({ onPaymentSuccess }) {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (data.success) setHistory(data.history);
-    } catch {
-      toast.error("Failed to load transaction history");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, i18n.t("payment:toast.historyFailed")));
     } finally {
       setLoadingHistory(false);
     }
@@ -362,19 +412,32 @@ export default function PaymentSection({ onPaymentSuccess }) {
     fetchBreakdown();
   }, [fetchBreakdown]);
 
+  // FE-FIX-013: coming BACK from the gateway can restore this page from
+  // the browser's back/forward cache with paying=true and old dues.
+  useEffect(() => {
+    const onPageShow = (event) => {
+      if (event.persisted) {
+        setPaying(false);
+        fetchBreakdown();
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, [fetchBreakdown]);
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const status = params.get("payment_status");
     if (!status) return;
     window.history.replaceState({}, "", window.location.pathname);
     if (status === "VALID") {
-      toast.success("Payment received! Awaiting confirmation from admin.");
+      toast.success(t("toast.paymentReceived"));
       fetchBreakdown();
       onPaymentSuccess?.();
     } else if (status === "FAILED") {
-      toast.error("Payment failed. Please try again.");
+      toast.error(t("toast.paymentFailed"));
     } else if (status === "CANCEL") {
-      toast("Payment cancelled.", { icon: "ℹ️" });
+      toast(t("toast.paymentCancelled"), { icon: "ℹ️" });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -443,32 +506,26 @@ export default function PaymentSection({ onPaymentSuccess }) {
   }, []);
 
   const handleReceiptDownload = async (paymentId) => {
+    if (downloadingReceipt) return;
+    setDownloadingReceipt(paymentId);
     try {
       const token = await getToken();
-      const BACKEND = import.meta.env.VITE_BACKEND_URL || "";
       const response = await fetch(
-        `${BACKEND}/api/reports/me/receipt/${paymentId}`,
+        `${API_BASE_URL}/api/reports/me/receipt/${encodeURIComponent(paymentId)}`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
       if (!response.ok) {
-        toast.error("Failed to download receipt");
+        toast.error(
+          await downloadErrorMessage(response, t("toast.receiptFailed")),
+        );
         return;
       }
       const blob = await response.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      const filename =
-        response.headers
-          .get("Content-Disposition")
-          ?.match(/filename="([^"]+)"/)?.[1] || `receipt-${paymentId}.pdf`;
-      anchor.href = blobUrl;
-      anchor.download = filename;
-      document.body.appendChild(anchor);
-      anchor.click();
-      document.body.removeChild(anchor);
-      URL.revokeObjectURL(blobUrl);
+      downloadBlob(blob, filenameFromResponse(response, `receipt-${paymentId}.pdf`));
     } catch {
-      toast.error("Receipt download failed");
+      toast.error(t("toast.receiptConnection"));
+    } finally {
+      setDownloadingReceipt(null);
     }
   };
 
@@ -502,9 +559,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
 
   const handlePay = async () => {
     if (!hasSelection) {
-      toast.error(
-        "Select at least one month or charge, or add an amount to pay in advance",
-      );
+      toast.error(t("toast.selectSomething"));
       return;
     }
     setPaying(true);
@@ -520,14 +575,13 @@ export default function PaymentSection({ onPaymentSuccess }) {
         },
         { headers: { Authorization: `Bearer ${token}` } },
       );
-      if (data.success && data.url) {
-        window.location.href = data.url;
-      } else {
-        toast.error(data.message || "Failed to start payment");
-        setPaying(false);
+      if (data.success && data.url && redirectToGateway(data.url)) {
+        return; // leaving for the gateway; keep the button disabled
       }
+      toast.error(data.message || t("toast.startFailed"));
+      setPaying(false);
     } catch (e) {
-      toast.error(e.response?.data?.message || "Payment failed. Try again.");
+      toast.error(getApiErrorMessage(e, t("toast.payFailed")));
       setPaying(false);
     }
   };
@@ -569,14 +623,13 @@ export default function PaymentSection({ onPaymentSuccess }) {
         },
         { headers: { Authorization: `Bearer ${token}` } },
       );
-      if (data.success && data.url) {
-        window.location.href = data.url;
-      } else {
-        toast.error(data.message || "Failed to start payment");
-        setPaying(false);
+      if (data.success && data.url && redirectToGateway(data.url)) {
+        return; // leaving for the gateway; keep the button disabled
       }
+      toast.error(data.message || t("toast.startFailed"));
+      setPaying(false);
     } catch (e) {
-      toast.error(e.response?.data?.message || "Payment failed. Try again.");
+      toast.error(getApiErrorMessage(e, t("toast.payFailed")));
       setPaying(false);
     }
   };
@@ -594,6 +647,36 @@ export default function PaymentSection({ onPaymentSuccess }) {
     if (mc > 0) return t("summary.descMonthly", { count: mc });
     return t("summary.descExtra", { count: ec });
   })();
+
+  // FE-FIX-012: never show amounts we could not load.
+  if (!loadingData && (!breakdown || loadError)) {
+    return (
+      <div className="rounded-2xl border border-red-200 bg-red-50 p-5 font-outfit">
+        <div className="flex items-start gap-3">
+          <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <p className="font-semibold text-sm text-red-800">
+              {t("loadError.title")}
+            </p>
+            <p className="text-xs text-red-600 mt-0.5">
+              {t("loadError.message")}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setLoadingData(true);
+              fetchBreakdown();
+            }}
+            className="px-3 py-1.5 text-xs font-semibold text-red-700 border
+              border-red-300 rounded-lg hover:bg-red-100 flex-shrink-0"
+          >
+            {t("loadError.retry")}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // ─────────────────────────────────────────────────────────────────────────
   // RENDER
@@ -622,13 +705,13 @@ export default function PaymentSection({ onPaymentSuccess }) {
                 {t("summary.monthlyFee")}
               </p>
               <p className="text-xl font-bold text-emerald-700 font-playfair">
-                ৳{currentFee.toLocaleString()}
+                ৳{formatAmount(currentFee)}
               </p>
             </div>
           </div>
           {paidThroughMonth && (
             <p className="text-xs text-emerald-600 mt-3 pt-3 border-t border-emerald-100">
-              Paid through{" "}
+              {t("paidThrough")}{" "}
               <span className="font-semibold">{paidThroughMonth.label}</span>
             </p>
           )}
@@ -646,7 +729,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                     {t("summary.outstanding")}
                   </p>
                   <p className="text-2xl font-bold text-gray-900 font-playfair leading-tight mt-0.5">
-                    ৳{totalDue.toLocaleString()}
+                    ৳{formatAmount(totalDue)}
                   </p>
                   <p className="text-xs text-gray-500 mt-1 max-w-xs leading-relaxed">
                     {dueDescription}
@@ -658,7 +741,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                   {t("summary.monthlyFee")}
                 </p>
                 <p className="text-xl font-bold text-gray-700 font-playfair">
-                  ৳{currentFee.toLocaleString()}
+                  ৳{formatAmount(currentFee)}
                 </p>
               </div>
             </div>
@@ -670,7 +753,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                 {t("summary.monthlyDues")}
               </p>
               <p className="text-sm font-bold text-gray-800 mt-0.5">
-                ৳{totalMonthlyDue.toLocaleString()}
+                ৳{formatAmount(totalMonthlyDue)}
               </p>
             </div>
             <div className="p-3.5 text-center">
@@ -678,7 +761,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                 {t("summary.extraCharges")}
               </p>
               <p className="text-sm font-bold text-gray-800 mt-0.5">
-                ৳{totalExtraDue.toLocaleString()}
+                ৳{formatAmount(totalExtraDue)}
               </p>
             </div>
           </div>
@@ -691,7 +774,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
               {paidThroughMonth && (
                 <div>
                   <p className="text-[10px] text-gray-400 uppercase tracking-wide">
-                    Paid Through
+                    {t("paidThroughLabel")}
                   </p>
                   <p className="text-xs font-semibold text-gray-700 mt-0.5">
                     {paidThroughMonth.label}
@@ -704,10 +787,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                     {t("summary.nextDue")}
                   </p>
                   <p className="text-xs font-semibold text-gray-700 mt-0.5">
-                    {new Date(
-                      nextDueMonth.year,
-                      nextDueMonth.month - 1,
-                    ).toLocaleDateString(undefined, { month: "short" })}{" "}
+                    {monthName(nextDueMonth.month, "short")}{" "}
                     {nextDueMonth.year}
                   </p>
                 </div>
@@ -718,7 +798,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                     {t("summary.lastPayment")}
                   </p>
                   <p className="text-xs font-semibold text-gray-700 mt-0.5">
-                    ৳{lastPayment.amount.toLocaleString()} ·{" "}
+                    ৳{formatAmount(lastPayment.amount)} ·{" "}
                     {formatDate(lastPayment.paidAt, {
                       day: "numeric",
                       month: "short",
@@ -753,13 +833,13 @@ export default function PaymentSection({ onPaymentSuccess }) {
           </div>
           <div className="text-sm">
             <p className="font-semibold text-gray-800">
-              Available credit:{" "}
+              {t("credit.available")}{" "}
               <span className="text-indigo-600">
-                ৳{creditBalance.toLocaleString()}
+                ৳{formatAmount(creditBalance)}
               </span>
             </p>
             <p className="text-gray-500 text-xs mt-0.5">
-              Used automatically when your next monthly fee is billed
+              {t("credit.autoApplied")}
             </p>
           </div>
         </div>
@@ -773,13 +853,17 @@ export default function PaymentSection({ onPaymentSuccess }) {
         >
           <div className="text-sm">
             <p className="font-semibold text-indigo-900">
-              Complete {monthName(shortfall.month)} {shortfall.year} payment — ৳
-              {shortfall.amount.toLocaleString()} remaining
+              {t("topUp.title", {
+                month: monthName(shortfall.month),
+                year: shortfall.year,
+                amount: formatAmount(shortfall.amount),
+              })}
             </p>
             <p className="text-xs text-indigo-700 mt-0.5">
-              The fee is ৳{shortfall.feeAmount.toLocaleString()} and your credit
-              is ৳{shortfall.creditBalance.toLocaleString()}. Pay the remaining
-              amount and the month is settled once an admin confirms it.
+              {t("topUp.body", {
+                fee: formatAmount(shortfall.feeAmount),
+                credit: formatAmount(shortfall.creditBalance),
+              })}
             </p>
           </div>
           <button
@@ -792,7 +876,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
             {paying ? (
               <Loader2 className="animate-spin h-3.5 w-3.5" />
             ) : (
-              `Pay ৳${creditShortfall.toLocaleString()}`
+              t("topUp.button", { amount: formatAmount(creditShortfall) })
             )}
           </button>
         </div>
@@ -809,7 +893,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
             <p className="font-semibold text-amber-800">{t("pending.title")}</p>
             <p className="text-amber-600 text-xs mt-0.5">
               {t("pending.body", {
-                amount: pendingPayment.amount.toLocaleString(),
+                amount: formatAmount(pendingPayment.amount),
               })}
             </p>
           </div>
@@ -824,12 +908,12 @@ export default function PaymentSection({ onPaymentSuccess }) {
           <Info className="h-4 w-4 text-blue-600 flex-shrink-0 mt-0.5" />
           <div className="text-sm">
             <p className="font-semibold text-blue-800">
-              Payment received — awaiting confirmation
+              {t("awaiting.title")}
             </p>
             <p className="text-blue-600 text-xs mt-0.5">
-              We've received your payment of ৳
-              {breakdown.awaitingConfirmationPayment.amount.toLocaleString()}.
-              It will be reflected in your dues once confirmed by the admin.
+              {t("awaiting.body", {
+                amount: formatAmount(breakdown.awaitingConfirmationPayment.amount),
+              })}
             </p>
           </div>
         </div>
@@ -841,7 +925,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
           className="text-[10px] font-semibold text-gray-400 uppercase
   tracking-widest mb-2"
         >
-          Payment History
+          {t("historyStripTitle")}
         </p>
         <div
           className="flex gap-1.5 overflow-x-auto pb-1"
@@ -858,10 +942,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
             last12.map(({ month, year, status }) => (
               <div
                 key={`${month}-${year}`}
-                title={`${new Date(year, month - 1).toLocaleDateString(
-                  undefined,
-                  { month: "long" },
-                )} ${year} — ${status}`}
+                title={`${monthName(month)} ${year} — ${status}`}
                 className={`relative flex-shrink-0 flex flex-col items-center px-2.5 py-1.5
     rounded-lg text-xs font-semibold border cursor-default
     select-none min-w-[44px]
@@ -878,9 +959,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                   />
                 )}
                 <span>
-                  {new Date(year, month - 1).toLocaleDateString(undefined, {
-                    month: "short",
-                  })}
+                  {monthName(month, "short")}
                 </span>
                 <span className="text-[8px] opacity-60 font-normal">
                   {String(year).slice(2)}
@@ -907,7 +986,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
               {t("monthly.title")}
             </p>
             <p className="text-xs text-gray-400">
-              Pay through a selected month
+              {t("monthlySubtitle")}
             </p>
           </div>
         </div>
@@ -939,7 +1018,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                     <button
                       key={m.id}
                       onClick={() => handleRealMonthClick(idx)}
-                      title={`${monthName(m.month)} ${m.year} — ৳${m.amount.toLocaleString()}`}
+                      title={`${monthName(m.month)} ${m.year} — ৳${formatAmount(m.amount)}`}
                       className={`relative flex flex-col items-center px-4 py-2
                   rounded-xl text-xs font-semibold border
                   transition-all duration-150
@@ -950,10 +1029,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                   }`}
                     >
                       <span>
-                        {new Date(m.year, m.month - 1).toLocaleDateString(
-                          undefined,
-                          { month: "short" },
-                        )}{" "}
+                        {monthName(m.month, "short")}{" "}
                         {m.year}
                       </span>
                       <span
@@ -961,7 +1037,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                           isSelected ? "text-white/80" : "text-gray-400"
                         }`}
                       >
-                        ৳{m.amount.toLocaleString()}
+                        ৳{formatAmount(m.amount)}
                       </span>
                       {isSelected && (
                         <span
@@ -982,7 +1058,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                 <p className="text-xs text-gray-500 mb-4">
                   {t("monthly.selectedSummary", {
                     count: selectedMonthlyIds.length,
-                    amount: selectedMonthlyTotal.toLocaleString(),
+                    amount: formatAmount(selectedMonthlyTotal),
                   })}
                 </p>
               )}
@@ -997,9 +1073,9 @@ export default function PaymentSection({ onPaymentSuccess }) {
           <div className="pt-4 border-t border-gray-100">
             <div className="flex items-center gap-3 flex-wrap">
               <label className="text-xs font-medium text-gray-600">
-                Prepay ahead{" "}
+                {t("prepay.label")}{" "}
                 <span className="text-gray-400 font-normal">
-                  (optional, priced at each month's fee)
+                  {t("prepay.hint")}
                 </span>
               </label>
               <select
@@ -1013,11 +1089,14 @@ export default function PaymentSection({ onPaymentSuccess }) {
                 }
                 className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-300 bg-white min-w-[220px] disabled:bg-gray-50 disabled:text-gray-300 disabled:cursor-not-allowed"
               >
-                <option value={0}>None</option>
+                <option value={0}>{t("prepay.none")}</option>
                 {prepay.options.map((o, i) => (
                   <option key={`${o.year}-${o.month}`} value={i + 1}>
-                    Through {monthName(o.month, "short")} {o.year} — ৳
-                    {o.cost.toLocaleString()}
+                    {t("prepay.option", {
+                      month: monthName(o.month, "short"),
+                      year: o.year,
+                      amount: formatAmount(o.cost),
+                    })}
                   </option>
                 ))}
               </select>
@@ -1025,38 +1104,38 @@ export default function PaymentSection({ onPaymentSuccess }) {
 
             {prepay.coveredThrough && (
               <p className="text-[11px] text-gray-400 mt-2">
-                Your credit already covers dues through{" "}
-                {monthName(prepay.coveredThrough.month)}{" "}
-                {prepay.coveredThrough.year}.
+                {t("prepay.covered", {
+                  month: monthName(prepay.coveredThrough.month),
+                  year: prepay.coveredThrough.year,
+                })}
               </p>
             )}
 
             {breakdown?.upcomingFeeChange && (
               <p className="text-[11px] text-amber-600 mt-2">
-                The monthly fee is ৳
-                {breakdown.upcomingFeeChange.fee.toLocaleString()} from{" "}
-                {monthName(breakdown.upcomingFeeChange.month)}{" "}
-                {breakdown.upcomingFeeChange.year}.
+                {t("prepay.feeChange", {
+                  fee: formatAmount(breakdown.upcomingFeeChange.fee),
+                  month: monthName(breakdown.upcomingFeeChange.month),
+                  year: breakdown.upcomingFeeChange.year,
+                })}
               </p>
             )}
 
             {prepay.options.length === 0 && !loadingData && (
               <p className="text-[11px] text-gray-400 mt-2">
-                You have already prepaid the maximum of {maxPrepayMonths}{" "}
-                months.
+                {t("prepay.maxReached", { count: maxPrepayMonths })}
               </p>
             )}
             {!allRealMonthsSelected && (
               <p className="text-[11px] text-gray-400 mt-2">
                 {advanceLock.locked
                   ? advanceLock.reason
-                  : "Clear current dues to unlock prepay"}
+                  : t("prepay.locked")}
               </p>
             )}
             {allRealMonthsSelected && selectedFutureCount > 0 && (
               <p className="text-xs text-emerald-700 mt-2">
-                ৳{projectedFutureTotal.toLocaleString()} will be added to your
-                credit balance.
+                {t("prepay.willAdd", { amount: formatAmount(projectedFutureTotal) })}
               </p>
             )}
           </div>
@@ -1077,9 +1156,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
               <p className="text-xs text-amber-600">
                 {t("extra.pending", {
                   count: unpaidExtra.length,
-                  total: unpaidExtra
-                    .reduce((s, c) => s + c.amount, 0)
-                    .toLocaleString(),
+                  total: formatAmount(totalExtraDue),
                 })}
               </p>
             </div>
@@ -1130,7 +1207,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                       isSelected ? "text-amber-600" : "text-gray-800"
                     }`}
                   >
-                    ৳{charge.amount.toLocaleString()}
+                    ৳{formatAmount(charge.amount)}
                   </span>
                 </label>
               );
@@ -1161,7 +1238,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                 className={`text-3xl font-bold font-playfair leading-none mt-1
                 ${hasSelection ? "text-gray-900" : "text-gray-300"}`}
               >
-                {hasSelection ? `৳${selectedTotal.toLocaleString()}` : "—"}
+                {hasSelection ? `৳${formatAmount(selectedTotal)}` : "—"}
               </p>
 
               {hasSelection && (
@@ -1170,7 +1247,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                     <p className="text-xs text-gray-500">
                       {t("pay.monthLine", {
                         count: selectedMonthlyIds.length,
-                        amount: selectedMonthlyTotal.toLocaleString(),
+                        amount: formatAmount(selectedMonthlyTotal),
                       })}
                     </p>
                   )}
@@ -1178,20 +1255,21 @@ export default function PaymentSection({ onPaymentSuccess }) {
                     <p className="text-xs text-gray-500">
                       {t("pay.extraLine", {
                         count: selectedExtraIds.length,
-                        amount: selectedExtraTotal.toLocaleString(),
+                        amount: formatAmount(selectedExtraTotal),
                       })}
                     </p>
                   )}
                   {totalAdvanceAmount > 0 && (
                     <p className="text-xs text-emerald-700">
-                      Added to credit balance: ৳
-                      {totalAdvanceAmount.toLocaleString()}
+                      {t("pay.addedToCredit", {
+                        amount: formatAmount(totalAdvanceAmount),
+                      })}
                     </p>
                   )}
                   {remainingAfterSelection > 0 && (
                     <p className="text-xs text-orange-500 font-medium">
                       {t("pay.remaining", {
-                        amount: remainingAfterSelection.toLocaleString(),
+                        amount: formatAmount(remainingAfterSelection),
                       })}
                     </p>
                   )}
@@ -1301,7 +1379,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                           <div>
                             <div className="flex items-center gap-2">
                               <span className="text-sm font-semibold text-gray-800">
-                                ৳{payment.amount.toLocaleString()}
+                                ৳{formatAmount(payment.amount)}
                               </span>
                               <StatusBadge status={payment.status} />
                             </div>
@@ -1363,7 +1441,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                                         )}
                                     </span>
                                     <span className="font-semibold text-gray-800 ml-4 flex-shrink-0">
-                                      ৳{alloc.amount.toLocaleString()}
+                                      ৳{formatAmount(alloc.amount)}
                                     </span>
                                   </div>
                                 ))}
@@ -1381,11 +1459,16 @@ export default function PaymentSection({ onPaymentSuccess }) {
                                     onClick={() =>
                                       handleReceiptDownload(payment._id)
                                     }
+                                    disabled={!!downloadingReceipt}
                                     className="flex items-center gap-1.5 text-xs
                                     font-semibold text-[var(--color-primary)]
-                                    hover:underline"
+                                    hover:underline disabled:opacity-50 disabled:no-underline"
                                   >
-                                    <Download className="h-3.5 w-3.5" />
+                                    {downloadingReceipt === payment._id ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Download className="h-3.5 w-3.5" />
+                                    )}
                                     {t("history.downloadReceipt", {
                                       id: payment.receiptNumber,
                                     })}

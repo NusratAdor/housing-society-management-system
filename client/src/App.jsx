@@ -20,8 +20,17 @@
 //
 // Everything else — Home, Notices, Gallery, Events, About Us, Services,
 // dashboard/member shell routing — UNCHANGED.
+//
+// FE-FIX-002: ProtectedRoute shows a retry screen when the account could
+// not be loaded (server error / timeout), instead of redirecting a real
+// member to /create-profile.
+//
+// FE-FIX-005: the member dashboard, admin panel and super-admin pages are
+// lazy-loaded. Public visitors no longer download the admin code.
+// Public pages stay eager (they are the first paint and use the page
+// transition below).
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, lazy, Suspense } from "react";
 import { Routes, Route, useLocation, Navigate } from "react-router-dom";
 import { useAuth } from "@clerk/clerk-react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -57,37 +66,40 @@ import UtilityRequest from "./pages/services/UtilityRequest";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import TermsOfService from "./pages/TermsOfService";
 
-import DashboardOverview from "./pages/dashboard/DashboardOverview";
-import DashboardPayment from "./pages/dashboard/DashboardPayment";
-import DashboardProfile from "./pages/dashboard/DashboardProfile";
-import DashboardNotices from "./pages/dashboard/DashboardNotices";
-import DashboardFAQs from "./pages/dashboard/DashboardFAQs";
-
-import Layout from "./pages/admin/Layout";
-import AdminIndex from "./pages/admin/AdminIndex";
-import ManageMembers from "./pages/admin/ManageMembers";
-import ManageNotices from "./pages/admin/ManageNotices";
-import ManageEvents from "./pages/admin/ManageEvents";
-import ManageFAQs from "./pages/admin/ManageFAQs";
-import ManageGallery from "./pages/admin/ManageGallery";
-import ManageMemberSeats from "./pages/admin/ManageMemberSeats";
-import ManagePayments from "./pages/admin/ManagePayments";
-import ManageCommittee from "./pages/admin/ManageCommittee";
-import ManageAnnouncement from "./pages/admin/ManageAnnouncement";
-import ManageServiceRequests from "./pages/admin/ManageServiceRequests";
-import DashboardLayout from "./layouts/DashboardLayout";
-
-// NEW — Super Admin
-import SuperAdminLayout from "./pages/superadmin/SuperAdminLayout";
-import ManageStaff from "./pages/superadmin/ManageStaff";
-
 import LoadingScreen from "./components/LoadingScreen";
 import { ScrollRestorer, ScrollToTopButton } from "./components/ScrollToTop";
-import Reports from "./pages/admin/Reports";
-import ReportPage from "./pages/admin/ReportPage";
 import StaffAccessRevokedScreen from "./components/StaffAccessRevokedScreen";
+import AccountLoadErrorScreen from "./components/AccountLoadErrorScreen";
 
 import NotFound from "./pages/NotFound";
+
+// Lazy (FE-FIX-005): signed-in shells only.
+const DashboardOverview = lazy(() => import("./pages/dashboard/DashboardOverview"));
+const DashboardPayment = lazy(() => import("./pages/dashboard/DashboardPayment"));
+const DashboardProfile = lazy(() => import("./pages/dashboard/DashboardProfile"));
+const DashboardNotices = lazy(() => import("./pages/dashboard/DashboardNotices"));
+const DashboardFAQs = lazy(() => import("./pages/dashboard/DashboardFAQs"));
+const DashboardLayout = lazy(() => import("./layouts/DashboardLayout"));
+
+const Layout = lazy(() => import("./pages/admin/Layout"));
+const AdminIndex = lazy(() => import("./pages/admin/AdminIndex"));
+const ManageMembers = lazy(() => import("./pages/admin/ManageMembers"));
+const ManageNotices = lazy(() => import("./pages/admin/ManageNotices"));
+const ManageEvents = lazy(() => import("./pages/admin/ManageEvents"));
+const ManageFAQs = lazy(() => import("./pages/admin/ManageFAQs"));
+const ManageGallery = lazy(() => import("./pages/admin/ManageGallery"));
+const ManageMemberSeats = lazy(() => import("./pages/admin/ManageMemberSeats"));
+const ManagePayments = lazy(() => import("./pages/admin/ManagePayments"));
+const ManageCommittee = lazy(() => import("./pages/admin/ManageCommittee"));
+const ManageAnnouncement = lazy(() => import("./pages/admin/ManageAnnouncement"));
+const ManageServiceRequests = lazy(() => import("./pages/admin/ManageServiceRequests"));
+const Reports = lazy(() => import("./pages/admin/Reports"));
+const ReportPage = lazy(() => import("./pages/admin/ReportPage"));
+
+// Super Admin
+const SuperAdminLayout = lazy(() => import("./pages/superadmin/SuperAdminLayout"));
+const ManageStaff = lazy(() => import("./pages/superadmin/ManageStaff"));
+
 
 // near the other small components / just above ProtectedRoute
 const MembershipRemovedScreen = () => (
@@ -104,12 +116,34 @@ const MembershipRemovedScreen = () => (
   </div>
 );
 
+// FE-FIX-016: SSLCommerz returns members to /dashboard?payment_status=...
+// (backend routes/paymentRedirects.js). A plain <Navigate to="overview">
+// dropped the query, so the payment result message never showed. Keep the
+// query and send payment results to the Payment page, which reads it.
+const DashboardIndexRedirect = () => {
+  const { search } = useLocation();
+  const hasPaymentResult = new URLSearchParams(search).has("payment_status");
+  return (
+    <Navigate
+      to={{ pathname: hasPaymentResult ? "payment" : "overview", search }}
+      replace
+    />
+  );
+};
+
 // ─── ProtectedRoute ───────────────────────────────────────────────────────────
 
 const ProtectedRoute = ({ children, allowedRoles }) => {
   const { isLoaded, isSignedIn } = useAuth();
-  const { memberProfile, loadingProfile, staffProfile, loadingStaffProfile, staffAccessRevoked } =
-    useAppContext();
+  const {
+    memberProfile,
+    loadingProfile,
+    staffProfile,
+    loadingStaffProfile,
+    staffAccessRevoked,
+    accountLoadError,
+    retryAccountLoad,
+  } = useAppContext();
 
   if (!isLoaded) return <LoadingScreen />;
   if (!isSignedIn) return <Navigate to="/sign-in" replace />;
@@ -130,6 +164,12 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
   }
 
    if (staffAccessRevoked) return <StaffAccessRevokedScreen />;
+
+  // A failed load is NOT "no profile" — never send a real member to
+  // the registration form because the server was briefly unreachable.
+  if (accountLoadError) {
+    return <AccountLoadErrorScreen onRetry={retryAccountLoad} />;
+  }
 
   if (!memberProfile) return <Navigate to="/create-profile" replace />;
 
@@ -163,6 +203,20 @@ const App = () => {
       return () => clearTimeout(t);
     }
   }, [loadingProfile, loadingStaffProfile]);
+
+  // FE-FIX-029: the overlay waits for Clerk + the profile. If Clerk's
+  // script is slow or blocked (bad mobile network, CDN problem), it used to
+  // cover every PUBLIC page forever. Public pages need no login, so the
+  // overlay gives up after a few seconds. Protected pages still wait in
+  // ProtectedRoute, as before.
+  useEffect(() => {
+    const maxWait = setTimeout(() => setOverlayFading(true), 6000);
+    const remove = setTimeout(() => setOverlayVisible(false), 6600);
+    return () => {
+      clearTimeout(maxWait);
+      clearTimeout(remove);
+    };
+  }, []);
 
   const isAdminPath = location.pathname.startsWith("/admin");
   const isSuperAdminPath = location.pathname.startsWith("/super-admin");
@@ -209,6 +263,7 @@ const App = () => {
       {!hideNavbar && <Navbar />}
 
       {isShellRoute ? (
+        <Suspense fallback={<LoadingScreen />}>
         <Routes location={location}>
           <Route
             path="/dashboard"
@@ -218,7 +273,7 @@ const App = () => {
               </ProtectedRoute>
             }
           >
-            <Route index element={<Navigate to="overview" replace />} />
+            <Route index element={<DashboardIndexRedirect />} />
             <Route path="overview" element={<DashboardOverview />} />
             <Route path="payment" element={<DashboardPayment />} />
             <Route path="profile" element={<DashboardProfile />} />
@@ -363,6 +418,7 @@ const App = () => {
 
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </Suspense>
       ) : (
         <div className={`${needsTopMargin ? "mt-[50px]" : ""} min-h-[70vh]`}>
           <AnimatePresence mode="wait">

@@ -36,12 +36,17 @@ import { toast } from "react-hot-toast";
 import { formatDate } from "../utils/formatDate";
 import { CalendarDays, ChevronRight, Images } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 import usePageTitle from "../hooks/usePageTitle";
+
+import { cloudinaryImage, IMG } from "../utils/cloudinary";
 
 const GalleryDetail = () => {
   const { axios } = useAppContext();
   const { id }    = useParams();
   const navigate  = useNavigate();
+  const { t, i18n } = useTranslation("gallery");
+  const { t: tc } = useTranslation("common");
 
   const [item,    setItem]    = useState(null);
   const [loading, setLoading] = useState(true);
@@ -56,18 +61,19 @@ const GalleryDetail = () => {
         if (data.success) {
           setItem(data.item);
         } else {
-          toast.error(data.message || "Failed to load gallery item");
-          navigate("/gallery");
+          toast.error(data.message || i18n.t("gallery:detail.loadFailed"));
+          navigate("/gallery", { replace: true });
         }
-      } catch {
-        toast.error("Error loading gallery item. Please try again.");
-        navigate("/gallery");
+      } catch (err) {
+        const status = err?.response?.status;
+        toast.error(i18n.t(status === 400 || status === 404 ? "gallery:detail.notFound" : "gallery:detail.loadError"));
+        navigate("/gallery", { replace: true });
       } finally {
         setLoading(false);
       }
     };
     fetchItem();
-  }, [id, navigate, axios]);
+  }, [id, navigate, axios, i18n]);
 
   const photos = item?.images?.length
     ? item.images
@@ -85,7 +91,7 @@ const GalleryDetail = () => {
   if (!item) {
     return (
       <div className="w-full bg-white min-h-screen flex items-center justify-center">
-        <p className="text-gray-500 font-outfit">Gallery item not found.</p>
+        <p className="text-gray-500 font-outfit">{t("detail.notFound")}</p>
       </div>
     );
   }
@@ -96,7 +102,7 @@ const GalleryDetail = () => {
       {/* ── Hero — slightly taller than before ────────────────────────────── */}
       <div className="relative w-full overflow-hidden">
         <div
-          className="absolute inset-0 bg-[url('/src/assets/heroImage6.png')]
+          className="absolute inset-0 bg-[url('/src/assets/heroImage6.webp')]
                      bg-cover bg-center"
         />
         <div className="absolute inset-0 bg-gradient-to-b
@@ -105,7 +111,7 @@ const GalleryDetail = () => {
         <div className="relative z-10 max-w-3xl mx-auto px-4 md:px-8
                         py-16 md:py-20 flex flex-col items-center text-center">
 
-          <nav aria-label="Breadcrumb" className="mb-5">
+          <nav aria-label={tc("breadcrumb.label")} className="mb-5">
             <ol className="flex items-center justify-center gap-1.5 text-base flex-wrap">
               <li>
                 <Link
@@ -113,7 +119,7 @@ const GalleryDetail = () => {
                   className="text-white/70 hover:text-white
                              font-outfit font-medium transition-colors"
                 >
-                  Home
+                  {tc("breadcrumb.home")}
                 </Link>
               </li>
               <li className="flex items-center gap-1.5">
@@ -123,7 +129,7 @@ const GalleryDetail = () => {
                   className="text-white/70 hover:text-white
                              font-outfit font-medium transition-colors"
                 >
-                  Gallery
+                  {t("highlight")}
                 </Link>
               </li>
               <li className="flex items-center gap-1.5 min-w-0">
@@ -144,7 +150,7 @@ const GalleryDetail = () => {
             animate={{ opacity: 1, y: 0 }}
             className="text-3xl md:text-4xl font-bold text-white leading-tight"
           >
-            Community <span className="text-emerald-400">Gallery</span>
+            {tc("community")} <span className="text-emerald-400">{t("highlight")}</span>
           </motion.h1>
         </div>
       </div>
@@ -165,7 +171,7 @@ const GalleryDetail = () => {
                         text-sm text-gray-500 mb-4">
           <span className="flex items-center gap-1.5 text-emerald-600 font-medium">
             <CalendarDays size={15} strokeWidth={1.8} />
-            Posted on {formatDate(item.createdAt)}
+            {t("detail.postedOn", { date: formatDate(item.createdAt) })}
           </span>
           {photos.length > 1 && (
             <span className="flex items-center gap-1.5">
@@ -197,7 +203,9 @@ const GalleryDetail = () => {
                            hover:opacity-90 transition-opacity duration-200"
               >
                 <img
-                  src={photo.url}
+                  src={cloudinaryImage(photo.url, IMG.card)}
+                  loading="lazy"
+                  decoding="async"
                   alt={`${item.title} — photo ${i + 1}`}
                   className="w-full h-full object-cover"
                 />

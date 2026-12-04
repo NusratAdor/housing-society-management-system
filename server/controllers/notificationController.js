@@ -21,6 +21,20 @@ export const getAdminNotifications = async (req, res) => {
   }
 };
 
+
+// {
+//   "success": true,
+//   "notifications": [
+//     {
+//       "_id": "...",
+//       "type": "NEW_MEMBER",
+//       "content": "রহিম উদ্দিন নতুন সদস্য হয়েছে",
+//       "adminOnly": true,
+//       "createdAt": "2026-11-24T10:00:00.000Z"
+//     }
+//   ]
+// }
+
 // Clear all admin notifications
 export const deleteAllNotifications = async (req, res) => {
   try {
@@ -31,6 +45,11 @@ export const deleteAllNotifications = async (req, res) => {
     return res.status(500).json({ success: false, message: "Server error" });
   }
 };
+
+// {
+//   "success": true,
+//   "message": "All notifications cleared"
+// }
 
 // A notification is visible to a member if it is personal to them or a broadcast.
 const visibleTo = (clerkUserId) => ({
@@ -71,6 +90,29 @@ export const getMemberNotifications = async (req, res) => {
   }
 };
 
+
+
+// {
+//   "success": true,
+//   "notifications": [
+//     {
+//       "_id": "...",
+//       "type": "PAYMENT_DUE",
+//       "content": "আপনার নভেম্বর মাসের মেনটেন্যান্স বাকি আছে",
+//       "createdAt": "2026-11-20T08:00:00.000Z",
+//       "isRead": false
+//     },
+//     {
+//       "_id": "...",
+//       "type": "GENERAL",
+//       "content": "ঈদের ছুটির নোটিশ",
+//       "createdAt": "2026-11-15T10:00:00.000Z",
+//       "isRead": true
+//     }
+//   ],
+//   "unreadCount": 1
+// }
+
 export const markNotificationRead = async (req, res) => {
   try {
     const { clerkUserId } = req;
@@ -108,3 +150,8 @@ export const markAllNotificationsRead = async (req, res) => {
     return res.status(500).json({ success: false, message: "Server error" });
   }
 };
+
+// {
+//   "success": true,
+//   "updated": 5
+// }

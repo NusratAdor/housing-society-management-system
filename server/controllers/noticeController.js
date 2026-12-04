@@ -29,34 +29,31 @@
 // deletion — it is never read for display anymore (that's now
 // attachmentOriginalName's job).
 
-import { v2 as cloudinary } from "cloudinary";
+// CHANGE (upload audit, 2026-12-04):
+//   - Notice IMAGES now go through cloudinaryService.uploadImage, like every
+//     other image (auto-rotate, max 1600px, compressed). Before, they were
+//     uploaded raw: a 9 MB phone photo was stored and served as 9 MB.
+//   - Update: the new attachment is uploaded and the notice saved FIRST; the
+//     old file is deleted LAST. Before, the old file was deleted first, so a
+//     failed upload left the notice pointing at a deleted file.
+//   - title/summary must be strings and date a real date (400, not 500).
+//   - PDFs: the real bytes are checked in middleware/verifyUpload.js; the
+//     original (UTF-8, e.g. Bangla) filename is now read correctly by multer.
 import { supabase } from "../configs/connectSupabase.js";
+import { uploadImage, deleteImage } from "../services/cloudinaryService.js";
 import Notice from "../models/Notice.js";
 
 const SUPABASE_BUCKET = "notice-attachments";
 
 // ─── Cloudinary helpers (images only now) ──────────────────────────────────
 
-const uploadImageToCloudinary = (buffer) =>
-  new Promise((resolve, reject) => {
-    const stream = cloudinary.uploader.upload_stream(
-      { folder: "notices", resource_type: "image" },
-      (error, result) => {
-        if (error) return reject(error);
-        resolve({ url: result.secure_url, publicId: result.public_id });
-      }
-    );
-    stream.end(buffer);
-  });
-
-const deleteImageFromCloudinary = async (publicId) => {
-  if (!publicId) return;
-  try {
-    await cloudinary.uploader.destroy(publicId, { resource_type: "image" });
-  } catch (err) {
-    console.error("[Notice] Cloudinary delete failed:", err.message);
-  }
+const uploadImageToCloudinary = async (file) => {
+  const result = await uploadImage(file, "notices");
+  return { url: result.secure_url, publicId: result.public_id };
 };
+
+// deleteImage() logs and never throws.
+const deleteImageFromCloudinary = (publicId) => deleteImage(publicId);
 
 // ─── Supabase helpers (PDFs only) ───────────────────────────────────────────
 
@@ -107,7 +104,7 @@ const uploadAttachment = async (file) => {
     };
   }
 
-  const { url, publicId } = await uploadImageToCloudinary(file.buffer);
+  const { url, publicId } = await uploadImageToCloudinary(file);
   return {
     url,
     publicId,
@@ -127,6 +124,16 @@ const deleteAttachment = async (publicId, attachmentType) => {
   } else {
     await deleteImageFromCloudinary(publicId);
   }
+};
+
+// ─── input helpers ────────────────────────────────────────────────────────────
+const asText = (value) => (typeof value === "string" ? value.trim() : "");
+
+// Returns a Date, or null when the value is not a real date.
+const parseNoticeDate = (value) => {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
 };
 
 // ─── getNotices ───────────────────────────────────────────────────────────────
@@ -165,15 +172,17 @@ export const getNoticeById = async (req, res) => {
 
 export const createNotice = async (req, res) => {
   try {
-    const { title, date, summary } = req.body;
+    const title = asText(req.body.title);
+    const summary = asText(req.body.summary);
+    const date = parseNoticeDate(req.body.date);
 
-    if (!title?.trim()) {
+    if (!title) {
       return res.status(400).json({ success: false, message: "Title is required" });
     }
     if (!date) {
-      return res.status(400).json({ success: false, message: "Date is required" });
+      return res.status(400).json({ success: false, message: "A valid date is required" });
     }
-    if (!summary?.trim()) {
+    if (!summary) {
       return res.status(400).json({ success: false, message: "Summary is required" });
     }
 
@@ -191,9 +200,9 @@ export const createNotice = async (req, res) => {
     }
 
     const notice = await Notice.create({
-      title:   title.trim(),
-      date:    new Date(date),
-      summary: summary.trim(),
+      title,
+      date,
+      summary,
       content: "",
       attachment,
       attachmentPublicId,
@@ -218,21 +227,30 @@ export const updateNotice = async (req, res) => {
       return res.status(404).json({ success: false, message: "Notice not found" });
     }
 
-    const { title, date, summary, removeAttachment } = req.body;
+    const { removeAttachment } = req.body;
+    const title = asText(req.body.title);
+    const summary = asText(req.body.summary);
 
-    if (title)   notice.title   = title.trim();
-    if (date)    notice.date    = new Date(date);
-    if (summary) notice.summary = summary.trim();
+    if (req.body.date !== undefined && req.body.date !== "") {
+      const date = parseNoticeDate(req.body.date);
+      if (!date) {
+        return res.status(400).json({ success: false, message: "A valid date is required" });
+      }
+      notice.date = date;
+    }
+    if (title)   notice.title   = title;
+    if (summary) notice.summary = summary;
+
+    // The old file is deleted only AFTER the notice is saved (never before).
+    const existingPublicId = notice.attachmentPublicId || notice.imagePublicId;
+    const existingType     = notice.attachmentType || (notice.imagePublicId ? "image" : "");
+    let oldToDelete = null;
+    let newUpload   = null;
 
     if (req.file) {
-      // Delete the existing attachment first — from whichever provider
-      // it's actually on (checks attachmentType, falls back to legacy
-      // imagePublicId which was always Cloudinary).
-      const existingPublicId = notice.attachmentPublicId || notice.imagePublicId;
-      const existingType     = notice.attachmentType || (notice.imagePublicId ? "image" : "");
-      await deleteAttachment(existingPublicId, existingType);
-
       const result = await uploadAttachment(req.file);
+      newUpload   = result;
+      oldToDelete = existingPublicId;
       notice.attachment             = result.url;
       notice.attachmentPublicId     = result.publicId;
       notice.attachmentOriginalName = result.originalName;
@@ -242,9 +260,7 @@ export const updateNotice = async (req, res) => {
       notice.imagePublicId = "";
 
     } else if (removeAttachment === "true") {
-      const existingPublicId = notice.attachmentPublicId || notice.imagePublicId;
-      const existingType     = notice.attachmentType || (notice.imagePublicId ? "image" : "");
-      await deleteAttachment(existingPublicId, existingType);
+      oldToDelete = existingPublicId;
 
       notice.attachment             = "";
       notice.attachmentPublicId     = "";
@@ -254,7 +270,15 @@ export const updateNotice = async (req, res) => {
       notice.imagePublicId          = "";
     }
 
-    await notice.save();
+    try {
+      await notice.save();
+    } catch (saveError) {
+      // Notice unchanged: remove the file we just uploaded.
+      if (newUpload) await deleteAttachment(newUpload.publicId, newUpload.attachmentType);
+      throw saveError;
+    }
+    if (oldToDelete) await deleteAttachment(oldToDelete, existingType);
+
     return res.status(200).json({ success: true, notice });
   } catch (error) {
     console.error("updateNotice error:", error.message);

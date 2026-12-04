@@ -14,7 +14,7 @@
 // treatment, hover-only nav color, MenuToggle bar-morph, notification
 // polling — UNCHANGED.
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { assets } from "../assets/assets";
@@ -38,7 +38,8 @@ import LanguageToggle from "./LanguageToggle";
 import NotificationBell from "./member/NotificationBell";
 import AnnouncementBar from "./AnnouncementBar";
 
-import WorkspaceSwitcher from "./WorkspaceSwitcher";
+import WorkspaceSwitcher, { useWorkspaceLabel } from "./WorkspaceSwitcher";
+import useMemberNotifications from "../hooks/useMemberNotifications";
 
 const dropdownVariants = {
   hidden: { opacity: 0, y: -6 },
@@ -80,6 +81,7 @@ const MenuToggle = ({ open, onClick, light }) => {
 
 const Navbar = () => {
   const { t } = useTranslation("navbar");
+  const workspaceLabel = useWorkspaceLabel();
 
   const navLinks = [
     { name: t("home"), path: "/" },
@@ -148,7 +150,6 @@ const Navbar = () => {
 
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [notifications, setNotifications] = useState([]);
   const [openDesktopMenu, setOpenDesktopMenu] = useState(null);
   const [openMobileSubmenu, setOpenMobileSubmenu] = useState(null);
 
@@ -158,8 +159,6 @@ const Navbar = () => {
     memberProfile,
     loadingProfile,
     isAdmin,
-    axios,
-    getToken,
     staffProfile,
     loadingStaffProfile,
     isSuperAdmin,
@@ -170,40 +169,9 @@ const Navbar = () => {
   const location = useLocation();
   const isHome = location.pathname === "/";
 
-  const fetchNotifications = useCallback(async () => {
-    if (!user || memberProfile?.status !== "active") {
-      setNotifications([]);
-      return;
-    }
-    try {
-      const token = await getToken();
-      const { data } = await axios.get("/api/notifications/me", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (data.success) {
-        setNotifications(data.notifications ?? data.payments ?? []);
-      }
-    } catch {
-      /* silent */
-    }
-  }, [user, memberProfile?.status, axios, getToken]);
-
-  useEffect(() => {
-    if (!user || memberProfile?.status !== "active") {
-      setNotifications([]);
-      return;
-    }
-
-    fetchNotifications();
-
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        fetchNotifications();
-      }
-    }, 60_000);
-
-    return () => clearInterval(interval);
-  }, [user, memberProfile?.status, fetchNotifications]);
+  // FE-FIX-017: shared poll (visible tab only, keyed by user ID).
+  const { notifications, refresh: refreshNotifications } =
+    useMemberNotifications();
 
   useEffect(() => {
     const handleScroll = () => {
@@ -364,7 +332,7 @@ const Navbar = () => {
                   onClick={() => navigate(availableWorkspaces[0].path)}
                   className={`${btnBase} ml-2 text-sm rounded-md px-5 py-1.5`}
                 >
-                  {availableWorkspaces[0].soloLabel}
+                  {workspaceLabel(availableWorkspaces[0], "solo")}
                 </button>
               ) : (
                 <div className="ml-2">
@@ -381,7 +349,7 @@ const Navbar = () => {
             {memberProfile?.status === "active" && (
               <NotificationBell
                 notifications={notifications}
-                onMarkedRead={fetchNotifications}
+                onMarkedRead={refreshNotifications}
                 iconClassName={isScrolled ? "text-gray-600" : "text-white"}
                 hoverBgClassName={
                   isScrolled ? "hover:bg-gray-100" : "hover:bg-white/15"
@@ -405,7 +373,7 @@ const Navbar = () => {
             {memberProfile?.status === "active" && !isMenuOpen && (
               <NotificationBell
                 notifications={notifications}
-                onMarkedRead={fetchNotifications}
+                onMarkedRead={refreshNotifications}
                 iconClassName={isScrolled ? "text-gray-600" : "text-white"}
                 hoverBgClassName={
                   isScrolled ? "hover:bg-gray-100" : "hover:bg-white/15"
@@ -469,17 +437,49 @@ const Navbar = () => {
                     }}
                     className={`${btnBase} flex-1 rounded-md py-2.5 text-sm`}
                   >
-                    {availableWorkspaces[0].soloLabel}
+                    {workspaceLabel(availableWorkspaces[0], "solo")}
                   </button>
                 ) : (
-                  <div className="flex-1" onClick={() => setIsMenuOpen(false)}>
-                    <WorkspaceSwitcher variant="brand" />
-                  </div>
+                  // Several workspaces (an admin is always also a member):
+                  // the buttons get their own full-width row below.
+                  <div className="flex-1" />
                 ))}
               <div className="shrink-0 text-white">
                 <LanguageToggle />
               </div>
             </div>
+
+            {/* FE-FIX-032: workspace choice on mobile. It used to be the
+                desktop dropdown wrapped in a div whose onClick closed the
+                whole menu — the first tap (meant to open the dropdown)
+                closed the menu, so "Admin Panel" could never be chosen.
+                Now each workspace is a direct, full-width button. Shown
+                only when the user has more than one workspace. */}
+            {user &&
+              !loadingProfile &&
+              !loadingStaffProfile &&
+              !isRemovedMember &&
+              availableWorkspaces.length > 1 && (
+                <div
+                  role="group"
+                  aria-label={t("switchWorkspace")}
+                  className="grid grid-cols-2 gap-2 px-5 pt-3"
+                >
+                  {availableWorkspaces.map((w) => (
+                    <button
+                      key={w.key}
+                      type="button"
+                      onClick={() => {
+                        navigate(w.path);
+                        setIsMenuOpen(false);
+                      }}
+                      className={`${btnBase} rounded-md px-3 py-2.5 text-sm`}
+                    >
+                      {workspaceLabel(w)}
+                    </button>
+                  ))}
+                </div>
+              )}
 
             <div className="flex-1 overflow-y-auto px-5 pt-6 pb-4">
               <nav className="flex flex-col">

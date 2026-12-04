@@ -14,13 +14,16 @@ import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import { ArrowRight, Users, CalendarCheck } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
-import heroImg from "../assets/heroImage6.png";
+import heroImg from "../assets/heroImage6.webp";
 
 const SocietyIntroduction = () => {
   const { t } = useTranslation("home");
 
+  // overflow-hidden (FE-FIX-030): the columns slide in from ±30px; until
+  // they animate, the right one stuck out past the phone screen and the
+  // whole page could scroll sideways.
   return (
-    <div className="w-full bg-white py-20">
+    <div className="w-full bg-white py-20 overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 md:px-8 grid md:grid-cols-2 gap-12 items-center">
 
         {/* Text side */}

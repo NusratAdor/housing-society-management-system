@@ -2,7 +2,10 @@
 import express from "express";
 import { protect } from "../middleware/authMiddleware.js";
 import { isAdmin } from "../middleware/adminMiddleware.js";
-import upload from "../middleware/uploadMiddleware.js";
+// Event images are photos: the photo-only middleware (no PDFs).
+import upload from "../middleware/imageUploadMiddleware.js";
+import { validateObjectId } from "../middleware/validateObjectId.js";
+import { verifyUploadedFiles } from "../middleware/verifyUpload.js";
 import {
   getPublicEvents,
   getPublicEventById,
@@ -16,13 +19,13 @@ const router = express.Router();
 
 // Public
 router.get("/public", getPublicEvents);
-router.get("/public/:id", getPublicEventById);
+router.get("/public/:id", validateObjectId(), getPublicEventById);
 
 // Admin only
 router.use(protect, isAdmin);
 router.get("/", getEvents);
-router.post("/", upload.single("image"), createEvent);
-router.put("/:id", upload.single("image"), updateEvent);
-router.delete("/:id", deleteEvent);
+router.post("/", upload.single("image"), verifyUploadedFiles, createEvent);
+router.put("/:id", validateObjectId(), upload.single("image"), verifyUploadedFiles, updateEvent);
+router.delete("/:id", validateObjectId(), deleteEvent);
 
 export default router;

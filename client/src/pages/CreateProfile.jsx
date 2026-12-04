@@ -3,12 +3,16 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "react-hot-toast";
 import { Navigate } from "react-router-dom";
+import { useAuth } from "@clerk/clerk-react";
 
 import { normalizePhone, isValidPhone } from "../utils/phoneUtils";
 import { useAppContext } from "../context/AppContext";
+import { useTranslation } from "react-i18next";
 import usePageTitle from "../hooks/usePageTitle";
 import { Trash2 } from "lucide-react";
 import StaffAccessRevokedScreen from "../components/StaffAccessRevokedScreen";
+import AccountLoadErrorScreen from "../components/AccountLoadErrorScreen";
+import { getApiErrorMessage } from "../utils/apiError";
 
 const PLOT_SIZES = [13, 10, 9, 7, 6.5];
 
@@ -57,9 +61,14 @@ const CreateProfile = () => {
     staffProfile,
     loadingStaffProfile,
     staffAccessRevoked,
+    fetchMemberProfile,
+    accountLoadError,
+    retryAccountLoad,
   } = useAppContext();
+  const { isLoaded: authLoaded, isSignedIn } = useAuth();
 
-  usePageTitle("Create Profile");
+  const { t } = useTranslation("registration");
+  usePageTitle(t("pageTitle"));
 
   const [form, setForm] = useState(INITIAL_FORM);
   const [errors, setErrors] = useState({});
@@ -208,61 +217,61 @@ const CreateProfile = () => {
     const nextErrors = {};
 
     if (!form.name.trim()) {
-      nextErrors.name = "Full name is required";
+      nextErrors.name = t("errors.nameRequired");
     }
 
     if (!isValidPhone(form.phone)) {
-      nextErrors.phone = "Enter a valid phone number";
+      nextErrors.phone = t("errors.phoneInvalid");
     }
 
     if (!form.designation.trim()) {
-      nextErrors.designation = "Designation is required";
+      nextErrors.designation = t("errors.designationRequired");
     }
 
     if (!form.permanentAddress.trim()) {
-      nextErrors.permanentAddress = "Permanent address is required";
+      nextErrors.permanentAddress = t("errors.permanentAddressRequired");
     }
 
     if (!form.presentAddress.trim()) {
-      nextErrors.presentAddress = "Present address is required";
+      nextErrors.presentAddress = t("errors.presentAddressRequired");
     }
 
     if (!form.membershipNo.trim()) {
-      nextErrors.membershipNo = "Membership number is required";
+      nextErrors.membershipNo = t("errors.membershipNoRequired");
     } else if (!/^\d+$/.test(form.membershipNo.trim())) {
-      nextErrors.membershipNo = "Membership number must contain digits only";
+      nextErrors.membershipNo = t("errors.membershipNoDigits");
     }
 
     if (!form.plots.length) {
-      nextErrors.plots = "At least one plot is required";
+      nextErrors.plots = t("errors.plotsRequired");
     }
 
     form.plots.forEach((plot, index) => {
       if (!plot.plotNo.trim()) {
-        nextErrors[`plot.${index}.plotNo`] = "Plot number is required";
+        nextErrors[`plot.${index}.plotNo`] = t("errors.plotNoRequired");
       }
 
       if (!PLOT_SIZES.includes(Number(plot.plotSize))) {
-        nextErrors[`plot.${index}.plotSize`] = "Select a valid plot size";
+        nextErrors[`plot.${index}.plotSize`] = t("errors.plotSizeInvalid");
       }
     });
 
     if (!form.nominee.name.trim()) {
-      nextErrors["nominee.name"] = "Nominee name is required";
+      nextErrors["nominee.name"] = t("errors.nomineeNameRequired");
     }
 
     if (!isValidPhone(form.nominee.phone)) {
-      nextErrors["nominee.phone"] = "Enter a valid nominee phone number";
+      nextErrors["nominee.phone"] = t("errors.nomineePhoneInvalid");
     }
 
     if (!validateEmail(form.nominee.email)) {
-      nextErrors["nominee.email"] = "Enter a valid nominee email";
+      nextErrors["nominee.email"] = t("errors.nomineeEmailInvalid");
     }
 
     setErrors(nextErrors);
 
     return Object.keys(nextErrors).length === 0;
-  }, [form]);
+  }, [form, t]);
 
   /*
    * ------------------------------------------------------------
@@ -281,7 +290,7 @@ const CreateProfile = () => {
       if (loading) return;
 
       if (!validateForm()) {
-        toast.error("Please correct the highlighted fields");
+        toast.error(t("toast.fixFields"));
         return;
       }
 
@@ -320,25 +329,40 @@ const CreateProfile = () => {
         });
 
         if (!data.success) {
-          toast.error(data.message || "Could not create profile");
+          toast.error(data.message || t("toast.createFailed"));
           return;
         }
 
-        toast.success(data.message || "Profile created successfully!");
+        toast.success(data.message || t("toast.created"));
 
         setMemberProfile(data.member);
         navigate("/dashboard");
       } catch (error) {
-        toast.error(
-          error.response?.data?.message ||
-            error.message ||
-            "Error creating profile",
-        );
+        toast.error(getApiErrorMessage(error, t("toast.error")));
+
+        // FE-FIX-019: registration is not idempotent. After a timeout or a
+        // lost connection the server may have created the profile anyway;
+        // a 409 can mean it already exists. Re-read it: if it exists, the
+        // redirect below takes the member to the dashboard instead of a
+        // form that can only fail again.
+        if (!error.response || error.response.status === 409) {
+          fetchMemberProfile();
+        }
       } finally {
         setLoading(false);
       }
     },
-    [loading, validateForm, getToken, form, axios, setMemberProfile, navigate],
+    [
+      loading,
+      validateForm,
+      getToken,
+      form,
+      axios,
+      setMemberProfile,
+      navigate,
+      fetchMemberProfile,
+      t,
+    ],
   );
 
   /*
@@ -347,10 +371,16 @@ const CreateProfile = () => {
    * ------------------------------------------------------------
    */
 
+  // FE-FIX-018: signed-out visitors cannot register (every submit would
+  // fail with 401). Send them to sign in first.
+  if (authLoaded && !isSignedIn) {
+    return <Navigate to="/sign-in" replace />;
+  }
+
   if (loadingProfile || loadingStaffProfile) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <div className="text-gray-600 font-outfit">Loading profile...</div>
+        <div className="text-gray-600 font-outfit">{t("loading")}</div>
       </div>
     );
   }
@@ -370,7 +400,13 @@ const CreateProfile = () => {
   }
 
     if (staffAccessRevoked) return <StaffAccessRevokedScreen />;
-    
+
+  // FE-FIX-002: a failed /me is not "no profile" — do not offer the
+  // registration form while we cannot tell.
+  if (accountLoadError) {
+    return <AccountLoadErrorScreen onRetry={retryAccountLoad} />;
+  }
+
   return (
     <div className="min-h-screen bg-gray-50 px-4 py-10">
       <form
@@ -378,11 +414,11 @@ const CreateProfile = () => {
         className="mx-auto w-full max-w-3xl rounded-xl bg-white p-6 shadow-lg sm:p-8"
       >
         <h2 className="mb-2 text-center text-2xl font-semibold">
-          Create Your Member Profile
+          {t("title")}
         </h2>
 
         <p className="mb-8 text-center text-sm text-gray-500">
-          Enter the information associated with your membership registration.
+          {t("subtitle")}
         </p>
 
         {/* -------------------------------------------------- */}
@@ -391,13 +427,13 @@ const CreateProfile = () => {
 
         <section className="mb-8">
           <h3 className="mb-4 text-lg font-semibold text-gray-800">
-            Personal Information
+            {t("sections.personal")}
           </h3>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm text-gray-700">
-                Full Name
+                {t("fields.name")}
               </label>
 
               <input
@@ -419,7 +455,7 @@ const CreateProfile = () => {
 
             <div>
               <label className="mb-1 block text-sm text-gray-700">
-                Phone Number
+                {t("fields.phone")}
               </label>
 
               <input
@@ -436,7 +472,7 @@ const CreateProfile = () => {
               />
 
               <p className="mt-1 text-xs text-gray-500">
-                Use international format when applicable.
+                {t("fields.phoneHint")}
               </p>
 
               {errors.phone && (
@@ -446,7 +482,7 @@ const CreateProfile = () => {
 
             <div>
               <label className="mb-1 block text-sm text-gray-700">
-                Designation
+                {t("fields.designation")}
               </label>
 
               <input
@@ -470,7 +506,7 @@ const CreateProfile = () => {
 
             <div>
               <label className="mb-1 block text-sm text-gray-700">
-                Membership No
+                {t("fields.membershipNo")}
               </label>
 
               <input
@@ -501,12 +537,12 @@ const CreateProfile = () => {
         {/* -------------------------------------------------- */}
 
         <section className="mb-8">
-          <h3 className="mb-4 text-lg font-semibold text-gray-800">Address</h3>
+          <h3 className="mb-4 text-lg font-semibold text-gray-800">{t("sections.address")}</h3>
 
           <div className="grid grid-cols-1 gap-4">
             <div>
               <label className="mb-1 block text-sm text-gray-700">
-                Permanent Address
+                {t("fields.permanentAddress")}
               </label>
 
               <textarea
@@ -532,7 +568,7 @@ const CreateProfile = () => {
 
             <div>
               <label className="mb-1 block text-sm text-gray-700">
-                Present Address
+                {t("fields.presentAddress")}
               </label>
 
               <textarea
@@ -564,11 +600,11 @@ const CreateProfile = () => {
           <div className="mb-4 flex items-center justify-between">
             <div>
               <h3 className="text-lg font-semibold text-gray-800">
-                Plot Information
+                {t("sections.plots")}
               </h3>
 
               <p className="text-sm text-gray-500">
-                Add all plots associated with this membership.
+                {t("sections.plotsHint")}
               </p>
             </div>
 
@@ -577,15 +613,15 @@ const CreateProfile = () => {
               onClick={addPlot}
               className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
             >
-              + Add Plot
+              {t("plot.add")}
             </button>
           </div>
 
           <div className="space-y-4">
             <div className="hidden gap-2 pb-1 text-sm text-gray-700 sm:flex">
               <div className="grid flex-1 grid-cols-2 gap-2">
-                <span>Plot No</span>
-                <span>Plot Size</span>
+                <span>{t("fields.plotNo")}</span>
+                <span>{t("fields.plotSize")}</span>
               </div>
               <span className="w-10 shrink-0" aria-hidden="true" />
             </div>
@@ -597,7 +633,7 @@ const CreateProfile = () => {
                     <div>
                       <input
                         type="text"
-                        aria-label={"Plot " + (index + 1) + " number"}
+                        aria-label={t("plot.numberLabel", { n: index + 1 })}
                         value={plot.plotNo}
                         onChange={(e) =>
                           updatePlot(index, "plotNo", e.target.value)
@@ -619,7 +655,7 @@ const CreateProfile = () => {
 
                     <div>
                       <select
-                        aria-label={"Plot " + (index + 1) + " size"}
+                        aria-label={t("plot.sizeLabel", { n: index + 1 })}
                         value={plot.plotSize}
                         onChange={(e) =>
                           updatePlot(index, "plotSize", e.target.value)
@@ -631,7 +667,7 @@ const CreateProfile = () => {
                             : "border-gray-300 focus:border-indigo-500"
                         }`}
                       >
-                        <option value="">Select plot size</option>
+                        <option value="">{t("plot.selectSize")}</option>
                         {PLOT_SIZES.map((size) => (
                           <option key={size} value={size}>
                             {size} 
@@ -650,8 +686,8 @@ const CreateProfile = () => {
                     type="button"
                     onClick={() => removePlot(index)}
                     disabled={form.plots.length === 1}
-                    aria-label={"Remove plot " + (index + 1)}
-                    title="Remove plot"
+                    aria-label={t("plot.removeLabel", { n: index + 1 })}
+                    title={t("plot.remove")}
                     className="flex h-[42px] w-10 shrink-0 items-center justify-center rounded-lg text-gray-400 transition hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-400"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -672,13 +708,13 @@ const CreateProfile = () => {
 
         <section className="mb-8">
           <h3 className="mb-4 text-lg font-semibold text-gray-800">
-            Nominee Information
+            {t("sections.nominee")}
           </h3>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm text-gray-700">
-                Nominee Name
+                {t("fields.nomineeName")}
               </label>
 
               <input
@@ -702,7 +738,7 @@ const CreateProfile = () => {
 
             <div>
               <label className="mb-1 block text-sm text-gray-700">
-                Nominee Contact No
+                {t("fields.nomineePhone")}
               </label>
 
               <input
@@ -727,7 +763,7 @@ const CreateProfile = () => {
 
             <div className="sm:col-span-2">
               <label className="mb-1 block text-sm text-gray-700">
-                Nominee Email
+                {t("fields.nomineeEmail")}
               </label>
 
               <input
@@ -764,7 +800,7 @@ const CreateProfile = () => {
               : "bg-indigo-600 hover:bg-indigo-700"
           }`}
         >
-          {loading ? "Creating Profile..." : "Create Profile"}
+          {loading ? t("actions.creating") : t("actions.create")}
         </button>
       </form>
     </div>

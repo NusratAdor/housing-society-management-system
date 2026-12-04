@@ -1,0 +1,130 @@
+{
+  "breadcrumb": {
+    "services": "Services",
+    "utilityServices": "Utility Services",
+    "guestHouse": "Guest House"
+  },
+  "overview": {
+    "pageTitle": "Our Services",
+    "title": "Our",
+    "highlight": "Services",
+    "subtitle": "Convenient services designed for our members and their everyday needs.",
+    "guestHouse": {
+      "title": "Guest House",
+      "description": "A convenient accommodation facility for members and their guests.",
+      "detail": "Available for members upon booking request.",
+      "action": "View Guest House"
+    },
+    "utility": {
+      "title": "Utility Services",
+      "description": "Request assistance for water and electrical services within the society.",
+      "action": "View Utility Services"
+    }
+  },
+  "utility": {
+    "pageTitle": "Utility Services",
+    "title": "Utility",
+    "highlight": "Services",
+    "subtitle": "Request assistance for water and electrical services within the society.",
+    "serviceHighlight": "Service",
+    "water": {
+      "title": "Water",
+      "cardTitle": "Water Service",
+      "description": "Submit a request for water-related issues or services.",
+      "intro": "Submit a request for water-related issues or services within the society.",
+      "action": "Request Water Service",
+      "issueTypes": {
+        "supply": "Water supply issue",
+        "leakage": "Leakage",
+        "pipeline": "Pipeline / plumbing issue",
+        "other": "Other"
+      }
+    },
+    "electrical": {
+      "title": "Electrical",
+      "cardTitle": "Electrical Service",
+      "description": "Submit a request for electrical issues or services.",
+      "intro": "Submit a request for electrical issues or services within the society.",
+      "action": "Request Electrical Service",
+      "issueTypes": {
+        "fault": "Electrical fault",
+        "lighting": "Lighting issue",
+        "switchSocket": "Switch / socket issue",
+        "other": "Other"
+      }
+    },
+    "form": {
+      "memberInfo": "Member information",
+      "name": "Name",
+      "membershipNo": "Membership No.",
+      "phone": "Phone",
+      "requestInfo": "Request information",
+      "plot": "Plot",
+      "selectPlot": "Select your plot",
+      "plotOption": "{{plotNo}} · {{size}} Katha",
+      "serviceType": "Service type",
+      "select": "Select",
+      "description": "Description",
+      "submit": "Submit Request"
+    },
+    "errors": {
+      "plot": "Choose your plot",
+      "serviceType": "Choose a service type",
+      "description": "Please describe it in at least 10 characters"
+    }
+  },
+  "guestHouse": {
+    "pageTitle": "Guest House",
+    "title": "Guest",
+    "highlight": "House",
+    "subtitle": "A convenient accommodation facility for society members and their guests.",
+    "imageAlt": "The society guest house",
+    "photoPlaceholder": "Guest house photo",
+    "rate": "Accommodation Rate",
+    "perNight": "per night",
+    "bookingTitle": "Booking Request",
+    "bookingSubtitle": "Submit a request to stay at the society guest house.",
+    "form": {
+      "checkIn": "Check-in date",
+      "checkOut": "Check-out date",
+      "guestName": "Guest name",
+      "guests": "Number of guests",
+      "contact": "Contact number",
+      "purpose": "Purpose of stay",
+      "note": "Additional note",
+      "submit": "Submit Booking Request"
+    },
+    "errors": {
+      "checkInRequired": "Choose a check-in date",
+      "checkInPast": "Check-in cannot be in the past",
+      "checkOutRequired": "Choose a check-out date",
+      "guests": "Enter 1 to 20",
+      "guestName": "Enter the guest's name",
+      "contact": "Enter a valid contact number",
+      "purpose": "Enter the purpose of stay"
+    }
+  },
+  "common": {
+    "optional": "(optional)",
+    "sending": "Sending…",
+    "fixFields": "Please correct the highlighted fields",
+    "sendFailed": "Could not send your request",
+    "sent": {
+      "title": "Request sent",
+      "text": "The office will review your request and contact you.",
+      "back": "Back to services",
+      "another": "Send another request"
+    },
+    "gate": {
+      "signInTitle": "Please sign in",
+      "signInText": "Sign in with your member account to send a request.",
+      "signIn": "Sign in",
+      "profileTitle": "Create your member profile",
+      "profileText": "You need a member profile to send a request.",
+      "profile": "Create profile",
+      "inactiveTitle": "Your membership is not active",
+      "inactiveText": "Please contact the society office.",
+      "contact": "Contact us"
+    }
+  }
+}

@@ -9,8 +9,11 @@ import { toast } from "react-hot-toast";
 import { DollarSign, AlertCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAppContext } from "../../../context/AppContext";
+import ConfirmActionDialog from "../../../components/admin/ConfirmActionDialog";
+import { formatAmount, formatTaka } from "../../../utils/formatMoney";
+import { getApiErrorMessage } from "../../../utils/apiError";
 
-export default function FeeSettings() {
+export default function FeeSettings({ onFeeChanged }) {
   const { axios, getToken } = useAppContext();
 
   const [currentFee,  setCurrentFee]  = useState(null);
@@ -20,6 +23,8 @@ export default function FeeSettings() {
   const [loading,     setLoading]     = useState(true);
   const [submitting,  setSubmitting]  = useState(false);
   const [triggering,  setTriggering]  = useState(false);
+  // FE-FIX-020: a fee change affects every member's future dues — confirm first.
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const fetchCurrentFee = useCallback(async () => {
     try {
@@ -37,12 +42,17 @@ export default function FeeSettings() {
 
   useEffect(() => { fetchCurrentFee(); }, [fetchCurrentFee]);
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = (e) => {
     e.preventDefault();
     if (!amount || isNaN(amount) || Number(amount) < 1) {
       toast.error("Enter a valid fee amount");
       return;
     }
+    setConfirmOpen(true);
+  };
+
+  const submitFeeChange = async () => {
+    if (submitting) return;
     setSubmitting(true);
     try {
       const token = await getToken();
@@ -52,16 +62,18 @@ export default function FeeSettings() {
         { headers: { Authorization: `Bearer ${token}` } }
       );
       if (data.success) {
-  toast.success(data.message);
-  fetchCurrentFee();
-  setReason("");
-} else {
+        toast.success(data.message);
+        fetchCurrentFee();
+        setReason("");
+        onFeeChanged?.(); // Fee History tab reloads (FE-FIX-021)
+      } else {
         toast.error(data.message || "Failed to update fee");
       }
     } catch (e) {
-      toast.error(e.response?.data?.message || "Error updating fee");
+      toast.error(getApiErrorMessage(e, "Error updating fee"));
     } finally {
       setSubmitting(false);
+      setConfirmOpen(false);
     }
   };
 
@@ -113,7 +125,7 @@ export default function FeeSettings() {
             Current Monthly Fee
           </p>
           <p className="text-3xl font-bold text-emerald-800 font-playfair">
-            ৳{currentFee?.toLocaleString()}
+            ৳{formatAmount(currentFee)}
           </p>
         </div>
       </motion.div>
@@ -225,6 +237,27 @@ export default function FeeSettings() {
           </Button>
         </form>
       </motion.div>
+
+      <ConfirmActionDialog
+        open={confirmOpen}
+        title="Change the monthly fee?"
+        description={
+          <>
+            <p>
+              {formatTaka(currentFee)} → <strong>{formatTaka(amount)}</strong>,
+              effective{" "}
+              <strong>{effectFrom === "current" ? "this month" : "next month"}</strong>.
+            </p>
+            <p className="mt-2">
+              This applies to every member's monthly dues from that month.
+            </p>
+          </>
+        }
+        confirmLabel="Update fee"
+        busy={submitting}
+        onConfirm={submitFeeChange}
+        onCancel={() => setConfirmOpen(false)}
+      />
 
       {/* Dev-only trigger */}
       {import.meta.env.DEV && (

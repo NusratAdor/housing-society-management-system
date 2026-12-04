@@ -2,10 +2,12 @@
 import { useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, FileQuestion, Home } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import usePageTitle from "../hooks/usePageTitle";
 
 const NotFound = () => {
-  usePageTitle("Page Not Found");
+  const { t } = useTranslation("common");
+  usePageTitle(t("notFound.pageTitle"));
 
   const navigate = useNavigate();
 
@@ -59,19 +61,18 @@ const NotFound = () => {
         {/* Error code */}
         <p
           className="mt-7 text-8xl font-extrabold leading-none tracking-tight text-emerald-700 sm:text-9xl"
-          aria-label="Error 404"
+          aria-label={t("notFound.codeLabel")}
         >
           404
         </p>
 
         {/* Message */}
         <h1 className="mt-5 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-          Page Not Found
+          {t("notFound.title")}
         </h1>
 
         <p className="mx-auto mt-4 max-w-md text-sm leading-7 text-slate-600 sm:text-base">
-          Sorry, we couldn't find the page you're looking for. The
-          address may be incorrect, or the page may have been moved.
+          {t("notFound.message")}
         </p>
 
         {/* Navigation actions */}
@@ -81,7 +82,7 @@ const NotFound = () => {
             className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-6 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 sm:w-auto"
           >
             <Home className="h-4 w-4" aria-hidden="true" />
-            Go to Home
+            {t("notFound.goHome")}
           </Link>
 
           <button
@@ -90,14 +91,14 @@ const NotFound = () => {
             className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-6 py-3 text-sm font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 sm:w-auto"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Go Back
+            {t("notFound.goBack")}
           </button>
         </div>
 
         {/* Subtle footer detail */}
         <div className="mx-auto mt-10 max-w-xs border-t border-slate-200 pt-5">
           <p className="text-xs text-slate-500">
-            GOMCS · Government Officers' Housing Scheme
+            {t("notFound.footer")}
           </p>
         </div>
       </section>

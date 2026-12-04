@@ -18,6 +18,13 @@ const memberSchema = new mongoose.Schema(
       trim: true,
     },
 
+    // Clerk's user.updated_at (ms) of the last webhook applied. Webhooks can
+    // arrive out of order; an older event must not overwrite newer data.
+    clerkUpdatedAt: {
+      type: Number,
+      default: null,
+    },
+
     // ─────────────────────────────────────────────────────────────
     // Personal information
     // ─────────────────────────────────────────────────────────────
@@ -25,7 +32,7 @@ const memberSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
-      maxlength: 100,
+      maxlength: 50,
     },
 
     email: {
@@ -53,7 +60,7 @@ const memberSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
-      maxlength: 100,
+      maxlength: 50,
     },
 
     // ─────────────────────────────────────────────────────────────
@@ -63,14 +70,14 @@ const memberSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
-      maxlength: 500,
+      maxlength: 100,
     },
 
     presentAddress: {
       type: String,
       required: true,
       trim: true,
-      maxlength: 500,
+      maxlength: 100,
     },
 
     // ─────────────────────────────────────────────────────────────
@@ -96,7 +103,7 @@ const memberSchema = new mongoose.Schema(
             required: true,
             trim: true,
             uppercase: true,
-            maxlength: 50,
+            maxlength: 10,
           },
 
           plotSize: {
@@ -125,7 +132,7 @@ const memberSchema = new mongoose.Schema(
           type: String,
           required: true,
           trim: true,
-          maxlength: 100,
+          maxlength: 50,
         },
 
         phone: {

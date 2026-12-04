@@ -35,11 +35,13 @@ import {
 
 import usePageTitle from "../hooks/usePageTitle";
 
+import { cloudinaryImage, IMG } from "../utils/cloudinary";
 const NoticeDetail = () => {
   const { axios } = useAppContext();
   const { id }    = useParams();
   const navigate  = useNavigate();
-  const { t }     = useTranslation("notices");
+  const { t, i18n } = useTranslation("notices");
+  const { t: tc } = useTranslation("common");
 
   const [notice,  setNotice]  = useState(null);
   const [loading, setLoading] = useState(true);
@@ -54,18 +56,20 @@ const NoticeDetail = () => {
         if (data.success) {
           setNotice(data.notice);
         } else {
-          toast.error(data.message || "Failed to load notice");
-          navigate("/notices");
+          toast.error(data.message || i18n.t("notices:detail.loadFailed"));
+          navigate("/notices", { replace: true });
         }
-      } catch {
-        toast.error("Error loading notice. Please try again.");
-        navigate("/notices");
+      } catch (err) {
+        // 400 (bad id) / 404 → "not found"; anything else → "try again".
+        const status = err?.response?.status;
+        toast.error(i18n.t(status === 400 || status === 404 ? "notices:detail.notFound" : "notices:detail.loadError"));
+        navigate("/notices", { replace: true });
       } finally {
         setLoading(false);
       }
     };
     fetchNotice();
-  }, [id, navigate, axios]);
+  }, [id, navigate, axios, i18n]);
 
   // Display name: use the clean original filename captured at upload
   // time. Falls back to "Attachment" only for legacy notices created
@@ -86,7 +90,7 @@ const NoticeDetail = () => {
   if (!notice) {
     return (
       <div className="w-full bg-white min-h-screen flex items-center justify-center">
-        <p className="text-gray-500 font-outfit">Notice not found.</p>
+        <p className="text-gray-500 font-outfit">{t("detail.notFound")}</p>
       </div>
     );
   }
@@ -97,7 +101,7 @@ const NoticeDetail = () => {
       {/* ── Hero — breadcrumb + title only, no subheading ────────────────── */}
       <div className="relative w-full overflow-hidden">
         <div
-          className="absolute inset-0 bg-[url('/src/assets/heroImage6.png')]
+          className="absolute inset-0 bg-[url('/src/assets/heroImage6.webp')]
                      bg-cover bg-center"
         />
         <div className="absolute inset-0 bg-gradient-to-b
@@ -109,7 +113,7 @@ const NoticeDetail = () => {
           {/* Light breadcrumb — only the active (current) crumb is
               colored differently (emerald-400); Home and Notices stay
               white/70, matching the Notices list page convention.      */}
-          <nav aria-label="Breadcrumb" className="mb-5">
+          <nav aria-label={tc("breadcrumb.label")} className="mb-5">
             <ol className="flex items-center justify-center gap-1.5 text-base flex-wrap">
               <li>
                 <Link
@@ -117,7 +121,7 @@ const NoticeDetail = () => {
                   className="text-white/70 hover:text-white
                              font-outfit font-medium transition-colors"
                 >
-                  Home
+                  {tc("breadcrumb.home")}
                 </Link>
               </li>
               <li className="flex items-center gap-1.5">
@@ -148,7 +152,7 @@ const NoticeDetail = () => {
             animate={{ opacity: 1, y: 0 }}
             className="text-3xl md:text-4xl font-bold text-white leading-tight"
           >
-            Community <span className="text-emerald-400">Notices</span>
+            {tc("community")} <span className="text-emerald-400">{t("title")}</span>
           </motion.h1>
         </div>
       </div>
@@ -197,7 +201,7 @@ const NoticeDetail = () => {
             {/* Image — real, notice-specific content */}
             {notice.image && (
               <img
-                src={notice.image}
+                src={cloudinaryImage(notice.image, IMG.hero)}
                 alt={notice.title}
                 className="w-full h-[320px] object-cover rounded-xl mb-6"
               />
@@ -225,7 +229,7 @@ const NoticeDetail = () => {
                 <p className="flex items-center gap-1.5 text-xs font-semibold
                               text-gray-400 uppercase tracking-wide mb-3">
                   <Paperclip size={13} strokeWidth={2} />
-                  Attachment
+                  {t("detail.attachment")}
                 </p>
 
                 <a

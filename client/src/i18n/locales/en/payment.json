@@ -44,7 +44,8 @@
     "extraLine_other": "{{count}} extra charges · ৳{{amount}}",
     "remaining": "৳{{amount}} still remaining after payment",
     "payNow": "Pay Now",
-    "processing": "Processing…"
+    "processing": "Processing…",
+    "addedToCredit": "Added to credit balance: ৳{{amount}}"
   },
   "history": {
     "title": "Transaction history",
@@ -63,5 +64,52 @@
     "period": "Select period",
     "from": "From",
     "to": "To"
+  },
+  "toast": {
+    "paymentReceived": "Payment received! Awaiting confirmation from admin.",
+    "paymentFailed": "Payment failed. Please try again.",
+    "paymentCancelled": "Payment cancelled.",
+    "selectSomething": "Select at least one month or charge, or add an amount to pay in advance",
+    "loadFailed": "Failed to load payment data",
+    "historyFailed": "Failed to load transaction history",
+    "startFailed": "Failed to start payment",
+    "payFailed": "Payment failed. Try again.",
+    "downloadFailed": "Download failed. Please check your connection and try again.",
+    "exportFailed": "Failed to generate {{format}}",
+    "receiptFailed": "Failed to download receipt",
+    "receiptConnection": "Receipt download failed. Please check your connection."
+  },
+  "loadError": {
+    "title": "Could not load your payment details",
+    "message": "Your dues are not shown because they could not be loaded. Please try again.",
+    "retry": "Try again"
+  },
+  "paidThrough": "Paid through",
+  "paidThroughLabel": "Paid Through",
+  "credit": {
+    "available": "Available credit:",
+    "autoApplied": "Used automatically when your next monthly fee is billed"
+  },
+  "topUp": {
+    "title": "Complete {{month}} {{year}} payment — ৳{{amount}} remaining",
+    "body": "The fee is ৳{{fee}} and your credit is ৳{{credit}}. Pay the remaining amount and the month is settled once an admin confirms it.",
+    "button": "Pay ৳{{amount}}"
+  },
+  "awaiting": {
+    "title": "Payment received — awaiting confirmation",
+    "body": "We've received your payment of ৳{{amount}}. It will be reflected in your dues once confirmed by the admin."
+  },
+  "historyStripTitle": "Payment History",
+  "monthlySubtitle": "Pay through a selected month",
+  "prepay": {
+    "label": "Prepay ahead",
+    "hint": "(optional, priced at each month's fee)",
+    "none": "None",
+    "option": "Through {{month}} {{year}} — ৳{{amount}}",
+    "covered": "Your credit already covers dues through {{month}} {{year}}.",
+    "feeChange": "The monthly fee is ৳{{fee}} from {{month}} {{year}}.",
+    "maxReached": "You have already prepaid the maximum of {{count}} months.",
+    "locked": "Clear current dues to unlock prepay",
+    "willAdd": "৳{{amount}} will be added to your credit balance."
   }
 }

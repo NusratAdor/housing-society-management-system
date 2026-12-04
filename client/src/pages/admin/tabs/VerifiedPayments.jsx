@@ -28,6 +28,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useAppContext } from "../../../context/AppContext";
+import { formatAmount } from "../../../utils/formatMoney";
 
 import { formatDate, DATE_TIME } from "../../../utils/formatDate";
 import { describePaymentContents } from "../../../utils/paymentSummary";
@@ -229,7 +230,7 @@ export default function VerifiedPayments({ onCountChange }) {
                     </span>
                   </div>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    ৳{payment.amount.toLocaleString()} · verified{" "}
+                    ৳{formatAmount(payment.amount)} · verified{" "}
                     {formatDate(payment.verifiedAt, DATE_TIME)}
                   </p>
                   <p className="text-xs text-gray-600 mt-0.5">
@@ -281,7 +282,7 @@ export default function VerifiedPayments({ onCountChange }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Reject Payment</AlertDialogTitle>
             <AlertDialogDescription>
-              Reject ৳{rejectDialog?.amount?.toLocaleString()} payment from{" "}
+              Reject ৳{formatAmount(rejectDialog?.amount)} payment from{" "}
               <strong>{rejectDialog?.memberName}</strong>? The gateway has
               already collected this money and rejecting does{" "}
               <strong>not</strong> refund it — arrange the refund in the

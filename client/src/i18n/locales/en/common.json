@@ -1,0 +1,70 @@
+{
+  "breadcrumb": {
+    "label": "Breadcrumb",
+    "home": "Home",
+    "aboutUs": "About Us"
+  },
+  "community": "Community",
+  "actions": {
+    "tryAgain": "Try again",
+    "signOut": "Sign out",
+    "reloadPage": "Reload page"
+  },
+  "a11y": {
+    "loading": "Loading",
+    "scrollToTop": "Scroll to top",
+    "toggleLanguage": "Toggle language"
+  },
+  "accountLoadError": {
+    "title": "Could not load your account",
+    "message": "The server could not be reached. Please check your internet connection and try again."
+  },
+  "staffRevoked": {
+    "title": "Staff Access Removed",
+    "message": "Your staff access to this site has been removed. If you believe this is a mistake, please contact the Society office."
+  },
+  "errorBoundary": {
+    "title": "Something went wrong",
+    "message": "Please reload the page. If this keeps happening, contact the Society office."
+  },
+  "notFound": {
+    "pageTitle": "Page Not Found",
+    "codeLabel": "Error 404",
+    "title": "Page Not Found",
+    "message": "Sorry, we couldn't find the page you're looking for. The address may be incorrect, or the page may have been moved.",
+    "goHome": "Go to Home",
+    "goBack": "Go Back",
+    "footer": "GOMCS · Government Officers' Housing Scheme"
+  },
+  "footer": {
+    "homeLabel": "Go to GOHS home",
+    "logoAlt": "Government Officers' Housing Scheme (GOHS)",
+    "intro": "Connect with your community, manage your membership, and stay on top of dues and notices — all in one secure platform built for our 500+ society members.",
+    "contactSociety": "Contact the Society",
+    "followOn": "Follow GOHS on {{network}}",
+    "columns": {
+      "about": "About",
+      "services": "Our Services",
+      "resources": "Resources"
+    },
+    "copyright": "© {{year}} Government Officers' Housing Scheme (GOHS). All rights reserved.",
+    "privacy": "Privacy Policy",
+    "terms": "Terms of Use"
+  },
+  "notifications": {
+    "title": "Notifications",
+    "buttonLabel": "Notifications",
+    "buttonLabelUnread": "Notifications, {{count}} unread",
+    "markAllRead": "Mark all as read",
+    "close": "Close notifications",
+    "emptyTitle": "You're all caught up",
+    "emptyText": "No notifications yet",
+    "new": "New",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "actions": {
+      "Payment": "View payment",
+      "Notice": "View notice"
+    }
+  }
+}

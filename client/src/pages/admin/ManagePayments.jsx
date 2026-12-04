@@ -29,6 +29,9 @@ const ManagePayments = () => {
   const [activeTab,      setActiveTab]      = useState("verified");
   const [pendingCount,   setPendingCount]   = useState(0);
   const [verifiedCount,  setVerifiedCount]  = useState(0);
+  // FE-FIX-021: tabs stay mounted, so Fee History fetched once and showed
+  // the OLD fee after a change. Bumping the key reloads it.
+  const [feeVersion,     setFeeVersion]     = useState(0);
   usePageTitle("Manage Payments");
 
   return (
@@ -83,10 +86,10 @@ const ManagePayments = () => {
         <CustomCharges />
       </div>
       <div className={activeTab === "settings" ? "" : "hidden"}>
-        <FeeSettings />
+        <FeeSettings onFeeChanged={() => setFeeVersion((v) => v + 1)} />
       </div>
       <div className={activeTab === "history"  ? "" : "hidden"}>
-        <FeeHistory />
+        <FeeHistory key={feeVersion} />
       </div>
     </div>
   );

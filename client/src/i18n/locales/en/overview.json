@@ -28,5 +28,44 @@
   },
   "historyStrip": {
     "label": "12-month overview"
+  },
+  "card": {
+    "greeting": {
+      "morning": "Good Morning",
+      "afternoon": "Good Afternoon",
+      "evening": "Good Evening"
+    },
+    "fallbackName": "there",
+    "welcome": "Welcome to GOMCS",
+    "memberId": "Member ID",
+    "plots": "Plots",
+    "designation": "Designation",
+    "stats": {
+      "newNotices": "New Notices",
+      "viewAll": "View all →",
+      "notifications": "Notifications",
+      "recentActivity": "Recent activity",
+      "paymentStatus": "Payment Status",
+      "paid": "Paid",
+      "due": "Due",
+      "couldNotLoad": "Could not load",
+      "allClear": "All clear ✓",
+      "outstanding": "{{amount}} outstanding",
+      "myQuestions": "My Questions",
+      "pendingAnswers": "Pending answers"
+    },
+    "recentNotices": "Recent Notices",
+    "viewAll": "View all",
+    "noNotices": "No notices yet",
+    "new": "New",
+    "latestNotifications": "Latest Notifications",
+    "noNotifications": "No notifications yet",
+    "paymentOverview": "Payment Overview",
+    "nextDue": "Next Due",
+    "dueAmount": "Due Amount",
+    "dueUnavailable": "— (could not load)",
+    "dueAllClear": "৳0 — All clear!",
+    "lastPayment": "Last Payment",
+    "viewPaymentDetails": "View Payment Details"
   }
 }

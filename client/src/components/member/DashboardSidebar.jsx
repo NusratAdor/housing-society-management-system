@@ -17,6 +17,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { getLocale } from "../../utils/locale";
 import { useDashboardNavigate } from "../../hooks/useDashboardNavigate";
 
 const NAV_ITEMS = (t) => [
@@ -28,7 +29,7 @@ const NAV_ITEMS = (t) => [
 ];
 
 export default function DashboardSidebar({ memberProfile, joinDate }) {
-  const { t } = useTranslation("dashboard");
+  const { t, i18n } = useTranslation("dashboard");
   const items = NAV_ITEMS(t);
   const dashboardNavigate = useDashboardNavigate();
 
@@ -41,10 +42,10 @@ export default function DashboardSidebar({ memberProfile, joinDate }) {
 
   const memberSinceDate = joinDate || memberProfile?.createdAt;
   const memberSinceStr = memberSinceDate
-    ? new Date(memberSinceDate).toLocaleDateString(undefined, {
-        month: "long",
-        year: "numeric",
-      })
+    ? new Date(memberSinceDate).toLocaleDateString(
+        getLocale(i18n.resolvedLanguage),
+        { month: "long", year: "numeric", timeZone: "Asia/Dhaka" },
+      )
     : null;
 
 
@@ -139,7 +140,7 @@ export default function DashboardSidebar({ memberProfile, joinDate }) {
 
         <div className="pt-2 pb-1">
           <p className="text-[10px] text-sidebar-icon-muted uppercase tracking-widest font-medium px-3">
-            Community
+            {t("sidebar.community")}
           </p>
         </div>
 
@@ -154,7 +155,7 @@ export default function DashboardSidebar({ memberProfile, joinDate }) {
             strokeWidth={1.6}
             className="flex-shrink-0 text-sidebar-foreground/40 group-hover:text-sidebar-foreground/80 transition-colors"
           />
-          <span className="truncate">Gallery</span>
+          <span className="truncate">{t("sidebar.gallery")}</span>
         </Link>
       </nav>
 
@@ -164,7 +165,7 @@ export default function DashboardSidebar({ memberProfile, joinDate }) {
             className="text-[10px] text-sidebar-foreground/40 uppercase tracking-widest
             font-medium mb-1"
           >
-            Member since
+            {t("sidebar.memberSince")}
           </p>
           {memberSinceStr ? (
             <p className="text-xs font-semibold text-sidebar-foreground/90">
@@ -181,7 +182,7 @@ export default function DashboardSidebar({ memberProfile, joinDate }) {
         >
           <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 flex-shrink-0" />
           <span className="text-[11px] font-semibold text-emerald-300">
-            Member · Verified
+            {t("sidebar.memberVerified")}
           </span>
         </div>
       </div>

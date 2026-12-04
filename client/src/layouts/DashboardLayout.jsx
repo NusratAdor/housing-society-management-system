@@ -9,12 +9,13 @@
 // correctly on its own; wrapping it in AnimatePresence with mode="wait"
 // only introduces a visible flicker for no benefit.
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { Outlet } from "react-router-dom";
 import DashboardTopBar    from "../components/member/DashboardTopBar";
 import DashboardSidebar   from "../components/member/DashboardSidebar";
 import DashboardMobileNav from "../components/member/DashboardMobileNav";
 import { useAppContext }  from "../context/AppContext";
+import RouteFallback from "../components/RouteFallback";
 
 export default function DashboardLayout() {
   const { memberProfile, axios, getToken } = useAppContext();
@@ -38,11 +39,14 @@ export default function DashboardLayout() {
   }, [fetchJoinDate]);
 
   return (
-    <div className="h-screen w-screen overflow-hidden bg-gray-50">
+    // FE-FIX-031: dvh = the height the phone actually shows. With plain
+    // 100vh, iPhone Safari put the bottom of the page behind its toolbar.
+    // Browsers without dvh keep using 100vh.
+    <div className="h-screen supports-[height:100dvh]:h-dvh w-full overflow-hidden bg-gray-50">
       {/* Fixed top bar — mounted once, never re-renders on route change */}
       <DashboardTopBar />
 
-      <div className="flex mt-14" style={{ height: "calc(100vh - 56px)" }}>
+      <div className="flex mt-14 h-[calc(100vh-56px)] supports-[height:100dvh]:h-[calc(100dvh-56px)]">
 
         {/* Sidebar — mounted once, active link derived from URL */}
         <DashboardSidebar memberProfile={memberProfile} joinDate={joinDate} />
@@ -53,7 +57,9 @@ export default function DashboardLayout() {
           {/* Outlet swaps instantly and correctly on its own —
               no animation wrapper needed or wanted here. */}
           <main className="flex-1 overflow-y-auto bg-gray-50">
-            <Outlet context={{ joinDate }} />
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet context={{ joinDate }} />
+            </Suspense>
           </main>
         </div>
       </div>

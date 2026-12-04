@@ -24,6 +24,7 @@ import {
   ChevronUp, Loader2, Clock, CheckCircle2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { getApiErrorMessage } from "../../utils/apiError";
 import { useAppContext } from "../../context/AppContext";
 import { formatDate }    from "../../utils/formatDate";
 
@@ -131,10 +132,10 @@ export default function FAQSection() {
         setCharCount(0);
         toast.success(t("ask.toast.submitted"));
       } else {
-        toast.error(data.message || "Could not submit question");
+        toast.error(data.message || t("ask.toast.failed"));
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Something went wrong");
+      toast.error(getApiErrorMessage(err, t("ask.toast.failed")));
     } finally {
       setSubmitting(false);
     }
@@ -158,10 +159,10 @@ export default function FAQSection() {
         setPendingQuestions(prev => prev.filter(q => q._id !== pendingId));
         toast.success(t("pending.toast"));
       } else {
-        toast.error(data.message || "Could not remove question");
+        toast.error(data.message || t("pending.toastFailed"));
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Something went wrong");
+      toast.error(getApiErrorMessage(err, t("pending.toastFailed")));
     } finally {
       setDeletingPendingId(null);
     }
@@ -182,10 +183,10 @@ export default function FAQSection() {
         setAnsweredFAQs(prev => prev.filter(f => f._id !== faqId));
         toast.success(t("answered.toast"));
       } else {
-        toast.error(data.message || "Could not remove FAQ");
+        toast.error(data.message || t("answered.toastFailed"));
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Something went wrong");
+      toast.error(getApiErrorMessage(err, t("answered.toastFailed")));
     } finally {
       setDeletingId(null);
     }

@@ -2,11 +2,17 @@
 //
 // Admin member management.
 //
-// CHANGE (this pass): every state change here is a transaction with a
-// REQUIRED audit (profile update, admin approve/reject, demote); notifications
-// are best-effort after commit. Approve/reject use an atomic conditional update.
-// The nominee email regex now contains "@". Membership number and
-// registeredPhone remain impossible to change through this endpoint.
+// Every state change here is a transaction with a REQUIRED audit (profile
+// update, admin approve/reject, demote); notifications are best-effort after
+// commit. Approve/reject use an atomic conditional update. Membership number
+// and registeredPhone remain impossible to change through this endpoint.
+//
+// FIXES (production):
+//   - Admin profile edit now uses the SAME validation as registration and
+//     own-profile update (shared memberValidation helpers): same plot rules,
+//     duplicate plot check, same nominee email rule, same length limits.
+//   - An admin cannot remove their own membership (removal permanently
+//     retires the seat). Same rule as "You cannot demote yourself."
 
 import Member from "../models/Member.js";
 import Notification from "../models/Notification.js";
@@ -14,21 +20,17 @@ import { writeAuditLog } from "../services/auditService.js";
 import { deactivateMember, lockAdminRoster } from "../services/memberService.js";
 import { runInTransactionWithRetry } from "../utils/transactionRetry.js";
 import { httpError } from "../utils/httpError.js";
-import { normalizePhone, isValidPhone } from "../utils/phoneUtils.js";
-
-const isValidEmail = (value) =>
-  typeof value === "string" &&
-  value.length <= 254 &&
-  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+import { normalizePhone } from "../utils/phoneUtils.js";
+import { cleanText, normalizeEmail, normalizePlots } from "../utils/memberValidation.js";
 
 const sendError = (res, label, error) => {
   if (error.statusCode) {
     return res.status(error.statusCode).json({ success: false, message: error.message });
   }
   if (error.name === "ValidationError") {
-    return res.status(400).json({ success: false, message: error.message });
+    return res.status(400).json({ success: false, message: "Invalid data" });
   }
-  console.error(`${label} error:`, error.message);
+  console.error(`${label} error:`, error);
   return res.status(500).json({ success: false, message: "Server error" });
 };
 
@@ -67,8 +69,6 @@ const PROTECTED_FIELDS = {
   registeredPhone: "Registration phone number cannot be changed.",
 };
 
-const ALLOWED_PLOT_SIZES = [13, 10, 9, 7, 6.5];
-
 const FIELD_LABELS = {
   name: "name",
   phone: "phone",
@@ -79,25 +79,27 @@ const FIELD_LABELS = {
   nominee: "nominee",
 };
 
-const requiredText = (value, message) =>
-  value !== undefined && (typeof value !== "string" || !value.trim()) ? message : null;
-
-const validatePlots = (plots) => {
-  if (!Array.isArray(plots) || plots.length === 0) return "At least one plot is required";
-  for (const plot of plots) {
-    if (!plot || typeof plot !== "object") return "Invalid plot data";
-    if (typeof plot.plotNo !== "string" || !plot.plotNo.trim()) return "Plot number is required";
-    if (!ALLOWED_PLOT_SIZES.includes(Number(plot.plotSize))) return "Invalid plot size";
-  }
-  return null;
+// Optional field: undefined = "not sent, keep as is". If sent, it must be
+// valid. Returns { value } or { error }.
+const optionalText = (value, maxLength, message) => {
+  if (value === undefined) return {};
+  const clean = cleanText(value, maxLength);
+  return clean ? { value: clean } : { error: message };
 };
 
-const validateNominee = (nominee) => {
-  if (!nominee || typeof nominee !== "object") return "Invalid nominee data";
-  if (typeof nominee.name !== "string" || !nominee.name.trim()) return "Nominee name is required";
-  if (!nominee.phone || !isValidPhone(nominee.phone)) return "Invalid nominee phone number";
-  if (!isValidEmail(nominee.email)) return "Invalid nominee email";
-  return null;
+const normalizeNominee = (nominee) => {
+  if (!nominee || typeof nominee !== "object") return { error: "Invalid nominee data" };
+
+  const name = cleanText(nominee.name, 50);
+  if (!name) return { error: "Nominee name is required (maximum 50 characters)" };
+
+  const phone = normalizePhone(nominee.phone);
+  if (!phone) return { error: "Invalid nominee phone number" };
+
+  const email = normalizeEmail(nominee.email);
+  if (!email) return { error: "Invalid nominee email" };
+
+  return { value: { name, phone, email } };
 };
 
 const snapshot = (m) => ({
@@ -121,44 +123,50 @@ export const updateMemberProfile = async (req, res) => {
     const blocked = Object.keys(PROTECTED_FIELDS).find((field) =>
       Object.prototype.hasOwnProperty.call(body, field),
     );
+
     if (blocked) {
       return res.status(400).json({ success: false, message: PROTECTED_FIELDS[blocked] });
     }
 
     const { name, phone, designation, permanentAddress, presentAddress, plots, nominee } = body;
 
+    // Same rules as registration / own-profile update.
+    const nameR = optionalText(name, 50, "Name is required (maximum 50 characters)");
+    const designationR = optionalText(designation, 50, "Designation is required (maximum 50 characters)");
+    const permanentR = optionalText(permanentAddress, 100, "Permanent address is required (maximum 100 characters)");
+    const presentR = optionalText(presentAddress, 100, "Present address is required (maximum 100 characters)");
+
+    let normalizedPhone;
+    let phoneError = null;
+    if (phone !== undefined) {
+      normalizedPhone = normalizePhone(phone);
+      if (!normalizedPhone) phoneError = "Invalid phone number";
+    }
+
+    const plotsR = plots !== undefined ? normalizePlots(plots) : {};
+    const nomineeR = nominee !== undefined ? normalizeNominee(nominee) : {};
+
     const validationError =
-      requiredText(name, "Name is required") ||
-      requiredText(designation, "Designation is required") ||
-      requiredText(permanentAddress, "Permanent address is required") ||
-      requiredText(presentAddress, "Present address is required") ||
-      (phone !== undefined && !isValidPhone(phone) ? "Invalid phone number" : null) ||
-      (plots !== undefined ? validatePlots(plots) : null) ||
-      (nominee !== undefined ? validateNominee(nominee) : null);
+      nameR.error ||
+      designationR.error ||
+      permanentR.error ||
+      presentR.error ||
+      phoneError ||
+      plotsR.error ||
+      nomineeR.error;
 
     if (validationError) {
       return res.status(400).json({ success: false, message: validationError });
     }
 
     const updateData = {
-      ...(name !== undefined && { name: name.trim() }),
-      ...(phone !== undefined && { phone: normalizePhone(phone) }),
-      ...(designation !== undefined && { designation: designation.trim() }),
-      ...(permanentAddress !== undefined && { permanentAddress: permanentAddress.trim() }),
-      ...(presentAddress !== undefined && { presentAddress: presentAddress.trim() }),
-      ...(plots !== undefined && {
-        plots: plots.map((plot) => ({
-          plotNo: plot.plotNo.trim().toUpperCase(),
-          plotSize: Number(plot.plotSize),
-        })),
-      }),
-      ...(nominee !== undefined && {
-        nominee: {
-          name: nominee.name.trim(),
-          phone: normalizePhone(nominee.phone),
-          email: nominee.email.trim().toLowerCase(),
-        },
-      }),
+      ...(nameR.value && { name: nameR.value }),
+      ...(normalizedPhone && { phone: normalizedPhone }),
+      ...(designationR.value && { designation: designationR.value }),
+      ...(permanentR.value && { permanentAddress: permanentR.value }),
+      ...(presentR.value && { presentAddress: presentR.value }),
+      ...(plotsR.plots && { plots: plotsR.plots }),
+      ...(nomineeR.value && { nominee: nomineeR.value }),
     };
 
     const { updated, changes, clerkUserId } = await runInTransactionWithRetry(
@@ -237,6 +245,14 @@ export const deleteMember = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "This member has already been removed",
+      });
+    }
+    // Removal permanently retires the seat, so an admin cannot do it to
+    // themselves by accident (same rule as self-demotion).
+    if (member.clerkUserId === req.clerkUserId) {
+      return res.status(400).json({
+        success: false,
+        message: "You cannot remove your own membership.",
       });
     }
 

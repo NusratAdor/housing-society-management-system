@@ -13,6 +13,8 @@ import express from "express";
 import { protect } from "../middleware/authMiddleware.js";
 import { canManageContent } from "../middleware/staffMiddleware.js";
 import upload from "../middleware/imageUploadMiddleware.js";
+import { validateObjectId } from "../middleware/validateObjectId.js";
+import { verifyUploadedFiles } from "../middleware/verifyUpload.js";
 import {
   createGalleryItem,
   getGalleryItems,
@@ -25,12 +27,12 @@ const router = express.Router();
 
 // Public
 router.get("/", getGalleryItems);
-router.get("/:id", getGalleryItemById);
+router.get("/:id", validateObjectId(), getGalleryItemById);
 
 // Admin only
 router.use(protect, canManageContent); 
-router.post("/", upload.array("images", 10), createGalleryItem);
-router.put("/:id", upload.array("images", 10), updateGalleryItem);
-router.delete("/:id", deleteGalleryItem);
+router.post("/", upload.array("images", 10), verifyUploadedFiles, createGalleryItem);
+router.put("/:id", validateObjectId(), upload.array("images", 10), verifyUploadedFiles, updateGalleryItem);
+router.delete("/:id", validateObjectId(), deleteGalleryItem);
 
 export default router;
