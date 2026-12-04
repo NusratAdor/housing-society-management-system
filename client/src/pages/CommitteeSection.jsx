@@ -28,6 +28,8 @@ import { useTranslation } from "react-i18next";
 import usePageTitle from "../hooks/usePageTitle";
 
 import { cloudinaryImage, IMG } from "../utils/cloudinary";
+import RulesDocumentList from "../components/RulesDocumentList";
+import { COMMITTEE_RULE_CATEGORY } from "../utils/ruleCategories";
 
 // Section names = the Navbar's "About" menu labels (owner decision:
 // President / General Secretary / Advisory Committee / Former President /
@@ -64,6 +66,25 @@ const CommitteeSection = ({ category }) => {
 
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [rules, setRules] = useState([]);
+  const ruleCategory = COMMITTEE_RULE_CATEGORY[category];
+
+  // Committee rules (Executive / Advisory only). Optional: on error or no
+  // documents the section simply does not render.
+  useEffect(() => {
+    if (!ruleCategory) {
+      setRules([]);
+      return;
+    }
+    let cancelled = false;
+    axios
+      .get(`/api/committee-documents?category=${ruleCategory}`)
+      .then(({ data }) => !cancelled && setRules(data.documents || []))
+      .catch(() => !cancelled && setRules([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [axios, ruleCategory]);
 
   useEffect(() => {
     const fetchMembers = async () => {
@@ -231,6 +252,21 @@ const CommitteeSection = ({ category }) => {
             ))}
           </div>
         </div>
+      )}
+
+      {/* Committee rules & regulations (PDFs) */}
+      {rules.length > 0 && (
+        <section aria-labelledby="committee-rules" className="bg-gray-50 border-t border-gray-100">
+          <div className="max-w-5xl mx-auto px-4 md:px-8 py-12 md:py-16">
+            <div className="mb-6 flex items-center gap-3">
+              <span className="h-6 w-1 rounded-full bg-emerald-500" />
+              <h2 id="committee-rules" className="text-xl md:text-2xl font-bold text-gray-900">
+                {t("rules.committeeHeading", { name: label })}
+              </h2>
+            </div>
+            <RulesDocumentList documents={rules} />
+          </div>
+        </section>
       )}
     </div>
   );

@@ -121,5 +121,19 @@
     "readMore": "Read more",
     "notFound": "Member not found",
     "loadError": "Error loading member. Please try again."
+  },
+  "rules": {
+    "intro": "Constitution, bye-laws and committee rules of the society. Open any document to read or download it.",
+    "categories": {
+      "general": "Society Constitution & Bye-laws",
+      "membership": "Membership Rules",
+      "executiveCommittee": "Executive Committee",
+      "adviser": "Advisory Committee"
+    },
+    "committeeHeading": "{{name}}: Rules & Regulations",
+    "view": "View PDF",
+    "updated": "Updated",
+    "empty": "No documents have been published yet.",
+    "loadError": "Could not load the documents. Please try again later."
   }
 }

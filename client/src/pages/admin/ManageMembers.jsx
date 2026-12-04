@@ -14,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Edit,
+  FileText,
   Filter,
   Loader2,
   Mail,
@@ -38,6 +39,7 @@ import { formatAmount } from "../../utils/formatMoney";
 import { normalizePhone, isValidPhone } from "../../utils/phoneUtils";
 import usePageTitle from "../../hooks/usePageTitle";
 import ConfirmActionDialog from "../../components/admin/ConfirmActionDialog";
+import MemberDocumentsDialog from "../../components/admin/MemberDocumentsDialog";
 import { logApiError } from "../../utils/apiError";
 
 const PLOT_SIZES = [6.5, 7, 9, 10, 13];
@@ -170,6 +172,7 @@ const ManageMembers = () => {
   const [currentPage, setCurrentPage] = useState(1);
 
   const [editingMember, setEditingMember] = useState(null);
+  const [documentsMember, setDocumentsMember] = useState(null);
   const [editForm, setEditForm] = useState(null);
 
   const [saving, setSaving] = useState(false);
@@ -1395,6 +1398,17 @@ const ManageMembers = () => {
                         {/* Actions */}
                         <td className="px-5 py-4">
                           <div className="flex justify-end gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setDocumentsMember(member)}
+                              className="gap-1.5"
+                              title="View this member's documents"
+                            >
+                              <FileText className="h-3.5 w-3.5" />
+                              Docs
+                            </Button>
                             {member.status === "active" ? (
                               <>
                                 <Button
@@ -1478,6 +1492,13 @@ const ManageMembers = () => {
       {/* ============================================================
           EDIT MEMBER MODAL
       ============================================================ */}
+
+      {documentsMember && (
+        <MemberDocumentsDialog
+          member={documentsMember}
+          onClose={() => setDocumentsMember(null)}
+        />
+      )}
 
       <AnimatePresence>
         {editingMember && editForm && (

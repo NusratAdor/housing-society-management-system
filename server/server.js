@@ -33,6 +33,7 @@ import eventRoutes from "./routes/eventRoutes.js";
 import faqRoutes from "./routes/faqRoutes.js";
 import paymentRoutes from "./routes/paymentRoutes.js";
 import committeeRoutes from "./routes/committeeRoutes.js";
+import committeeDocumentRoutes from "./routes/committeeDocumentRoutes.js";
 import announcementRoutes from "./routes/announcementRoutes.js";
 
 import paymentRedirects from "./routes/paymentRedirects.js";
@@ -125,6 +126,7 @@ app.use("/api/faqs", faqRoutes);
 app.use("/api/contact", contactRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/committee", committeeRoutes);
+app.use("/api/committee-documents", committeeDocumentRoutes);
 app.use("/api/announcements", announcementRoutes);
 
 app.use("/api/charges", chargeRoutes);

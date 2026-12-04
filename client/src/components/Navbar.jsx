@@ -31,6 +31,7 @@ import {
   History,
   Archive,
   Users,
+  ScrollText,
   BedDouble,
   Wrench,
 } from "lucide-react";
@@ -124,6 +125,11 @@ const Navbar = () => {
           name: t("aboutMenu.executiveCommittee"),
           path: "/about-us/executive-committee",
           icon: Users,
+        },
+        {
+          name: t("aboutMenu.rules"),
+          path: "/about-us/rules",
+          icon: ScrollText,
         },
       ],
     },

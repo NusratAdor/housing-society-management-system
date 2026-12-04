@@ -57,6 +57,7 @@ import VisionMission from "./pages/VisionMission";
 import Achievements from "./pages/Achievements";
 import CommitteeSection from "./pages/CommitteeSection";
 import CommitteeMemberDetail from "./pages/CommitteeMemberDetail";
+import RulesRegulations from "./pages/RulesRegulations";
 
 import Services from "./pages/Services";
 import GuestHouse from "./pages/services/GuestHouse";
@@ -482,6 +483,7 @@ const App = () => {
                   path="/about-us/member/:id"
                   element={<CommitteeMemberDetail />}
                 />
+                <Route path="/about-us/rules" element={<RulesRegulations />} />
 
                 <Route path="/our-services" element={<Services />} />
                 <Route

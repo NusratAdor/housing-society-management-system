@@ -3,6 +3,9 @@ import express from "express";
 import rateLimit from "express-rate-limit";
 import { protect } from "../middleware/authMiddleware.js";
 import { requireActiveMember } from "../middleware/memberStatusMiddleware.js";
+import { validateObjectId } from "../middleware/validateObjectId.js";
+import pdfUpload from "../middleware/pdfUploadMiddleware.js";
+import { verifyUploadedFiles } from "../middleware/verifyUpload.js";
 import {
   createMemberProfile,
   getMemberProfile,
@@ -10,6 +13,12 @@ import {
   getMemberSeat,
   updateOwnProfile,
 } from "../controllers/memberController.js";
+import {
+  listMyDocuments,
+  uploadMyDocument,
+  downloadMyDocument,
+  deleteMyDocument,
+} from "../controllers/memberDocumentController.js";
 
 const router = express.Router();
 
@@ -39,5 +48,12 @@ router.get("/me", protect, getMemberProfile);
 router.patch("/me", protect, requireActiveMember, updateOwnProfile);
 router.post("/request-admin", protect, requireActiveMember, requestAdmin);
 router.get("/seat", protect, requireActiveMember, getMemberSeat);
+
+// Optional documents (PDF), own documents only — active members only
+const activeMember = [protect, requireActiveMember];
+router.get("/me/documents", ...activeMember, listMyDocuments);
+router.post("/me/documents", ...activeMember, pdfUpload.single("file"), verifyUploadedFiles, uploadMyDocument);
+router.get("/me/documents/:id/file", ...activeMember, validateObjectId(), downloadMyDocument);
+router.delete("/me/documents/:id", ...activeMember, validateObjectId(), deleteMyDocument);
 
 export default router;

@@ -22,6 +22,7 @@ const ABOUT_LINKS = [
   { labelKey: "aboutMenu.society", path: "/about-us" },
   { labelKey: "aboutMenu.visionMission", path: "/about-us/vision-mission" },
   { labelKey: "aboutMenu.executiveCommittee", path: "/about-us/executive-committee" },
+  { labelKey: "aboutMenu.rules", path: "/about-us/rules" },
 ];
 
 const SERVICE_LINKS = [

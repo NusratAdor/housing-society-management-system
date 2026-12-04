@@ -105,6 +105,47 @@
     "adminAlreadyPending": "Your admin access request is already pending.",
     "alreadyAdmin": "You already have admin access.",
     "adminRequestFailed": "Failed to submit the admin access request."
+  },
+  "documents": {
+    "title": "My documents",
+    "optional": "optional",
+    "description": "Keep a copy of your deed (দলিল), allotment letter or other papers here. You can add them any time; it is not required.",
+    "privacy": "Private: only you and the society admin can open these files. They are never shown on the website.",
+    "count": "{{count}} / {{limit}} files",
+    "fields": {
+      "title": "Document name",
+      "file": "PDF file"
+    },
+    "placeholders": {
+      "title": "e.g. Land deed, Plot 12"
+    },
+    "hints": {
+      "file": "PDF only, up to 10 MB"
+    },
+    "actions": {
+      "upload": "Upload",
+      "uploading": "Uploading...",
+      "download": "Download",
+      "delete": "Delete",
+      "retry": "Try again"
+    },
+    "empty": "No documents yet.",
+    "loadError": "Could not load your documents.",
+    "limitReached": "You have reached the limit of {{limit}} documents. Delete one to add another.",
+    "confirmDelete": "Delete \"{{title}}\"? This cannot be undone.",
+    "errors": {
+      "pdfOnly": "Please choose a PDF file.",
+      "tooLarge": "The file is larger than 10 MB.",
+      "titleRequired": "Please enter a document name.",
+      "fileRequired": "Please choose a PDF file."
+    },
+    "toast": {
+      "uploaded": "Document uploaded",
+      "uploadFailed": "Could not upload the document. Please try again.",
+      "downloadFailed": "Could not download the document. Please try again.",
+      "deleted": "Document deleted",
+      "deleteFailed": "Could not delete the document. Please try again."
+    }
   }
 }
 

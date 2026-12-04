@@ -27,6 +27,10 @@ import {
 } from "../controllers/adminDashboardController.js";
 
 import { getAuditLogHandler } from "../controllers/auditController.js";
+import {
+  adminListMemberDocuments,
+  adminDownloadMemberDocument,
+} from "../controllers/memberDocumentController.js";
 
 // NEW — member seat management
 import memberSeatRoutes from "./memberSeatRoutes.js";
@@ -50,6 +54,13 @@ router.delete("/members/:id", validateObjectId(), deleteMember);
 router.put("/members/:id/approve", validateObjectId(), approveAdmin);
 router.put("/members/:id/reject-admin-request", validateObjectId(), rejectAdminRequest);
 router.patch("/members/:id/demote", validateObjectId(), demoteMember);
+// Member documents (read-only for admins)
+router.get("/members/:memberId/documents", validateObjectId("memberId"), adminListMemberDocuments);
+router.get(
+  "/members/:memberId/documents/:documentId/file",
+  validateObjectId("memberId", "documentId"),
+  adminDownloadMemberDocument,
+);
 // ── Payment management ────────────────────────────────────────────────────────
 router.post("/trigger-monthly-due", triggerMonthlyDue);
 

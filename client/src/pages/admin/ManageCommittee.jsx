@@ -30,6 +30,7 @@ import {
 import usePageTitle from "../../hooks/usePageTitle";
 
 import { cloudinaryImage, IMG } from "../../utils/cloudinary";
+import CommitteeRulesManager from "../../components/admin/CommitteeRulesManager";
 // value = stored category (never change); label = the public section name
 // shown in the Navbar "About" menu (owner decision, 2026-12-04).
 const CATEGORY_OPTIONS = [
@@ -437,6 +438,9 @@ const ManageCommittee = () => {
           </div>
         </div>
       )}
+
+      {/* Committee-level rules & regulations (PDFs) — separate from people */}
+      <CommitteeRulesManager />
 
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
