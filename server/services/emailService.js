@@ -9,7 +9,9 @@
 //                                  paidAt, allocations, remainingDue })
 //   sendDueReminderEmail({ to, name, totalDue, totalMonthlyDue,
 //                          totalExtraDue, unpaidMonths, unpaidCharges })
-//   sendNoticeEmail(to, notice)
+//   sendContactMessageEmail({ name, email, subject, message })
+//   (Notices are NOT emailed: in-app notification only — owner decision
+//    2026-12-05. A notice to ~550 members would use 5 days of Resend Free.)
 //
 // All functions return a Promise.
 // Callers that are non-critical (confirmation, reminder) use .catch()
@@ -814,79 +816,6 @@ export const sendDueReminderEmail = async ({
     idempotencyKey,
   });
 };
-
-/**
- * sendNoticeEmail
- * Sent to all members when admin publishes a notice.
- * UNCHANGED.
- */
-export const sendNoticeEmail = async (to, notice) => {
-  const { title, date, summary, content, image } = notice;
-
-  const optimisedImage = image
-    ? image
-        .replace("http://", "https://")
-        .replace("/upload/", "/upload/q_auto,f_auto,w_800,c_limit/")
-    : null;
-
-  const bodyContent = `
-    <h2 style="margin:0 0 6px;font-size:22px;font-weight:700;color:#1e293b;">
-      ${esc(title)}
-    </h2>
-    <p style="margin:0 0 20px;font-size:13px;color:#94a3b8;">
-      ${date ? fmtDate(date) : ""}
-    </p>
-
-    ${
-      optimisedImage
-        ? `
-            <img src="${esc(optimisedImage)}" alt="${esc(title)}"
-           width="520" style="max-width:100%;height:auto;border-radius:10px;
-                              display:block;margin:0 0 20px;" />
-    `
-        : ""
-    }
-
-    ${
-      summary
-        ? `
-      <div style="background:#f0fdf4;border-left:3px solid #10b981;
-                  padding:12px 16px;border-radius:0 6px 6px 0;margin:0 0 20px;">
-        <p style="margin:0;font-size:15px;font-weight:500;color:#065f46;
-                  line-height:1.6;">
-          ${esc(summary)}
-        </p>
-      </div>
-    `
-        : ""
-    }
-
-    <div style="font-size:15px;color:#374151;line-height:1.8;margin:0 0 28px;">
-            ${esc(content).replace(/\n/g, "<br/>")}
-    </div>
-
-    <div style="text-align:center;">
-      <a href="${FRONTEND}/notices"
-         style="display:inline-block;background:#10b981;color:#ffffff;
-                padding:12px 32px;border-radius:8px;font-size:14px;
-                font-weight:600;text-decoration:none;">
-        View All Notices
-      </a>
-    </div>
-  `;
-
-  return sendEmail({
-    to,
-    subject: `📢 New Notice: ${title}`,
-    html: emailLayout({
-      title: `New Notice: ${title}`,
-      preheader: summary || `New notice published: ${title}`,
-      bodyContent,
-    }),
-  });
-};
-
-
 
 /**
  * sendContactMessageEmail

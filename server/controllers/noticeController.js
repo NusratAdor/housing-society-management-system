@@ -41,6 +41,7 @@
 //     original (UTF-8, e.g. Bangla) filename is now read correctly by multer.
 import { supabase } from "../configs/connectSupabase.js";
 import { uploadImage, deleteImage } from "../services/cloudinaryService.js";
+import { createNotificationOnce } from "../services/paymentNotificationService.js";
 import Notice from "../models/Notice.js";
 
 const SUPABASE_BUCKET = "notice-attachments";
@@ -209,6 +210,15 @@ export const createNotice = async (req, res) => {
       attachmentOriginalName,
       attachmentType,
       createdBy: req.clerkUserId,
+    });
+
+    // In-app only (no email): one broadcast to all members per notice.
+    // Best-effort: createNotificationOnce never throws; the eventKey stops a
+    // duplicate if this request is ever retried.
+    await createNotificationOnce({
+      type: "Notice",
+      eventKey: `NOTICE_PUBLISHED:${notice._id}`,
+      content: `New notice: ${title.length > 120 ? `${title.slice(0, 117)}...` : title}`,
     });
 
     return res.status(201).json({ success: true, notice });

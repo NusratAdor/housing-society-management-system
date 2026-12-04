@@ -17,6 +17,24 @@ const contactLimiter = rateLimit({
   },
 });
 
-router.post("/", contactLimiter, submitContactMessage);
+// Contact emails go straight to Resend (not through the email queue), so they
+// share Resend's daily quota with payment receipts. Per-IP limits don't stop
+// a spammer with many IPs, so the TOTAL is capped too: 10 per day matches
+// the headroom the queue leaves (EMAIL_DAILY_CAP 90 of Resend's 100).
+// Receipts always win over contact messages.
+const contactDailyLimiter = rateLimit({
+  windowMs: 24 * 60 * 60 * 1000,
+  limit: 10,
+  keyGenerator: () => "contact-form-total",
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message:
+      "The contact form has reached today's limit. Please try again tomorrow or contact the office directly.",
+  },
+});
+
+router.post("/", contactLimiter, contactDailyLimiter, submitContactMessage);
 
 export default router;

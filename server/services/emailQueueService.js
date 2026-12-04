@@ -10,7 +10,13 @@
 // intended limit. See paymentJobs.js for the dispatcher that uses this.
 
 import EmailQueueItem from "../models/EmailQueueItem.js";
-import { getStartOfDhakaDay } from "../utils/dateTime.js";
+// Resend counts its daily quota per UTC calendar day (00:00-24:00 UTC, which
+// is 06:00-06:00 in Dhaka), not per Dhaka day. Our daily caps must count the
+// same day, or right after Dhaka midnight we think the budget is fresh while
+// Resend still counts the old day, and every send fails with 429 until 06:00.
+//   Dhaka 5 Dec 01:00 = UTC 4 Dec 19:00 -> start = 2026-12-04T00:00:00Z
+const getStartOfResendDay = (now = new Date()) =>
+  new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 
 // Inserts an email queue record. Returns null if an identical dedupeKey already
 // exists (E11000); rethrows all other database or validation errors.
@@ -61,10 +67,9 @@ export const enqueueEmail = async ({ to, subject, type, payload, dedupeKey }) =>
 };
 
 
-// Counts all emails marked "sent" since midnight in Asia/Dhaka time
-// (e.g., 2026-11-30T18:00:00.000Z for 2026-12-01 Dhaka day).
+// Counts all emails marked "sent" in the current Resend (UTC) day.
 export const getSentTodayCount = async () => {
-  const startOfToday = getStartOfDhakaDay();
+  const startOfToday = getStartOfResendDay();
 
   return EmailQueueItem.countDocuments({
     status: "sent",
@@ -72,17 +77,17 @@ export const getSentTodayCount = async () => {
   });
 };
 
-// startOfToday = 2026-11-30T18:00:00.000Z
+// startOfToday = 2026-12-01T00:00:00.000Z
 
-// Query filter: { status: "sent", sentAt: { $gte: 2026-11-30T18:00:00.000Z } }
+// Query filter: { status: "sent", sentAt: { $gte: 2026-12-01T00:00:00.000Z } }
 
 // Return value: 14 (number)
 
 // Counts emails of a specific `type` (e.g., "payment_confirmation" or "reminder")
-// marked "sent" since the start of the current Dhaka day.
+// marked "sent" in the current Resend (UTC) day.
 
 export const getSentTodayCountByType = async (type) => {
-  const startOfToday = getStartOfDhakaDay();
+  const startOfToday = getStartOfResendDay();
 
   return EmailQueueItem.countDocuments({
     status: "sent",
@@ -93,8 +98,8 @@ export const getSentTodayCountByType = async (type) => {
 
 // (type = "payment_confirmation"):
 
-// startOfToday = 2026-11-30T18:00:00.000Z
+// startOfToday = 2026-12-01T00:00:00.000Z
 
-// Query filter: { status: "sent", type: "payment_confirmation", sentAt: { $gte: 2026-11-30T18:00:00.000Z } }
+// Query filter: { status: "sent", type: "payment_confirmation", sentAt: { $gte: 2026-12-01T00:00:00.000Z } }
 
 // Return value: 6 (number)

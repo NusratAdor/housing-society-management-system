@@ -100,7 +100,14 @@ import {
 
 const TIMEZONE = "Asia/Dhaka";
 
-const SAFE_DAILY_CAP = 90;
+// Total emails per Resend (UTC) day. Default 90 fits Resend Free (100/day)
+// and leaves 10 for contact-form emails, which are sent outside this queue
+// (and capped at 10/day in contactRoutes). On Resend Pro (no daily limit)
+// raise it with EMAIL_DAILY_CAP, e.g. 1000.
+const SAFE_DAILY_CAP = (() => {
+  const value = Number(process.env.EMAIL_DAILY_CAP);
+  return Number.isInteger(value) && value > 0 ? value : 90;
+})();
 const REMINDER_DAILY_CAP = 70;
 // Credit-applied notices are informational. Capping them keeps room in the
 // daily budget for payment receipts (a 1st-of-month burst can't starve them).
