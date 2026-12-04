@@ -138,6 +138,15 @@ const validateRow = (row, line) => {
   };
 };
 
+
+// rows = [
+//   { "\uFEFFMembershipNo": "402", "Phone": "01711223344", "PaidThroughMonth": "2026-11" }, // line 2: existing unclaimed -> update
+//   { "MembershipNo": "505", "Phone": "+8801811223344", "PaidThroughMonth": "2026-12" }, // line 3: new seat -> insert
+//   { "MembershipNo": "101", "Phone": "01911223344", "PaidThroughMonth": "2026-10" }, // line 4: claimed seat -> skip
+//   { "MembershipNo": "202", "Phone": "01611223344", "PaidThroughMonth": "2026-09" }, // line 5: retired seat -> skip
+// ]
+
+
 // ─── importMemberSeats ─────────────────────────────────────────────────────
 
 export const importMemberSeats = async ({
@@ -185,6 +194,14 @@ export const importMemberSeats = async ({
       paidThroughMonth: result.paidThroughMonth,
     });
   }
+
+// normalizedRows = [
+//   { line: 2, membershipNo: "402", phone: "+8801711223344", paidThroughMonth: "2026-11" }, // Nusrat Jahan (unclaimed)
+//   { line: 3, membershipNo: "505", phone: "+8801811223344", paidThroughMonth: "2026-12" }, // new member (not in DB)
+//   { line: 4, membershipNo: "101", phone: "+8801911223344", paidThroughMonth: "2026-10" }, // already claimed
+//   { line: 5, membershipNo: "202", phone: "+8801611223344", paidThroughMonth: "2026-09" }, // already retired
+// ];
+
 
   // Do not partially import a malformed CSV.
   //
@@ -249,6 +266,35 @@ export const importMemberSeats = async ({
   const membershipNumbers = normalizedRows.map(
     (row) => row.membershipNo,
   );
+  // membershipNumbers = ["402", "505", "101", "202"]
+
+//   existingSeats = [
+//   {
+//     _id: "seat_402",
+//     membershipNo: "402",
+//     registeredPhone: "+8801700000000",
+//     paidThroughMonth: "2026-08",
+//     isClaimed: false,
+//     isRetired: false,
+//   },
+//   {
+//     _id: "seat_101",
+//     membershipNo: "101",
+//     registeredPhone: "+8801911223344",
+//     paidThroughMonth: "2026-10",
+//     isClaimed: true,
+//     claimedByClerkId: "user_101",
+//     isRetired: false,
+//   },
+//   {
+//     _id: "seat_202",
+//     membershipNo: "202",
+//     registeredPhone: "+8801611223344",
+//     paidThroughMonth: "2026-09",
+//     isClaimed: false,
+//     isRetired: true,
+//   },
+// ]
 
    const existingSeats = await MemberSeat.find({
     membershipNo: { $in: membershipNumbers },
@@ -256,6 +302,7 @@ export const importMemberSeats = async ({
     .session(session)
     .lean();
 
+    // Map membershipNo -> existing MemberSeat doc for O(1) lookup inside the row loop.
   const existingMap = new Map(
     existingSeats.map((seat) => [
       seat.membershipNo,
@@ -263,23 +310,116 @@ export const importMemberSeats = async ({
     ]),
   );
 
+
+//   existingMap = Map(3) {
+//   "402" => {
+//     _id: ObjectId("674f00000000000000000402"),
+//     membershipNo: "402",
+//     registeredPhone: "+8801700000000",
+//     paidThroughMonth: "2026-08",
+//     isClaimed: false,
+//     isRetired: false
+//   },
+//   "101" => {
+//     _id: ObjectId("674f00000000000000000101"),
+//     membershipNo: "101",
+//     registeredPhone: "+8801911223344",
+//     paidThroughMonth: "2026-10",
+//     isClaimed: true,
+//     claimedByClerkId: "user_101",
+//     isRetired: false
+//   },
+//   "202" => {
+//     _id: ObjectId("674f00000000000000000202"),
+//     membershipNo: "202",
+//     registeredPhone: "+8801611223344",
+//     paidThroughMonth: "2026-09",
+//     isClaimed: false,
+//     isRetired: true
+//   }
+// }
+
+
+
   // ── Step 4: Build database operations ───────────────────────────────────
 
+ 
+  // Accumulates MongoDB bulkWrite ops (insertOne for new seats, updateOne for unclaimed).
   const operations = [];
+
+
+ // After completing loop the operations variable will be -
+//   operations = [
+//   {
+//     updateOne: {
+//       filter: {
+//         _id: ObjectId("674f00000000000000000402"),
+//         isClaimed: false,
+//         isRetired: false,
+//       },
+//       update: {
+//         $set: {
+//           registeredPhone: "+8801711223344",
+//           paidThroughMonth: "2026-11",
+//         },
+//       },
+//     },
+//   },
+//   {
+//     insertOne: {
+//       document: {
+//         membershipNo: "505",
+//         registeredPhone: "+8801811223344",
+//         paidThroughMonth: "2026-12",
+//         isClaimed: false,
+//         claimedByClerkId: null,
+//         claimedAt: null,
+//         joinDate: null,
+//         isRetired: false,
+//         retiredAt: null,
+//       },
+//     },
+//   },
+// ];
 
   let created = 0;
   let updated = 0;
   let skippedClaimed = 0;
   let skippedRetired = 0;
 
+// After completing loop the created, updated, skippedClaimed, skippedRetired variables will be -
+// created = 1;
+// updated = 1;
+// skippedClaimed = 1;
+// skippedRetired = 1;
+
+
+
+  // After completing loop the warnings variable will be -
+  //   warnings = [
+  //   {
+  //     line: 4,
+  //     membershipNo: "101",
+  //     message: "Claimed seat was skipped and not modified",
+  //   },
+  //   {
+  //     line: 5,
+  //     membershipNo: "202",
+  //     message: "Retired seat was skipped and not modified",
+  //   },
+  // ];
+
+  // Collects non-fatal notices for rows skipped because the seat is claimed or retired.
   const warnings = [];
 
+
   for (const row of normalizedRows) {
+    // Undefined if membershipNo is brand new; otherwise the lean MemberSeat document.
     const existing = existingMap.get(
       row.membershipNo,
     );
 
-    // Claimed seats are historical identity records.
+    // Claimed seats are historical identity records and must never be overwritten.
     if (existing?.isClaimed) {
       skippedClaimed += 1;
 
@@ -293,7 +433,7 @@ export const importMemberSeats = async ({
       continue;
     }
 
-    // Retired seats can NEVER be resurrected.
+    // Retired seats are permanently closed and can never be resurrected by CSV import.
     if (existing?.isRetired) {
       skippedRetired += 1;
 
@@ -307,6 +447,7 @@ export const importMemberSeats = async ({
       continue;
     }
 
+    // Brand-new membershipNo: queue a fresh unclaimed, non-retired seat document.
     if (!existing) {
       operations.push({
         insertOne: {
@@ -330,7 +471,7 @@ export const importMemberSeats = async ({
     }
 
     // Existing but still unclaimed:
-    // synchronize the pre-registration information.
+    // atomically sync phone and paidThroughMonth.
     operations.push({
       updateOne: {
         filter: {
@@ -370,3 +511,18 @@ export const importMemberSeats = async ({
     performedBy,
   };
 };
+
+
+// {
+//   totalRows: 4,
+//   created: 1,
+//   updated: 1,
+//   skippedClaimed: 1,
+//   skippedRetired: 1,
+//   errors: [],
+//   warnings: [
+//     { line: 4, membershipNo: "101", message: "Claimed seat was skipped and not modified" },
+//     { line: 5, membershipNo: "202", message: "Retired seat was skipped and not modified" },
+//   ],
+//   performedBy: "admin_user_01",
+// }

@@ -32,7 +32,7 @@ const PAID_THROUGH_PATTERN =
 
 const MEMBERSHIP_NO_PATTERN = /^\d+$/;
 
-const MAX_CSV_ROWS = 5000;
+const MAX_CSV_ROWS = 1000;
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -119,6 +119,16 @@ const parseCSV = (text) => {
   };
 };
 
+
+// {
+//   headers: ["membershipNo", "phone", "paidThroughMonth"],
+//   rows: [
+//     { membershipNo: "1025", phone: "01712345678", paidThroughMonth: "2026-10" },
+//     { membershipNo: "1026", phone: "01898765432", paidThroughMonth: "2026-09" }
+//   ]
+// }
+
+
 const validateCSVHeaders = (headers) => {
   const normalized = new Set(
     headers.map((header) =>
@@ -169,6 +179,19 @@ export const getAllSeats = async (req, res) => {
   }
 };
 
+// {
+//   "success": true,
+//   "seats": [
+//     {
+//       "membershipNo": "1025",
+//       "registeredPhone": "+8801712345678",
+//       "paidThroughMonth": "2026-10",
+//       "isClaimed": false,
+//       "isRetired": false
+//     }
+//   ]
+// }
+
 // ─── POST /api/admin/seats ─────────────────────────────────────────────────
 
 const sendSeatError = (res, label, error, fallback) => {
@@ -218,6 +241,12 @@ const parseSeatInput = ({ membershipNo, phone, paidThroughMonth }) => {
 export const createSeat = async (req, res) => {
   try {
     const input = parseSeatInput(req.body ?? {});
+
+//     {
+//   "membershipNo": "1025",
+//   "phone": "01712345678",
+//   "paidThroughMonth": "2026-10"
+// }
     if (input.error) return res.status(400).json({ success: false, message: input.error });
 
     const seat = await runInTransactionWithRetry(async (session) => {
@@ -264,6 +293,13 @@ export const createSeat = async (req, res) => {
   }
 };
 
+
+// {
+//   "success": true,
+//   "message": "Member seat created",
+//   "seat": { ... }
+// }
+
 // ─── PUT /api/admin/seats/:id ────────────────────────────────────────────────
 // Claimed or retired seats are immutable. The write itself is conditional on
 // "still unclaimed", so a member claiming the seat mid-edit can never be
@@ -278,7 +314,9 @@ export const updateSeat = async (req, res) => {
       const existing = await MemberSeat.findById(req.params.id).session(session);
 
       if (!existing) throw httpError(404, "Member seat not found");
+
       if (existing.isRetired) throw httpError(400, "Retired seats cannot be edited");
+
       if (existing.isClaimed) throw httpError(400, "Claimed seats are locked and cannot be edited");
 
       const conflict = await MemberSeat.findOne({
@@ -333,7 +371,9 @@ export const deleteSeat = async (req, res) => {
       const existing = await MemberSeat.findById(req.params.id).session(session);
 
       if (!existing) throw httpError(404, "Member seat not found");
+
       if (existing.isClaimed) throw httpError(400, "Claimed seats cannot be deleted");
+
       if (existing.isRetired) throw httpError(400, "Retired seats cannot be deleted");
 
       const result = await MemberSeat.deleteOne(
@@ -400,6 +440,20 @@ export const importSeatsFromCSV = async (req, res) => {
         session,
       });
 
+
+//       {
+//   "success": true,
+//   "message": "Member seat import completed",
+//   "results": {
+//     "totalRows": 50,
+//     "created": 40,
+//     "updated": 5,
+//     "skippedClaimed": 3,
+//     "skippedRetired": 2,
+//     "errors": []
+//   }
+// }
+
       if (importResult.errors.length === 0) {
         await writeAuditLog({
           action: "SEAT_IMPORTED",
@@ -429,6 +483,16 @@ export const importSeatsFromCSV = async (req, res) => {
         results: result,
       });
     }
+
+//     {
+//   "success": false,
+//   "message": "CSV validation failed. No changes were made.",
+//   "results": {
+//     "errors": [
+//       { "row": 3, "message": "Invalid phone number" }
+//     ]
+//   }
+// }
 
     return res.status(200).json({
       success: true,

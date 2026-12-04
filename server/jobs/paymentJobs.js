@@ -21,12 +21,46 @@
 //   - MongoDB is the source of truth.
 //   - No Redis/BullMQ/distributed scheduler is required at this scale.
 //
+// CHANGE (Batch A — FIX-E01, E03, E04, E05):
+//   E01  sendQueueItem separates "hand the email to Resend" from "record it as
+//        sent". The queue item id is sent to Resend as an idempotency key, and
+//        a failed "mark sent" write is retried on its own: it never re-sends
+//        and never burns an email retry.
+//   E03  The live balance lookup for due reminders is now inside the error
+//        handling, so one bad reminder is retried/failed on its own instead of
+//        aborting the whole dispatch cycle.
+//   E04  Reminder emails carry a dedupeKey (member + month). The unique index
+//        on EmailQueueItem.dedupeKey makes "one reminder per member per month"
+//        a database guarantee, not an if-check.
+//   E05  The reminder in-app notification uses an eventKey (member + month)
+//        through paymentNotificationService, like every other financial notice.
+//
+// CHANGE (Batch B/C — FIX-E02, E06, E08):
+//   E02  A transient failure (network, Resend 5xx, rate/quota limit, missing
+//        config) keeps the email pending and is retried every cycle for up to
+//        ~23 h (inside Resend's 24 h idempotency window, so a retry can never
+//        deliver twice). The 23 h are counted from the FIRST failed attempt,
+//        not from queue time (a reminder may wait days in the queue before
+//        its first attempt). Only permanent errors use the 3-attempt cap. A short
+//        Resend outage no longer fails payment confirmations for ever.
+//   E06  Reminders are QUEUED ONCE per month, on the reminder day, and then
+//        SENT across the rest of the month in queue order (FIFO) within the
+//        daily caps. A per-month "run completed" marker (Counter
+//        "due_reminder_run:YYYY-MM") makes the 09:00 job a catch-up only: if
+//        the server was down on the reminder day, or the run did not finish,
+//        the next day's job queues the month; once it has completed, later days
+//        do nothing (a member who first owes later in the month is NOT
+//        reminded this month — that is the business rule).
+//        Reminders still pending when the month ends are marked "skipped"
+//        (their text says "before the end of this month").
+//   E08  A credit-shortfall email is re-checked at send time: if that month is
+//        no longer Unpaid, the email is skipped (no stale "Action required").
+//
 
 import cron from "node-cron";
 
 import Member from "../models/Member.js";
 import Payment from "../models/Payment.js";
-import Notification from "../models/Notification.js";
 import EmailQueueItem from "../models/EmailQueueItem.js";
 
 import { createMonthlyChargesForMonth } from "../services/chargeService.js";
@@ -46,10 +80,13 @@ import {
   sendDueReminderEmail,
 } from "../services/emailService.js";
 
-import { getDhakaDateParts } from "../utils/dateTime.js";
-import { getStartOfDhakaDay } from "../utils/dateTime.js";
+import { notifyDueReminder } from "../services/paymentNotificationService.js";
+
+import { getDhakaDateParts, getStartOfDhakaMonth } from "../utils/dateTime.js";
+import Counter from "../models/Counter.js";
 
 import MonthlyCharge from "../models/MonthlyCharge.js";
+import mongoose from "mongoose";
 import {
   reconcileMemberCredit,
   getMemberCreditBalance,
@@ -69,11 +106,22 @@ const REMINDER_DAILY_CAP = 70;
 // daily budget for payment receipts (a 1st-of-month burst can't starve them).
 const CREDIT_APPLIED_DAILY_CAP = 50;
 
+// Permanent errors (bad address, invalid request): give up after this many.
 const MAX_RETRY_ATTEMPTS = 3;
+
+// Transient errors (outage, rate limit): keep retrying while the queue item is
+// younger than this. MUST stay below 24 h — Resend forgets an idempotency key
+// after 24 h, and after that a retry could deliver the same email twice.
+const MAX_TRANSIENT_RETRY_AGE_MS = 23 * 60 * 60 * 1000;
 
 // Small delay between provider requests.
 // Helps avoid sending a burst of requests in one tight loop.
 const SEND_GAP_MS = 120;
+
+// If the email was accepted by Resend but the database write that records it
+// as "sent" fails, retry only that write a few times, quickly.
+const MARK_SENT_ATTEMPTS = 3;
+const MARK_SENT_RETRY_DELAY_MS = 250;
 
 // A payment stuck in "processing" beyond this period is treated as
 // an abandoned admin-confirmation lock and released back to "verified".
@@ -94,120 +142,154 @@ const CONFIRMATION_TYPES = ["payment_confirmation", "advance_confirmation"];
 // be replaced with distributed coordination rather than relying on this flag.
 let emailDispatchRunning = false;
 
-// ============================================================================
-// DATE HELPERS
-// ============================================================================
-
-/**
- * Returns the current calendar date in Asia/Dhaka.
- *
- * We do not use:
- *
- *   new Date().getMonth()
- *   new Date().getDate()
- *
- * directly because those getters use the Node process timezone.
- *
- * The cron itself is scheduled in Asia/Dhaka, but the business date
- * should also explicitly come from Asia/Dhaka.
- */
-
-/**
- * Returns the number of days in a given month.
- *
- * month is 1-based:
- *   January = 1
- *   December = 12
- */
 const getLastDayOfMonth = (year, month) => {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 };
 
-// ============================================================================
-// EMAIL SENDING
-// ============================================================================
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * Sends one queued email and updates its queue state.
- *
- * The item remains "pending" until the actual send succeeds.
- *
- * If sending fails:
- *   attempt 1 -> pending
- *   attempt 2 -> pending
- *   attempt 3 -> failed
- *
- * Keeping failed items in the database makes the queue durable across
- * application restarts.
- */
-const sendQueueItem = async (item) => {
-  if (item.type === "due_reminder" && item.payload?.memberId) {
-    const live = await getLiveReminderPayload(item.payload.memberId);
 
-    if (!live) {
+// Builds the reminder's one-per-month key, e.g.
+//   reminderDedupeKey("65f0...45ab", "2026-12") -> "due_reminder:65f0...45ab:2026-12"
+// A unique index on EmailQueueItem.dedupeKey turns this into a database rule:
+// the same member can never have two reminder emails queued for one month.
+const reminderDedupeKey = (memberId, monthKey) =>
+  `due_reminder:${memberId}:${monthKey}`;
+
+
+// Hands ONE queued email to Resend. Throws if Resend does not confirm.
+// The queue item _id is the idempotency key: if this exact email is submitted
+// again (crash, restart, failed "mark sent" write), Resend does not deliver it
+// a second time (it remembers the key for 24 hours).
+const deliverQueueItem = async (item) => {
+  const args = {
+    to: item.to,
+    ...item.payload,
+    idempotencyKey: String(item._id),
+  };
+
+  if (item.type === "payment_confirmation") {
+    return sendPaymentConfirmationEmail(args);
+  }
+  if (item.type === "advance_confirmation") {
+    return sendAdvancePaymentConfirmationEmail(args);
+  }
+  if (item.type === "due_reminder") {
+    return sendDueReminderEmail(args);
+  }
+  if (item.type === "credit_applied") {
+    return sendCreditAppliedEmail(args);
+  }
+  if (item.type === "credit_shortfall") {
+    return sendCreditShortfallEmail(args);
+  }
+
+  throw new Error(`Unsupported email queue type: ${item.type}`);
+};
+
+
+// Records "sent" ONLY after Resend confirmed the email. If the database write
+// fails we retry just this write; we never re-send from here.
+// Returns true when recorded. On false the row stays "pending" and the next
+// dispatch cycle re-submits it with the SAME idempotency key, so Resend still
+// delivers it only once and the row is then marked "sent".
+const markQueueItemSent = async (item) => {
+  for (let attempt = 1; attempt <= MARK_SENT_ATTEMPTS; attempt++) {
+    try {
       await EmailQueueItem.updateOne(
-        { _id: item._id, status: "pending" },
+        {
+          _id: item._id,
+          status: "pending",
+        },
         {
           $set: {
-            status: "skipped",
-            error: "No dues outstanding at send time",
+            status: "sent",
+            sentAt: new Date(),
           },
         },
       );
-      return null; // neither sent nor failed
+
+      //     {
+      //   _id: "eq_90412",
+      //   status: "sent",
+      //   retryCount: 0,
+      //   sentAt: "2026-12-01T09:00:00.000Z"
+      // }
+
+      return true;
+    } catch (error) {
+      console.error(
+        `[EmailQueue] Could not record item ${item._id} as sent ` +
+          `(attempt ${attempt}/${MARK_SENT_ATTEMPTS}):`,
+        error.message,
+      );
+      if (attempt < MARK_SENT_ATTEMPTS) await sleep(MARK_SENT_RETRY_DELAY_MS);
     }
-    item = { ...item, payload: { ...item.payload, ...live } };
   }
 
+  console.error(
+    `[EmailQueue] Email to ${item.to} (type=${item.type}) WAS accepted by Resend ` +
+      `but could not be recorded as sent. It stays pending and will be ` +
+      `re-submitted with the same idempotency key (no second delivery).`,
+  );
+  return false;
+};
+
+
+// Marks a pending item "skipped" (not sent, not failed) with a reason.
+const markQueueItemSkipped = (item, reason) =>
+  EmailQueueItem.updateOne(
+    { _id: item._id, status: "pending" },
+    { $set: { status: "skipped", error: reason } },
+  );
+
+
+// FIX-E08: is this credit-shortfall email still true? The queued payload has no
+// chargeId, but its dedupeKey is "CREDIT_SHORT:<chargeId>" (creditService).
+// If that month is no longer Unpaid (member paid, credit covered it, charge
+// removed) the "Action required: pay X" email must not go out.
+// Returns true when unknown, so an old/odd row is still sent as before.
+const isCreditShortfallStillDue = async (item) => {
+  const chargeId =
+    item.payload?.chargeId ??
+    (typeof item.dedupeKey === "string" && item.dedupeKey.startsWith("CREDIT_SHORT:")
+      ? item.dedupeKey.slice("CREDIT_SHORT:".length)
+      : null);
+
+  if (!chargeId || !mongoose.isValidObjectId(chargeId)) return true;
+
+  const charge = await MonthlyCharge.findById(chargeId).select("status").lean();
+  return charge?.status === "Unpaid";
+};
+
+
+// FIX-E02: can this failure heal by itself? emailService marks Resend/config
+// errors with `transient`; database errors (e.g. the live balance lookup) are
+// transient too. Anything else (a code bug, bad data) is permanent.
+const isTransientError = (error) =>
+  error?.transient === true ||
+  (typeof error?.name === "string" && error.name.startsWith("Mongo"));
+
+
+// A real send failure: count the attempt and either keep the item pending for
+// the next cycle or give up after MAX_RETRY_ATTEMPTS. Never throws, so a
+// database hiccup here cannot abort the rest of the dispatch cycle.
+const recordSendFailure = async (item, error) => {
+  const nextRetryCount = (item.retryCount || 0) + 1;
+
+  const transient = isTransientError(error);
+  const now = new Date();
+  // Resend's 24 h idempotency window starts at the first request, so the
+  // retry age is measured from the first failed attempt (set below).
+  const firstAttemptAt = item.firstAttemptAt ? new Date(item.firstAttemptAt) : now;
+  const ageMs = now.getTime() - firstAttemptAt.getTime();
+
+  // Transient: retry until the item is ~23 h old. Permanent: 3 attempts.
+  const shouldRetry = transient
+    ? ageMs < MAX_TRANSIENT_RETRY_AGE_MS
+    : nextRetryCount < MAX_RETRY_ATTEMPTS;
+
   try {
-    if (item.type === "payment_confirmation") {
-      await sendPaymentConfirmationEmail({
-        to: item.to,
-        ...item.payload,
-      });
-    } else if (item.type === "advance_confirmation") {
-      await sendAdvancePaymentConfirmationEmail({
-        to: item.to,
-        ...item.payload,
-      });
-    } else if (item.type === "due_reminder") {
-      await sendDueReminderEmail({
-        to: item.to,
-        ...item.payload,
-      });
-    } else if (item.type === "credit_applied") {
-      await sendCreditAppliedEmail({
-        to: item.to,
-        ...item.payload,
-      });
-    } else if (item.type === "credit_shortfall") {
-      await sendCreditShortfallEmail({
-        to: item.to,
-        ...item.payload,
-      });
-    } else {
-      throw new Error(`Unsupported email queue type: ${item.type}`);
-    } 
-
-    await EmailQueueItem.updateOne(
-      {
-        _id: item._id,
-        status: "pending",
-      },
-      {
-        $set: {
-          status: "sent",
-          sentAt: new Date(),
-        },
-      },
-    );
-
-    return true;
-  } catch (error) {
-    const nextRetryCount = (item.retryCount || 0) + 1;
-
-    const shouldRetry = nextRetryCount < MAX_RETRY_ATTEMPTS;
-
     await EmailQueueItem.updateOne(
       {
         _id: item._id,
@@ -219,38 +301,73 @@ const sendQueueItem = async (item) => {
           retryCount: nextRetryCount,
           error: error.message,
         },
+        // Set once; an earlier value is kept.
+        $min: { firstAttemptAt },
       },
     );
-
+  } catch (updateError) {
     console.error(
-      `[EmailQueue] Send failed for ${item.to} ` +
-        `(type=${item.type}, attempt=${nextRetryCount}):`,
-      error.message,
+      `[EmailQueue] Could not record failure for item ${item._id}:`,
+      updateError.message,
     );
-
-    return false;
   }
+
+  console.error(
+    `[EmailQueue] Send failed for ${item.to} ` +
+      `(type=${item.type}, attempt=${nextRetryCount}, ` +
+      `${transient ? "transient" : "permanent"}, ` +
+      `${shouldRetry ? "will retry" : "gave up"}):`,
+    error.message,
+  );
+
+  return false;
 };
 
-// ============================================================================
-// MONTHLY CHARGE JOB
-// ============================================================================
 
-/**
- * Creates the monthly charges for the specified month/year.
- *
- * The actual charge creation and fee locking are handled by
- * createMonthlyChargesForMonth().
- *
- * This job only orchestrates the service and creates the member-facing
- * notification when at least one charge was actually created.
- */
+// Returns true (sent), false (failed, retry/failed recorded) or null (skipped:
+// a reminder whose dues are already paid). It does not throw.
+const sendQueueItem = async (item) => {
+  let emailItem = item;
+
+  try {
+    if (item.type === "due_reminder" && item.payload?.memberId) {
+      const live = await getLiveReminderPayload(item.payload.memberId);
+
+
+
+      if (!live) {
+        await markQueueItemSkipped(item, "No dues outstanding at send time");
+        return null; // neither sent nor failed
+      }
+      emailItem = { ...item, payload: { ...item.payload, ...live } };
+    }
+
+    if (item.type === "credit_shortfall" && !(await isCreditShortfallStillDue(item))) {
+      await markQueueItemSkipped(item, "Month no longer unpaid at send time");
+      return null;
+    }
+
+    await deliverQueueItem(emailItem);
+  } catch (error) {
+    // Includes a failed live-balance lookup: it counts as one attempt for THIS
+    // item only, instead of aborting the whole cycle (FIX-E03).
+    return recordSendFailure(item, error);
+  }
+
+  // Resend confirmed the email. From here on we never re-send (FIX-E01).
+  await markQueueItemSent(item);
+  return true;
+};
+
+
 export const runMonthlyChargeJob = async (month, year) => {
   const result = await createMonthlyChargesForMonth({
     month,
     year,
     performedBy: "SYSTEM",
   });
+
+
 
   console.info(
     `[Cron] Monthly charges: ` +
@@ -260,11 +377,23 @@ export const runMonthlyChargeJob = async (month, year) => {
       `month=${month}/${year}`,
   );
 
+  // [Cron] Monthly charges:
+// created=120, skipped=5, fee=৳500, month=12/2026
+
+
   // The member-facing "fee added" notification is created inside
   // createMonthlyChargesForMonth (idempotent, and before credit is applied).
   return result;
 };
 
+
+// let's say
+// unpaidMonthlyCharges = [
+//   { month: 8, year: 2026, amount: 500 },
+//   { month: 9, year: 2026, amount: 500 }
+// ];
+
+// creditBalance = 200;
 const computeCreditShortfall = (
   unpaidMonthlyCharges = [],
   creditBalance = 0,
@@ -279,8 +408,9 @@ const computeCreditShortfall = (
 // daily budget; the member may have paid in between.
 const getLiveReminderPayload = async (memberId) => {
   const [breakdown, creditBalance] = await Promise.all([
-    getMemberDueBreakdown(memberId),
-    getMemberCreditBalance(memberId),
+    getMemberDueBreakdown(memberId),  
+
+    getMemberCreditBalance(memberId), // -> 500
   ]);
   if (breakdown.totalDue === 0) return null;
 
@@ -298,6 +428,10 @@ const getLiveReminderPayload = async (memberId) => {
   };
 };
 
+
+
+
+
 // Safety net: re-tries credit application for members who hold credit and have
 // an unpaid month (e.g. a reconciliation that failed right after an approval).
 // Idempotent: applied credit never reapplies; messages are de-duplicated.
@@ -306,6 +440,11 @@ export const runCreditSweep = async () => {
     advanceAmount: { $gt: 0 },
     status: "completed",
   });
+
+//   withCredit = [
+//   "M001",
+//   "M003"
+// ];
   if (withCredit.length === 0) return 0;
 
   const needing = await MonthlyCharge.distinct("member", {
@@ -313,9 +452,14 @@ export const runCreditSweep = async () => {
     status: "Unpaid",
   });
 
+
+
+
+
+
   for (const memberId of needing) {
     try {
-      await reconcileMemberCredit(memberId);
+      await reconcileMemberCredit(memberId);  // await reconcileMemberCredit("M001");
     } catch (error) {
       console.error(
         `[Cron] Credit sweep failed for member ${memberId}:`,
@@ -323,39 +467,57 @@ export const runCreditSweep = async () => {
       );
     }
   }
-  return needing.length;
+  return needing.length;   // 1
 };
 
-// ============================================================================
-// DUE REMINDERS
-// ============================================================================
 
-/**
- * Queues due reminders for all active members who currently have an
- * outstanding balance.
- *
- * Important:
- * - Due amount is calculated from the financial source of truth.
- * - We do not manually inspect Payment.status here.
- * - Only active members receive reminders.
- * - Paid members are skipped.
- */
+// Queues ONE reminder (in-app notice + email) per member who still owes money,
+// at most once per calendar month (Asia/Dhaka). Safe to run twice: both the
+// notification (eventKey) and the email (dedupeKey) are protected by unique
+// indexes, so a repeated, overlapping or late run creates nothing new.
 export const queueDueReminders = async () => {
-  const reminderDayStart = getStartOfDhakaDay();
+  const { year, month } = getDhakaDateParts();
+  const monthKey = `${year}-${String(month).padStart(2, "0")}`; // "2026-12"
 
   const members = await Member.find({
     status: "active",
   })
+
+
     .select("_id clerkUserId name email")
     .lean();
 
-  let queued = 0;
-  let skipped = 0;
-  let queueFailed = 0;
+  // One query (instead of one per member) tells us whose reminder email is
+  // already queued/sent/failed this month, in any status.
+  const existingReminders = await EmailQueueItem.find({
+    type: "due_reminder",
+    dedupeKey: {
+      $in: members.map((member) => reminderDedupeKey(member._id, monthKey)),
+    },
+  })
+    .select("dedupeKey")
+    .lean();
+  const alreadyQueuedKeys = new Set(
+    existingReminders.map((reminder) => reminder.dedupeKey),
+  );
+
+  let queued = 0; // number of items queued
+  let skipped = 0; // number of items skipped (because no outstanding balance)
+  let alreadyQueued = 0; // reminder already exists for this member and month
+  let queueFailed = 0; // number of items that failed to be queued 
 
   for (const member of members) {
+    // Reminder already queued this month (an earlier, unfinished run): nothing
+    // to do, and no balance lookup.
+    if (member.email && alreadyQueuedKeys.has(reminderDedupeKey(member._id, monthKey))) {
+      alreadyQueued++;
+      continue;
+    }
+
     try {
       const breakdown = await getMemberDueBreakdown(member._id);
+
+
 
       // No outstanding balance.
       if (breakdown.totalDue === 0) {
@@ -364,74 +526,53 @@ export const queueDueReminders = async () => {
       }
 
       // ---------------------------------------------------------------
-      // In-app notification
+      // In-app notification (once per member per month, via eventKey)
       // ---------------------------------------------------------------
 
-      try {
-        const reminderContent =
-          `Reminder: You have ৳${breakdown.totalDue.toLocaleString()} ` +
-          `outstanding. Please pay before month-end.`;
-
-        const existingNotification = await Notification.findOne({
-          type: "Payment",
-          clerkUserId: member.clerkUserId,
-          adminOnly: false,
-          content: reminderContent,
-          createdAt: {
-            $gte: reminderDayStart,
-          },
-        }).lean();
-
-        if (!existingNotification) {
-          await Notification.create({
-            type: "Payment",
-            content: reminderContent,
+      // A member without a clerkUserId is skipped: a null id would turn this
+      // into a broadcast to every member.
+      if (member.clerkUserId) {
+        try {
+          await notifyDueReminder({
             clerkUserId: member.clerkUserId,
-            adminOnly: false,
+            memberId: String(member._id),
+            year,
+            month,
+            totalDue: breakdown.totalDue,
           });
+        } catch (notificationError) {
+          // A notification failure should not prevent the email reminder
+          // from being queued.
+          console.error(
+            `[Cron] Notification failed for ${member.clerkUserId}:`,
+            notificationError.message,
+          );
         }
-      } catch (notificationError) {
-        // A notification failure should not prevent the email reminder
-        // from being queued.
-        console.error(
-          `[Cron] Notification failed for ${member.clerkUserId}:`,
-          notificationError.message,
-        );
       }
 
       // ---------------------------------------------------------------
-      // Email queue
+      // Email queue (once per member per month, via dedupeKey)
       // ---------------------------------------------------------------
 
       if (member.email) {
-        const existingReminder = await EmailQueueItem.findOne({
-          to: member.email,
-          type: "due_reminder",
-          status: { $in: ["pending", "sent"] },
-          createdAt: {
-            $gte: reminderDayStart,
-          },
-        }).lean();
+        // (Already-queued members were skipped at the top of the loop.)
+        const dedupeKey = reminderDedupeKey(member._id, monthKey);
 
-        if (existingReminder) {
-          console.info(
-            `[Cron] Reminder email already queued/sent today for ${member.email}`,
-          );
-          continue;
-        }
-
-        const creditBalance = await getMemberCreditBalance(member._id);
+        const creditBalance = await getMemberCreditBalance(member._id); // creditBalance = 200;
         const creditShortfall = computeCreditShortfall(
           breakdown.unpaidMonthlyCharges,
           creditBalance,
-        );
+        );  // creditShortfall = 300;
 
-        await enqueueEmail({
+        // enqueueEmail returns null when the unique dedupeKey already exists
+        // (another run got there first). That is not an error.
+        const created = await enqueueEmail({
           to: member.email,
           subject:
             `⏰ Payment Reminder — ` +
             `৳${breakdown.totalDue.toLocaleString()} Due`,
           type: "due_reminder",
+          dedupeKey,
           payload: {
             name: member.name,
             totalDue: breakdown.totalDue,
@@ -445,7 +586,11 @@ export const queueDueReminders = async () => {
           },
         });
 
-        queued++;
+        if (created) {
+          queued++; // email successfully queued
+        } else {
+          alreadyQueued++;
+        }
       } else {
         console.info(
           `[Cron] Reminder email skipped for member ${member._id}: no email address`,
@@ -464,6 +609,7 @@ export const queueDueReminders = async () => {
   console.info(
     `[Cron] Reminders queued: ` +
       `queued=${queued}, ` +
+      `alreadyQueued=${alreadyQueued}, ` +
       `skipped(paid)=${skipped}, ` +
       `queueFailed=${queueFailed}`,
   );
@@ -471,32 +617,73 @@ export const queueDueReminders = async () => {
   return {
     queued,
     skipped,
+    alreadyQueued,
     queueFailed,
   };
 };
 
-// ============================================================================
-// EMAIL QUEUE DISPATCHER
-// ============================================================================
+// ─── Monthly reminder run: once per month ───────────────────────────────────
+const reminderRunMarkerId = (monthKey) => `due_reminder_run:${monthKey}`;
 
-/**
- * Sends queued emails while respecting:
- *
- *   Total daily limit:     90
- *   Reminder daily limit:  70
- *
- * Priority:
- *
- *   1. payment_confirmation
- *   2. advance_confirmation
- *   3. due_reminder
- *
- * The function intentionally sends one email at a time.
- *
- * With the current single-server architecture, the in-memory
- * emailDispatchRunning guard prevents two 5-minute executions from
- * processing the same queue simultaneously.
- */
+// Called by the 09:00 job on the reminder day and on every later day of the
+// month. Does the work at most ONCE per month:
+//   - reminder day, server up       -> queues the month, writes the marker
+//   - server down on reminder day   -> the next day queues it (catch-up)
+//   - run crashed / some members failed to queue
+//                                    -> no marker; the next day finishes it
+//                                       (already-queued members are skipped)
+//   - marker exists                  -> nothing (later debts are not reminded
+//                                       this month, by design)
+export const runMonthlyReminderQueue = async () => {
+  const { year, month } = getDhakaDateParts();
+  const monthKey = `${year}-${String(month).padStart(2, "0")}`;
+  const markerId = reminderRunMarkerId(monthKey);
+
+  if (await Counter.exists({ _id: markerId })) {
+    return { alreadyDone: true };
+  }
+
+  const result = await queueDueReminders();
+
+  if (result.queueFailed === 0) {
+    // seq = number of reminders queued by the run that completed the month.
+    await Counter.updateOne(
+      { _id: markerId },
+      { $setOnInsert: { seq: result.queued } },
+      { upsert: true },
+    );
+  } else {
+    console.warn(
+      `[Cron] ${result.queueFailed} reminder(s) could not be queued; ` +
+        `the run will be completed tomorrow.`,
+    );
+  }
+
+  return result;
+};
+
+
+// Reminders of an earlier month that were never sent (daily cap, outage) are
+// not sent in the new month: their text says "before the end of this month",
+// and the new month gets its own reminder. They are kept as "skipped".
+const expireLastMonthReminders = async () => {
+  const { year, month } = getDhakaDateParts();
+  const result = await EmailQueueItem.updateMany(
+    {
+      type: "due_reminder",
+      status: "pending",
+      createdAt: { $lt: getStartOfDhakaMonth(year, month) },
+    },
+    { $set: { status: "skipped", error: "Reminder month ended before sending" } },
+  );
+  if (result.modifiedCount > 0) {
+    console.warn(
+      `[EmailQueue] ${result.modifiedCount} reminder(s) from last month were not ` +
+        `sent before month-end and are now skipped`,
+    );
+  }
+};
+
 export const runEmailDispatchCycle = async () => {
   if (emailDispatchRunning) {
     return {
@@ -509,9 +696,11 @@ export const runEmailDispatchCycle = async () => {
   emailDispatchRunning = true;
 
   try {
-    const sentToday = await getSentTodayCount();
+    const sentToday = await getSentTodayCount();   // sentToday = 14;
 
-    let totalRemaining = SAFE_DAILY_CAP - sentToday;
+    let totalRemaining = SAFE_DAILY_CAP - sentToday;  // totalRemaining = 90 - 14 = 76;
+
+
 
     if (totalRemaining <= 0) {
       return {
@@ -538,6 +727,11 @@ export const runEmailDispatchCycle = async () => {
       .limit(totalRemaining)
       .lean();
 
+
+// pendingConfirmations = [
+//   { _id: "E001", type: "payment_confirmation", status: "pending" },
+//   { _id: "E002", type: "advance_confirmation", status: "pending" }
+// ];
     for (const item of pendingConfirmations) {
       const success = await sendQueueItem(item);
 
@@ -554,9 +748,13 @@ export const runEmailDispatchCycle = async () => {
 
     // Recalculate from the database rather than relying only on our local
     // counter. This keeps the cap tied to actual successful sends.
-    const sentAfterConfirmations = await getSentTodayCount();
+    const sentAfterConfirmations = await getSentTodayCount(); 
+    // sentAfterConfirmations = 34;
 
     totalRemaining = SAFE_DAILY_CAP - sentAfterConfirmations;
+
+    // totalRemaining = 90 - 34 = 56;
+
 
     if (totalRemaining <= 0) {
       return {
@@ -572,11 +770,17 @@ export const runEmailDispatchCycle = async () => {
 
      const creditSentToday =
       (await getSentTodayCountByType("credit_applied")) +
-      (await getSentTodayCountByType("credit_shortfall"));
+      (await getSentTodayCountByType("credit_shortfall")); 
+      //  creditSentToday = 20 + 10 = 30;
+
+
     const creditRoom = Math.min(
       CREDIT_APPLIED_DAILY_CAP - creditSentToday,
       totalRemaining,
     );
+    
+    // creditRoom = Math.min(20, 56);
+    // 20
 
     if (creditRoom > 0) {
       const pendingCreditNotices = await EmailQueueItem.find({
@@ -591,8 +795,8 @@ export const runEmailDispatchCycle = async () => {
         
       for (const item of pendingCreditNotices) {
         const success = await sendQueueItem(item);
-        if (success) sent++;
-        else failed++;
+        if (success === true) sent++;
+        else if (success === false) failed++;
         await new Promise((resolve) => setTimeout(resolve, SEND_GAP_MS));
       }
 
@@ -607,11 +811,17 @@ export const runEmailDispatchCycle = async () => {
     // 2. DUE REMINDERS
     // ------------------------------------------------------------------------
 
+    await expireLastMonthReminders();
+
     const reminderSentToday = await getSentTodayCountByType("due_reminder");
 
     const reminderRemaining = REMINDER_DAILY_CAP - reminderSentToday;
+// reminderRemaining = 50;
+// totalRemaining = 56;
 
     const reminderRoom = Math.min(reminderRemaining, totalRemaining);
+
+    // reminderRoom = 50
 
     if (reminderRoom <= 0) {
       return {
@@ -647,41 +857,13 @@ export const runEmailDispatchCycle = async () => {
       sent,
       failed,
     };
+
+
   } finally {
     emailDispatchRunning = false;
   }
 };
 
-// ============================================================================
-// STALE PAYMENT RECOVERY
-// ============================================================================
-
-/**
- * Releases abandoned admin-confirmation locks.
- *
- * Payment lifecycle:
- *
- *   pending
- *      ↓
- *   verified
- *      ↓
- *   processing       <-- admin has claimed the payment
- *      ↓
- *   completed
- *
- * If an admin claims a payment but the request/process dies before
- * confirmation finishes, the payment can remain "processing".
- *
- * After the configured timeout we safely return it to "verified",
- * which means:
- *
- *   gateway already verified the payment
- *   AND
- *   admin confirmation is still required
- *
- * We do NOT return it to "pending", because the gateway has already
- * confirmed it.
- */
 export const recoverStaleProcessingPayments = async () => {
   const cutoff = new Date(Date.now() - STALE_PROCESSING_MINUTES * 60 * 1000);
 
@@ -712,14 +894,7 @@ export const recoverStaleProcessingPayments = async () => {
   return result.modifiedCount;
 };
 
-/**
- * Marks abandoned checkout sessions "failed" so the member's
- * one-active-payment slot is released.
- *
- * Safe against a late real payment: paymentCallback still accepts a
- * gateway-VALIDATED confirmation for a "failed" payment (it never revives
- * "rejected", which is an admin decision).
- */
+
 export const expireStalePendingPayments = async () => {
   const cutoff = new Date(Date.now() - STALE_PENDING_MINUTES * 60 * 1000);
 
@@ -742,27 +917,7 @@ export const expireStalePendingPayments = async () => {
 // ============================================================================
 
 const runDailyJobs = () => {
-  // ==========================================================================
-  // DAILY PAYMENT JOB
-  // ==========================================================================
-  //
-  // Runs every day at 9:00 AM Bangladesh time.
-  //
-  // Monthly charges intentionally run every day.
-  //
-  // Why?
-  //
-  // If the server is unavailable on October 1:
-  //
-  //   October 1 -> job missed
-  //   October 2 -> job runs
-  //              -> missing October charges are created
-  //
-  // createMonthlyChargesForMonth() is responsible for idempotency.
-  //
-  // The unique member/month/year constraint remains the final database
-  // protection against duplicate MonthlyCharge records.
-  // ==========================================================================
+
 
   cron.schedule(
     "0 9 * * *",
@@ -794,31 +949,14 @@ const runDailyJobs = () => {
         console.error("[Cron] Credit sweep failed:", error.message);
       }
 
-      // ----------------------------------------------------------------------
-      // Due reminder
-      // ----------------------------------------------------------------------
-      //
-      // Example:
-      //
-      // 31-day month:
-      //   lastDay = 31
-      //   reminder day = 22
-      //
-      // 30-day month:
-      //   lastDay = 30
-      //   reminder day = 21
-      //
-      // February:
-      //   calculated automatically.
-      //
-      // The reminder remains tied to the intended calendar date.
-      // ----------------------------------------------------------------------
 
       const reminderDay = lastDayOfMonth - 9;
 
-      if (day === reminderDay) {
+      // FIX-E06: queue ONCE per month. On later days this is only a catch-up
+      // (runMonthlyReminderQueue does nothing once the month is done).
+      if (day >= reminderDay) {
         try {
-          await queueDueReminders();
+          await runMonthlyReminderQueue();
         } catch (error) {
           console.error("[Cron] Reminder job failed:", error.message);
         }
@@ -829,19 +967,7 @@ const runDailyJobs = () => {
     },
   );
 
-  // ==========================================================================
-  // FIVE-MINUTE MAINTENANCE / EMAIL DISPATCHER
-  // ==========================================================================
-  //
-  // Every five minutes:
-  //
-  //   1. Recover abandoned payment-confirmation locks.
-  //   2. Dispatch payment confirmations.
-  //   3. Dispatch advance-payment confirmations.
-  //   4. Dispatch due reminders.
-  //
-  // Confirmations always get priority over reminders.
-  // ==========================================================================
+
 
   cron.schedule(
     "*/5 * * * *",

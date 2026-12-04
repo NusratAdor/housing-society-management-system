@@ -41,6 +41,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useAppContext } from "../../../context/AppContext";
+import ConfirmActionDialog from "../../../components/admin/ConfirmActionDialog";
+import { formatAmount, formatTaka } from "../../../utils/formatMoney";
+import { getApiErrorMessage } from "../../../utils/apiError";
 
 const STATUS_STYLES = {
   Unpaid: "bg-red-50    text-red-600    border-red-200",
@@ -48,14 +51,26 @@ const STATUS_STYLES = {
   Cancelled: "bg-gray-100  text-gray-500   border-gray-200",
 };
 
+const CHARGES_PAGE_SIZE = 100;
+
 export default function CustomCharges() {
   const { axios, getToken } = useAppContext();
 
   const [charges, setCharges] = useState([]);
+  // FE-FIX-025: a charge "for all members" is one document PER member
+  // (backend extraChargeService), so one batch can be ~550 rows. Only the
+  // first page used to load (limit=100) and older charges could not be
+  // seen or cancelled. Page through with the server's page/totalPages.
+  const [chargesPage, setChargesPage] = useState(1);
+  const [chargesTotalPages, setChargesTotalPages] = useState(1);
+  const [chargesTotal, setChargesTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [members, setMembers] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  // FE-FIX-020: a new charge goes onto members' dues — confirm first.
+  const [confirmCreate, setConfirmCreate] = useState(false);
   const [cancelDialog, setCancelDialog] = useState(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelling, setCancelling] = useState(false);
@@ -80,10 +95,15 @@ export default function CustomCharges() {
       const token = await getToken();
       const h = { Authorization: `Bearer ${token}` };
       const [chargesRes, membersRes] = await Promise.all([
-        axios.get("/api/charges?limit=100", { headers: h }),
+        axios.get(`/api/charges?page=1&limit=${CHARGES_PAGE_SIZE}`, { headers: h }),
         axios.get("/api/admin/members", { headers: h }),
       ]);
-      if (chargesRes.data.success) setCharges(chargesRes.data.charges);
+      if (chargesRes.data.success) {
+        setCharges(chargesRes.data.charges);
+        setChargesPage(1);
+        setChargesTotalPages(chargesRes.data.totalPages ?? 1);
+        setChargesTotal(chargesRes.data.total ?? chargesRes.data.charges.length);
+      }
       if (membersRes.data.success) setMembers(membersRes.data.members);
     } catch {
       toast.error("Failed to load charges");
@@ -95,6 +115,35 @@ export default function CustomCharges() {
   useEffect(() => {
     fetchCharges();
   }, [fetchCharges]);
+
+  const loadMoreCharges = async () => {
+    if (loadingMore || chargesPage >= chargesTotalPages) return;
+    setLoadingMore(true);
+    try {
+      const token = await getToken();
+      const next = chargesPage + 1;
+      const { data } = await axios.get(
+        `/api/charges?page=${next}&limit=${CHARGES_PAGE_SIZE}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (data.success) {
+        // De-duplicate: a charge created meanwhile shifts rows between pages.
+        setCharges((prev) => {
+          const seen = new Set(prev.map((c) => c._id));
+          return [...prev, ...data.charges.filter((c) => !seen.has(c._id))];
+        });
+        setChargesPage(next);
+        setChargesTotalPages(data.totalPages ?? next);
+        setChargesTotal(data.total ?? chargesTotal);
+      }
+    } catch (e) {
+      toast.error(getApiErrorMessage(e, "Failed to load more charges"));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const hasMoreCharges = chargesPage < chargesTotalPages;
 
   // ── Active members only ─────────────────────────────────────────────────
   // Used ONLY for the "who can I pick to charge" dropdown below. A
@@ -124,6 +173,11 @@ export default function CustomCharges() {
       return;
     }
 
+    setConfirmCreate(true);
+  };
+
+  const createCharge = async () => {
+    if (submitting) return;
     setSubmitting(true);
     try {
       const token = await getToken();
@@ -154,9 +208,10 @@ export default function CustomCharges() {
         toast.error(data.message || "Failed to create charge");
       }
     } catch (e) {
-      toast.error(e.response?.data?.message || "Error creating charge");
+      toast.error(getApiErrorMessage(e, "Error creating charge"));
     } finally {
       setSubmitting(false);
+      setConfirmCreate(false);
     }
   };
 
@@ -184,7 +239,7 @@ export default function CustomCharges() {
         toast.error(data.message);
       }
     } catch (e) {
-      toast.error(e.response?.data?.message || "Error cancelling charge");
+      toast.error(getApiErrorMessage(e, "Error cancelling charge"));
     } finally {
       setCancelling(false);
     }
@@ -520,7 +575,7 @@ export default function CustomCharges() {
                       </p>
                       <div className="flex items-center gap-3 mt-1.5 flex-wrap">
                         <span className="text-xs font-bold text-gray-700">
-                          ৳{charge.amount.toLocaleString()}
+                          ৳{formatAmount(charge.amount)}
                         </span>
                         <span className="text-xs text-gray-400">
                           → {charge.member?.name || "—"}
@@ -563,6 +618,29 @@ export default function CustomCharges() {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+
+          {!loading && charges.length > 0 && (
+            <div className="mt-3 flex flex-col items-center gap-2 text-xs text-gray-400">
+              <p>
+                Showing {charges.length} of {chargesTotal} charges
+                {hasMoreCharges && normalizedSearch
+                  ? " — search covers loaded charges only"
+                  : ""}
+              </p>
+              {hasMoreCharges && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={loadMoreCharges}
+                  disabled={loadingMore}
+                  className="gap-1.5"
+                >
+                  {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  Load more
+                </Button>
+              )}
             </div>
           )}
         </motion.div>
@@ -608,6 +686,30 @@ export default function CustomCharges() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <ConfirmActionDialog
+        open={confirmCreate}
+        title="Create this charge?"
+        description={
+          <>
+            <p>
+              <strong>{form.label.trim()}</strong> —{" "}
+              <strong>{formatTaka(form.amount)}</strong>
+            </p>
+            <p className="mt-2">
+              {form.targetType === "all"
+                ? `It will be added to all ${activeMembers.length} active members.`
+                : `It will be added to ${form.memberIds.length} selected member${
+                    form.memberIds.length === 1 ? "" : "s"
+                  }.`}
+            </p>
+          </>
+        }
+        confirmLabel="Create charge"
+        busy={submitting}
+        onConfirm={createCharge}
+        onCancel={() => setConfirmCreate(false)}
+      />
     </div>
   );
 }

@@ -13,36 +13,39 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ChevronRight, Target, Compass } from "lucide-react";
+import { Trans, useTranslation } from "react-i18next";
 import usePageTitle from "../hooks/usePageTitle";
 
 const VisionMission = () => {
-  usePageTitle("Vision & Mission");
+  const { t } = useTranslation("about");
+  const { t: tc } = useTranslation("common");
+  usePageTitle(t("visionMission.pageTitle"));
 
   return (
     <div className="w-full bg-white min-h-screen">
 
       {/* Hero */}
       <div className="relative w-full overflow-hidden">
-        <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.png')] bg-cover bg-center" />
+        <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.webp')] bg-cover bg-center" />
         <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/55 to-black/75" />
 
         <div className="relative z-10 max-w-3xl mx-auto px-4 md:px-8 py-16 md:py-20 flex flex-col items-center text-center">
-          <nav aria-label="Breadcrumb" className="mb-5">
+          <nav aria-label={tc("breadcrumb.label")} className="mb-5">
             <ol className="flex items-center justify-center gap-1.5 text-base flex-wrap">
               <li>
                 <Link to="/" className="text-white/70 hover:text-white font-outfit font-medium transition-colors">
-                  Home
+                  {tc("breadcrumb.home")}
                 </Link>
               </li>
               <li className="flex items-center gap-1.5">
                 <ChevronRight className="h-3.5 w-3.5 text-white/40" strokeWidth={2} />
                 <Link to="/about-us" className="text-white/70 hover:text-white font-outfit font-medium transition-colors">
-                  About Us
+                  {tc("breadcrumb.aboutUs")}
                 </Link>
               </li>
               <li className="flex items-center gap-1.5">
                 <ChevronRight className="h-3.5 w-3.5 text-white/40" strokeWidth={2} />
-                <span className="text-emerald-400 font-outfit font-medium">Vision &amp; Mission</span>
+                <span className="text-emerald-400 font-outfit font-medium">{t("visionMission.breadcrumb")}</span>
               </li>
             </ol>
           </nav>
@@ -52,7 +55,11 @@ const VisionMission = () => {
             animate={{ opacity: 1, y: 0 }}
             className="text-3xl md:text-4xl font-bold text-white leading-tight"
           >
-            Vision <span className="text-emerald-400">&amp; Mission</span>
+            <Trans
+              t={t}
+              i18nKey="visionMission.heroTitle"
+              components={{ hl: <span className="text-emerald-400" /> }}
+            />
           </motion.h1>
         </div>
       </div>
@@ -72,9 +79,9 @@ const VisionMission = () => {
               <div className="w-11 h-11 rounded-full bg-emerald-50 flex items-center justify-center mb-4">
                 <Target className="h-5 w-5 text-emerald-600" strokeWidth={2} />
               </div>
-              <h2 className="font-bold text-xl text-gray-900 mb-3">Our Mission</h2>
+              <h2 className="font-bold text-xl text-gray-900 mb-3">{t("visionMission.missionTitle")}</h2>
               <p className="text-gray-600 font-outfit leading-relaxed">
-                To provide quality housing and welfare services to members through transparency, accountability, cooperative values, and modern management, while fostering a safe, inclusive, environmentally friendly, and sustainable residential community.
+                {t("visionMission.mission")}
               </p>
             </div>
           </motion.div>
@@ -91,9 +98,9 @@ const VisionMission = () => {
               <div className="w-11 h-11 rounded-full bg-emerald-50 flex items-center justify-center mb-4">
                 <Compass className="h-5 w-5 text-emerald-600" strokeWidth={2} />
               </div>
-              <h2 className="font-bold text-xl text-gray-900 mb-3">Our Vision</h2>
+              <h2 className="font-bold text-xl text-gray-900 mb-3">{t("visionMission.visionTitle")}</h2>
               <p className="text-gray-600 font-outfit leading-relaxed">
-                To improve the quality of life of our members through planned, safe, modern, and sustainable housing, and to establish GOMCS as a model cooperative institution.
+                {t("visionMission.vision")}
               </p>
             </div>
           </motion.div>

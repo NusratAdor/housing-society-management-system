@@ -24,6 +24,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { Megaphone, AlertTriangle, AlertOctagon } from "lucide-react";
 import useActiveAnnouncement from "../hooks/useActiveAnnouncement";
+import { isAllowedLink } from "../utils/safeLink";
 
 const TYPE_STYLES = {
   info: {
@@ -46,18 +47,22 @@ const AnnouncementBar = () => {
   if (!announcement) return null;
 
   const { className, Icon } = TYPE_STYLES[announcement.type] || TYPE_STYLES.info;
-  const isInternalLink = announcement.link?.startsWith("/");
+  // FE-FIX-028: the link is typed by staff (incl. Content Managers).
+  // Only an in-site path ("/notices", not "//other-site") or an
+  // http(s)/mailto/tel URL becomes a link; anything else shows as text.
+  const link = isAllowedLink(announcement.link) ? announcement.link.trim() : "";
+  const isInternalLink = link.startsWith("/"); // in-site → React Router <Link>
 
   const MarqueeCopy = ({ ariaHidden }) => {
     const text = <span className="whitespace-nowrap">{announcement.text}</span>;
-    const wrapped = announcement.link ? (
+    const wrapped = link ? (
       isInternalLink ? (
-        <Link to={announcement.link} className="hover:underline underline-offset-2" tabIndex={ariaHidden ? -1 : 0}>
+        <Link to={link} className="hover:underline underline-offset-2" tabIndex={ariaHidden ? -1 : 0}>
           {text}
         </Link>
       ) : (
         <a
-          href={announcement.link}
+          href={link}
           target="_blank"
           rel="noopener noreferrer"
           className="hover:underline underline-offset-2"

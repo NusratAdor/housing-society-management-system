@@ -12,24 +12,27 @@ import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { FaInstagram, FaFacebookF, FaLinkedinIn } from "react-icons/fa";
 import { FaXTwitter } from "react-icons/fa6";
+import { useTranslation } from "react-i18next";
 
 import { assets } from "../assets/assets";
 
+// Labels are navbar translation keys: the footer and the navbar always
+// show the same words in both languages.
 const ABOUT_LINKS = [
-  { label: "About Society", path: "/about-us" },
-  { label: "Vision & Mission", path: "/about-us/vision-mission" },
-  { label: "Executive Committee", path: "/about-us/executive-committee" },
+  { labelKey: "aboutMenu.society", path: "/about-us" },
+  { labelKey: "aboutMenu.visionMission", path: "/about-us/vision-mission" },
+  { labelKey: "aboutMenu.executiveCommittee", path: "/about-us/executive-committee" },
 ];
 
 const SERVICE_LINKS = [
-  { label: "Guest House", path: "/our-services/guest-house" },
-  { label: "Utility Services", path: "/our-services/utility-services" },
+  { labelKey: "servicesMenu.guestHouse", path: "/our-services/guest-house" },
+  { labelKey: "servicesMenu.utilityServices", path: "/our-services/utility-services" },
 ];
 
 const RESOURCE_LINKS = [
-  { label: "Notices", path: "/notices" },
-  { label: "Gallery", path: "/gallery" },
-  { label: "Contact", path: "/contact" },
+  { labelKey: "notices", path: "/notices" },
+  { labelKey: "gallery", path: "/gallery" },
+  { labelKey: "contact", path: "/contact" },
 ];
 
 // TODO: replace these with the society's real pages (remove any it doesn't have).
@@ -43,13 +46,15 @@ const SOCIAL_LINKS = [
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950";
 
-const FooterColumn = ({ title, links }) => (
+const FooterColumn = ({ title, links }) => {
+  const { t } = useTranslation("navbar");
+  return (
   <nav aria-label={title}>
     <h3 className="mb-5 font-outfit text-xs font-semibold uppercase tracking-wider text-slate-400">
       {title}
     </h3>
     <ul className="space-y-3">
-      {links.map(({ label, path }) => (
+      {links.map(({ labelKey, path }) => (
         <li key={path}>
           <Link
             to={path}
@@ -58,7 +63,7 @@ const FooterColumn = ({ title, links }) => (
               FOCUS_RING
             }
           >
-            <span>{label}</span>
+            <span>{t(labelKey)}</span>
             <ArrowRight
               className="ml-1.5 h-3 w-3 -translate-x-1 opacity-0 transition-all duration-200 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100"
               strokeWidth={1.8}
@@ -68,9 +73,12 @@ const FooterColumn = ({ title, links }) => (
       ))}
     </ul>
   </nav>
-);
+  );
+};
 
-const Footer = () => (
+const Footer = () => {
+  const { t } = useTranslation("common");
+  return (
   <footer className="w-full bg-slate-950">
     <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
       {/* Main footer content */}
@@ -79,20 +87,18 @@ const Footer = () => (
         <div className="sm:col-span-2 lg:col-span-5">
           <Link
             to="/"
-            aria-label="Go to GOHS home"
+            aria-label={t("footer.homeLabel")}
             className={"inline-flex " + FOCUS_RING}
           >
             <img
               src={assets.logo}
-              alt="Government Officer's Housing Society (GOHS)"
+              alt={t("footer.logoAlt")}
               className="h-10 w-auto object-contain"
             />
           </Link>
 
           <p className="mt-5 max-w-md font-outfit text-sm leading-6 text-slate-400">
-            Connect with your community, manage your membership, and stay on
-            top of dues and notices — all in one secure platform built for our
-            500+ society members.
+            {t("footer.intro")}
           </p>
 
           <Link
@@ -102,14 +108,14 @@ const Footer = () => (
               FOCUS_RING
             }
           >
-            Contact the Society
+            {t("footer.contactSociety")}
             <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
           </Link>
 
           {/* Social links */}
           <div className="mt-7 flex items-center gap-2.5">
             {SOCIAL_LINKS.map(({ icon: Icon, url, label }) => {
-              const ariaLabel = "Follow GOHS on " + label;
+              const ariaLabel = t("footer.followOn", { network: label });
 
               return (
                 <a
@@ -131,23 +137,22 @@ const Footer = () => (
         </div>
 
         <div className="lg:col-span-2">
-          <FooterColumn title="About" links={ABOUT_LINKS} />
+          <FooterColumn title={t("footer.columns.about")} links={ABOUT_LINKS} />
         </div>
 
         <div className="lg:col-span-2">
-          <FooterColumn title="Our Services" links={SERVICE_LINKS} />
+          <FooterColumn title={t("footer.columns.services")} links={SERVICE_LINKS} />
         </div>
 
         <div className="lg:col-span-3">
-          <FooterColumn title="Resources" links={RESOURCE_LINKS} />
+          <FooterColumn title={t("footer.columns.resources")} links={RESOURCE_LINKS} />
         </div>
       </div>
 
       {/* Bottom bar */}
       <div className="flex flex-col gap-4 border-t border-slate-800 py-5 sm:flex-row sm:items-center sm:justify-between">
         <p className="font-outfit text-xs text-slate-400 sm:text-sm">
-          &copy; {new Date().getFullYear()} Government Officer&apos;s Housing
-          Society (GOHS). All rights reserved.
+          {t("footer.copyright", { year: new Date().getFullYear() })}
         </p>
 
         <div className="flex items-center gap-5">
@@ -158,7 +163,7 @@ const Footer = () => (
               FOCUS_RING
             }
           >
-            Privacy Policy
+            {t("footer.privacy")}
           </Link>
           <Link
             to="/terms-of-service"
@@ -167,12 +172,13 @@ const Footer = () => (
               FOCUS_RING
             }
           >
-            Terms of Use
+            {t("footer.terms")}
           </Link>
         </div>
       </div>
     </div>
   </footer>
-);
+  );
+};
 
 export default Footer;

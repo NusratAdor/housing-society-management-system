@@ -15,30 +15,21 @@
 //   - This service does NOT start its own transaction because the
 //     member-registration flow already owns the transaction.
 //
-// Example:
+// Example: paidThroughMonth = "2026-03", current month = "2026-10"
+//   creates 2026-04 … 2026-10, each with the fee effective that month.
 //
-//   paidThroughMonth = "2026-03"
-//   current month    = "2026-10"
-//
-// Creates:
-//
-//   2026-04
-//   2026-05
-//   2026-06
-//   2026-07
-//   2026-08
-//   2026-09
-//   2026-10
-//
-// Each month's amount comes from the FeeHistory record effective
-// for that specific month.
+// FIX (production): a seat with a missing/invalid paidThroughMonth now gives
+// a clear 400 ("contact the office") instead of a 500 "Server error".
+// No charges are guessed: registration still stops until the admin fixes
+// the seat, so no money is silently skipped.
 
 import mongoose from "mongoose";
 
 import MonthlyCharge from "../models/MonthlyCharge.js";
-import { getFeeForMonth } from "./feeService.js";
+
 import { getDhakaDateParts } from "../utils/dateTime.js";
 import { getFeesForMonths } from "./feeService.js";
+import { httpError } from "../utils/httpError.js";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -77,13 +68,8 @@ const addOneMonth = ({ year, month }) => {
 
 // ─── generateBackdatedCharges ───────────────────────────────────────────────
 //
-// Generates all missing MonthlyCharge records between:
-//
-//   paidThroughMonth + 1
-//
-// and:
-//
-//   current Dhaka month
+// Generates all missing MonthlyCharge records between
+// paidThroughMonth + 1 and the current Dhaka month.
 //
 // `session` is optional so the function can also be used safely in
 // non-transactional contexts, although registration should always pass it.
@@ -96,13 +82,17 @@ export const generateBackdatedCharges = async ({
   const parsed = parsePaidThroughMonth(paidThroughMonth);
 
   if (!parsed) {
-    throw new Error(
-      "paidThroughMonth must be in YYYY-MM format",
+    console.error(
+      `[Registration] Seat for member ${memberId} has missing/invalid paidThroughMonth: ` +
+        `${JSON.stringify(paidThroughMonth)} (expected YYYY-MM).`,
+    );
+    throw httpError(
+      400,
+      "Your membership seat setup is incomplete. Please contact the Society office.",
     );
   }
 
-  const { year: currentYear, month: currentMonth } =
-    getDhakaDateParts();
+  const { year: currentYear, month: currentMonth } = getDhakaDateParts();
 
   // Start from the month immediately after the externally-paid month.
   let cursor = addOneMonth(parsed);
@@ -135,11 +125,7 @@ export const generateBackdatedCharges = async ({
   const memberObjectId =
     new mongoose.Types.ObjectId(memberId);
 
-  // One query instead of one query per month.
-  //
-  // This is important even though the current system is only
-  // ~500–550 members. It keeps the registration path predictable
-  // and avoids N+1 database calls.
+  // One query instead of one query per month (no N+1).
   const existingQuery = MonthlyCharge.find({
     member: memberObjectId,
     $or: periods.map(({ month, year }) => ({

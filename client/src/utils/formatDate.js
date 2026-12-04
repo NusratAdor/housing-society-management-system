@@ -36,8 +36,25 @@ export const formatDate = (value, options) => {
 
 // Today in Dhaka as "YYYY-MM-DD" (value and max of <input type="date">,
 // and the format the reports API expects).
-export const getDhakaDateInputValue = (date = new Date()) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(date);
+//
+// FE-FIX-006: built from formatToParts (same method as the backend's
+// getDhakaDateParts) instead of trusting the whole "en-CA" string format,
+// which some browser/ICU versions have changed. The backend rejects
+// anything that is not exactly YYYY-MM-DD with 400.
+export const getDhakaDateInputValue = (date = new Date()) => {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: TZ,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    })
+      .formatToParts(date)
+      .filter(({ type }) => type !== "literal")
+      .map(({ type, value }) => [type, value]),
+  );
+  return `${p.year}-${p.month}-${p.day}`;
+};
 
 // Dhaka today minus N months as "YYYY-MM-DD" (default export start date).
 // Day is clamped, so Oct 31 minus 1 month is Sep 30, not Oct 1.

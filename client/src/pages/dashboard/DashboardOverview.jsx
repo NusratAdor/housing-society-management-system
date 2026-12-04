@@ -25,6 +25,8 @@ export default function DashboardOverview() {
 
   const [breakdown, setBreakdown] = useState(null);
   const [loadingBreakdown, setLoadingBreakdown] = useState(true);
+  // FE-FIX-012: a failed load must not look like "৳0 due".
+  const [breakdownError, setBreakdownError] = useState(false);
 
   const fetchBreakdown = useCallback(async () => {
     if (!memberProfile) return;
@@ -33,9 +35,14 @@ export default function DashboardOverview() {
       const { data } = await axios.get("/api/payments/me/breakdown", {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (data.success) setBreakdown(data);
+      if (data.success) {
+        setBreakdown(data);
+        setBreakdownError(false);
+      } else {
+        setBreakdownError(true);
+      }
     } catch {
-      /* silent — OverviewCard renders its own empty state */
+      setBreakdownError(true); // OverviewCard shows "—" instead of amounts
     } finally {
       setLoadingBreakdown(false);
     }
@@ -50,6 +57,7 @@ export default function DashboardOverview() {
       memberProfile={memberProfile}
       breakdown={breakdown}
       loadingBreakdown={loadingBreakdown}
+      breakdownError={breakdownError || (!loadingBreakdown && !breakdown)}
       onRefreshBreakdown={fetchBreakdown}
       joinDate={joinDate}
       onGoToPayment={() => dashboardNavigate("/dashboard/payment")}

@@ -153,6 +153,15 @@ export const createMonthlyChargesForMonth = async ({
   };
 };
 
+
+// result = {
+//   created: 120,
+//   skipped: 5,
+//   fee: 500,
+//   month: 12,
+//   year: 2026
+// };
+
 // ─── Unpaid monthly charges, oldest first (FIFO order for the payment UI) ────
 
 export const getUnpaidMonthlyChargesForMember = async (memberId) => {

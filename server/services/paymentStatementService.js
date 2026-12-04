@@ -43,6 +43,35 @@ export const buildPaymentStatement = async ({
   allocations = [],
   creditClearedIds = [],
 }) => {
+
+//   payment:
+// {
+//   _id: "pay_77812",
+//   member: "mem_4b_01",
+//   amount: 4500,
+//   advanceAmount: 1500,
+//   paidAt: new Date("2026-12-01T01:05:00.000Z")
+// }
+// receiptNumber = "RCP-2026-0091"
+
+// paidAt = new Date("2026-12-01T01:05:00.000Z")
+
+// creditBefore = 0
+
+// allocations:
+
+// JavaScript
+// [
+//   { chargeType: "monthly", chargeId: "chg_dec26_4b", amount: 3000 }
+// ]
+// creditClearedIds = []
+
+// from allocations array if chargeType === " monthly" then creates monthlyIds by mapping chargeId
+// from allocations array if chargeType === " extra" then creates extraIds by mapping chargeId
+// monthlyIds = ["chg_dec26_4b"]
+
+// extraIds = []
+
   const monthlyIds = allocations
     .filter((a) => a.chargeType === "monthly")
     .map((a) => a.chargeId);
@@ -71,8 +100,12 @@ export const buildPaymentStatement = async ({
       getMemberDueSummary(payment.member),
     ]);
 
+    // monthlyMeta = [{ _id: "chg_dec26_4b", month: 12, year: 2026 }]
+    // extraMeta = [], creditMeta = [], creditBalance = 1500, due = { totalMonthlyDue: 0, totalExtraDue: 0, totalDue: 0 }
+
   const monthlyById = new Map(monthlyMeta.map((c) => [String(c._id), c]));
-  const extraById = new Map(extraMeta.map((c) => [String(c._id), c]));
+  // { _id: "chg_dec26_4b", month: 12, year: 2026 }
+  const extraById = new Map(extraMeta.map((c) => [String(c._id), c]));  // Map(0)
 
   const appliedMonthly = allocations
     .filter((a) => a.chargeType === "monthly")
@@ -86,6 +119,7 @@ export const buildPaymentStatement = async ({
       label: `${MONTH_NAMES[m.month]} ${m.year}`,
       amount: m.amount,
     }));
+  //  appliedMonthly = [{ label: "December 2026", amount: 3000 }]
 
   const appliedExtra = allocations
     .filter((a) => a.chargeType === "extra")
@@ -95,8 +129,10 @@ export const buildPaymentStatement = async ({
     })
     .filter(Boolean);
 
+// appliedExtra = []
   const applied = [...appliedMonthly, ...appliedExtra];
-  const addedToCredit = payment.advanceAmount || 0;
+  // applied = [{ label: "December 2026", amount: 3000 }]।
+  const addedToCredit = payment.advanceAmount || 0;   // addedToCredit = 1500
 
   const creditUsed = [...creditMeta]
     .sort((x, y) => x.year - y.year || x.month - y.month)
@@ -104,6 +140,8 @@ export const buildPaymentStatement = async ({
       label: `${MONTH_NAMES[c.month]} ${c.year}`,
       amount: c.amount,
     }));
+
+    // creditUsed = []
 
   // The money went ONLY to credit when nothing was applied to a charge.
   let kind = "standard";
@@ -122,6 +160,8 @@ export const buildPaymentStatement = async ({
     );
   }
 
+  // accounted = 3000 + 1500 = 4500, Math.abs(4500 - 4500) = 0
+
   return {
     kind,
     amount: payment.amount,
@@ -137,3 +177,18 @@ export const buildPaymentStatement = async ({
     totalDue: due.totalDue,
   };
 };
+
+// {
+//   kind: "standard",
+//   amount: 4500,
+//   receiptNumber: "RCP-2026-0091",
+//   paidAt: new Date("2026-12-01T01:05:00.000Z"),
+//   applied: [{ label: "December 2026", amount: 3000 }],
+//   addedToCredit: 1500,
+//   creditUsed: [],
+//   creditBefore: 0,
+//   creditBalance: 1500,
+//   monthlyDue: 0,
+//   extraDue: 0,
+//   totalDue: 0
+// }

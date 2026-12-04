@@ -20,6 +20,8 @@ import {
   Eye,
 } from "lucide-react";
 import { useAppContext } from "../../context/AppContext";
+import { getApiErrorMessage } from "../../utils/apiError";
+import { prepareImagesForUpload } from "../../utils/prepareImageUpload";
 import { Button } from "@/components/ui/button";
 
 const EMPTY_FORM = {
@@ -70,8 +72,11 @@ export default function ManageNotices() {
       toast.error("Only JPG, PNG, WEBP, or PDF files allowed");
       return;
     }
-    if (selected.size > 10 * 1024 * 1024) {
-      toast.error("File must be under 10MB");
+    // FE-FIX-027: photos are shrunk before upload, so a large phone photo
+    // is fine; a PDF is sent as is and must already be under 10 MB.
+    const isImage = selected.type.startsWith("image/");
+    if (selected.size > (isImage ? 30 : 10) * 1024 * 1024) {
+      toast.error(isImage ? "Photo must be under 30MB" : "PDF must be under 10MB");
       return;
     }
 
@@ -141,13 +146,25 @@ export default function ManageNotices() {
     if (!form.summary.trim()){ toast.error("Summary is required"); return; }
 
     setSaving(true);
+
+    let readyFile = file;
+    try {
+      if (file?.type?.startsWith("image/")) {
+        [readyFile] = await prepareImagesForUpload([file]);
+      }
+    } catch (prepError) {
+      toast.error(prepError.message);
+      setSaving(false);
+      return;
+    }
+
     try {
       const token   = await getToken();
       const payload = new FormData();
       payload.append("title",   form.title.trim());
       payload.append("date",    form.date);
       payload.append("summary", form.summary.trim());
-      if (file)         payload.append("image", file); // multer field name stays "image"
+      if (readyFile)    payload.append("image", readyFile); // multer field name stays "image"
       if (removeAttach) payload.append("removeAttachment", "true");
 
       const config = {
@@ -175,7 +192,7 @@ export default function ManageNotices() {
         }
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to save notice");
+      toast.error(getApiErrorMessage(err, "Failed to save notice"));
     } finally {
       setSaving(false);
     }

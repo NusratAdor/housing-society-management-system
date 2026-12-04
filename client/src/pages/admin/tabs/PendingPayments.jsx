@@ -27,6 +27,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useAppContext } from "../../../context/AppContext";
+import { formatAmount } from "../../../utils/formatMoney";
 
 import { formatDate, DATE_TIME } from "../../../utils/formatDate";
 import { describePaymentContents } from "../../../utils/paymentSummary";
@@ -212,7 +213,7 @@ export default function PendingPayments({ onCountChange }) {
                     </span>
                   </div>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    ৳{payment.amount.toLocaleString()} ·{" "}
+                    ৳{formatAmount(payment.amount)} ·{" "}
                     {formatDate(payment.createdAt, DATE_TIME)}
                   </p>
                   <p className="text-xs text-gray-600 mt-0.5">
@@ -250,7 +251,7 @@ export default function PendingPayments({ onCountChange }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Reject Payment</AlertDialogTitle>
             <AlertDialogDescription>
-              Reject ৳{rejectDialog?.amount?.toLocaleString()} payment from{" "}
+              Reject ৳{formatAmount(rejectDialog?.amount)} payment from{" "}
               <strong>{rejectDialog?.memberName}</strong>? A rejection reason is
               required and will be shown to the member.
             </AlertDialogDescription>

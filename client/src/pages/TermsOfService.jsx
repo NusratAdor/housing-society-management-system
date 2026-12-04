@@ -25,7 +25,7 @@ const TermsOfService = () => {
   return (
     <div className="w-full bg-white min-h-screen">
       <div className="relative w-full overflow-hidden">
-        <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.png')] bg-cover bg-center" />
+        <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.webp')] bg-cover bg-center" />
         <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/55 to-black/75" />
 
         <div className="relative z-10 max-w-3xl mx-auto px-4 md:px-8 py-16 md:py-20 flex flex-col items-center text-center">

@@ -214,7 +214,36 @@ export const getMemberReportData = async ({ memberId, startDate, endDate }) => {
   const totalExtra = enrichedPayments.reduce((s, p) => s + p.extraApplied, 0);
   const totalAdvance = enrichedPayments.reduce((s, p) => s + p.advanceAmount, 0);
 
- 
+  // Months cleared from EARLIER credit during this period. The deposit that
+  // paid them may be older than the period, so its payment is loaded by id
+  // (not taken from `payments`, which only holds this period's cash).
+  const sourcePaymentIds = [...new Set(periodAllocations.map((a) => String(a.payment)))];
+  const periodChargeIds = periodAllocations.map((a) => a.chargeId);
+
+  const [sourceDeposits, periodMonthly] =
+    periodAllocations.length > 0
+      ? await Promise.all([
+          Payment.find({ _id: { $in: sourcePaymentIds }, advanceAmount: { $gt: 0 } })
+            .select("advanceAmount pendingMonthlyIds pendingExtraIds")
+            .lean(),
+          MonthlyCharge.find({ _id: { $in: periodChargeIds } })
+            .select("month year")
+            .lean(),
+        ])
+      : [[], []];
+
+  const creditAppliedItems = deriveCreditApplications({
+    allocations: periodAllocations,
+    paymentById: new Map(sourceDeposits.map((p) => [String(p._id), p])),
+    monthlyById: new Map(periodMonthly.map((c) => [String(c._id), c])),
+  })
+    .map((item) => ({
+      date: item.at, // pdfService reads item.date
+      month: item.month,
+      year: item.year,
+      amount: item.amount,
+    }))
+    .sort((a, b) => a.date - b.date);
 
   return {
     member: { ...member, plotsLabel: formatPlots(member.plots) },

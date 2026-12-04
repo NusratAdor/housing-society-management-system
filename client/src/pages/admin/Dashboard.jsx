@@ -26,6 +26,7 @@ import { motion } from "framer-motion";
 import { toast } from "react-hot-toast";
 import Title from "../../components/Title";
 import { useAppContext } from "../../context/AppContext";
+import { formatAmount } from "../../utils/formatMoney";
 
 import usePageTitle from "../../hooks/usePageTitle";
 import { formatDate, getDhakaYearMonth } from "../../utils/formatDate";
@@ -177,7 +178,9 @@ const Dashboard = () => {
   useEffect(() => {
     fetchDashboard(false);
     fetchActivity();
+    // FE-FIX-024: poll only while the tab is visible (as the other pages do).
     const interval = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
       fetchDashboard(true);
       fetchActivity();
     }, 60_000);
@@ -210,8 +213,8 @@ const Dashboard = () => {
     },
     {
       name: "This Month",
-      value: `৳${metrics.thisMonthCollection.toLocaleString()}`,
-      sub: `৳${metrics.todayCollection.toLocaleString()} today`,
+      value: `৳${formatAmount(metrics.thisMonthCollection)}`,
+      sub: `৳${formatAmount(metrics.todayCollection)} today`,
       icon: <DollarSign className="h-5 w-5" />,
       path: "/admin/payments",
       color: "bg-emerald-50 border-emerald-200",
@@ -219,7 +222,7 @@ const Dashboard = () => {
     },
     {
       name: "Outstanding",
-      value: `৳${metrics.totalOutstanding.toLocaleString()}`,
+      value: `৳${formatAmount(metrics.totalOutstanding)}`,
       sub: `${metrics.membersWithDues} members with dues`,
       icon: <AlertCircle className="h-5 w-5" />,
       path: "/admin/payments",
@@ -314,7 +317,7 @@ const Dashboard = () => {
                   <span>
                     This Month:{" "}
                     <strong className="text-slate-900 font-semibold">
-                      ৳{metrics.thisMonthCollection.toLocaleString()}
+                      ৳{formatAmount(metrics.thisMonthCollection)}
                     </strong>
                   </span>
                 </div>
@@ -324,7 +327,7 @@ const Dashboard = () => {
                   <span>
                     All Time:{" "}
                     <strong className="text-slate-900 font-semibold">
-                      ৳{metrics.totalCollection.toLocaleString()}
+                      ৳{formatAmount(metrics.totalCollection)}
                     </strong>
                   </span>
                 </div>
@@ -383,7 +386,7 @@ const Dashboard = () => {
                                 <span className="block text-gray-400 text-[9px] mb-0.5">
                                   {MONTH_NAMES[point.month]} {point.year}
                                 </span>
-                                ৳{point.collected.toLocaleString()}
+                                ৳{formatAmount(point.collected)}
                               </div>
                             )}
 
@@ -534,7 +537,7 @@ const Dashboard = () => {
                       </p>
                     </div>
                     <span className="text-sm font-bold text-red-600">
-                      ৳{item.totalDue.toLocaleString()}
+                      ৳{formatAmount(item.totalDue)}
                     </span>
                   </div>
                 ))}
@@ -572,7 +575,7 @@ const Dashboard = () => {
                       </p>
                     </div>
                     <span className="text-sm font-bold text-emerald-600">
-                      ৳{payment.amount.toLocaleString()}
+                      ৳{formatAmount(payment.amount)}
                     </span>
                   </div>
                 ))}
@@ -622,13 +625,13 @@ const Dashboard = () => {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right text-gray-700">
-                        ৳{item.totalCharged.toLocaleString()}
+                        ৳{formatAmount(item.totalCharged)}
                       </td>
                       <td className="px-4 py-3 text-right text-emerald-600 font-medium">
-                        ৳{item.totalPaid.toLocaleString()}
+                        ৳{formatAmount(item.totalPaid)}
                       </td>
                       <td className="px-4 py-3 text-right text-red-500">
-                        ৳{item.totalUnpaid.toLocaleString()}
+                        ৳{formatAmount(item.totalUnpaid)}
                       </td>
                       <td className="px-4 py-3 text-center">
                         <span

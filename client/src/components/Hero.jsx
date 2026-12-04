@@ -6,21 +6,21 @@
 // subtitle's trailing "." also collided with i18next's key separator,
 // so the Hero could never be translated.
 //
-// Heading text: now reads "Housing Society", matching the GOHS acronym
-// and every other page/email (the previous "Housing Scheme" looked like
-// an accidental regression). It's a single string in home.json if the
-// client ever wants it changed.
+// Heading text: "Housing Scheme" — the official name (owner decision,
+// 2026-12-04), used on every page, email and PDF. It's a single string
+// in home.json (hero.title).
 //
 // Everything else — loadingProfile-driven stagger animation, click
 // handler / label logic, structure, styling, timing — UNCHANGED.
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { useUser, useClerk } from "@clerk/clerk-react";
 import { useAppContext } from "../context/AppContext";
 import { useTranslation } from "react-i18next";
-
+
+import { useWorkspaceLabel } from "./WorkspaceSwitcher";
 const containerVariants = {
   hidden: {},
   visible: {
@@ -49,6 +49,17 @@ const Hero = () => {
     isRemovedMember,
   } = useAppContext();
   const { t } = useTranslation("home");
+  const workspaceLabel = useWorkspaceLabel();
+
+  // FE-FIX-029: the heading used to stay hidden until the profile finished
+  // loading — forever if Clerk's script is slow or blocked. Show it after
+  // 6 s at most (same limit as the page overlay in App.jsx).
+  const [waitedEnough, setWaitedEnough] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaitedEnough(true), 6000);
+    return () => clearTimeout(timer);
+  }, []);
+  const contentReady = !loadingProfile || waitedEnough;
 
   const primaryWorkspace = availableWorkspaces[0] ?? null;
 
@@ -63,8 +74,8 @@ const Hero = () => {
     ? t("hero.cta.membershipRemoved")
     : primaryWorkspace
     ? availableWorkspaces.length === 1
-      ? primaryWorkspace.soloLabel
-      : primaryWorkspace.switchLabel
+      ? workspaceLabel(primaryWorkspace, "solo")
+      : workspaceLabel(primaryWorkspace)
     : !user
     ? t("hero.cta.joinOrLogin")
     : t("hero.cta.createProfile");
@@ -72,8 +83,8 @@ const Hero = () => {
   return (
     <div className="relative h-screen w-full overflow-hidden">
       <div
-        className="absolute inset-0 bg-[url('/src/assets/heroImage8.png')] bg-cover bg-center bg-no-repeat"
-        style={{ filter: "brightness(70%)" }}
+        className="absolute inset-0 bg-[url('/src/assets/heroImage8.webp')] bg-cover bg-center bg-no-repeat"
+        style={{ filter: "brightness(80%)" }}
       ></div>
 
       {/* Heading + subheading + CTA button — synced to the loading
@@ -81,7 +92,7 @@ const Hero = () => {
       <motion.div
         variants={containerVariants}
         initial="hidden"
-        animate={loadingProfile ? "hidden" : "visible"}
+        animate={contentReady ? "visible" : "hidden"}
         className="absolute left-1/2 -translate-x-1/2 bottom-[10%] md:bottom-[12%] z-10 w-full max-w-2xl md:max-w-3xl lg:max-w-4xl px-4 md:px-8 flex flex-col items-center text-center"
       >
         <motion.h1
@@ -92,7 +103,7 @@ const Hero = () => {
           <motion.span
             initial={{ color: "#FFFFFF" }}
             animate={
-              !loadingProfile ? { color: "#6EE7B7" } : { color: "#FFFFFF" }
+              contentReady ? { color: "#6EE7B7" } : { color: "#FFFFFF" }
             }
             transition={{
               duration: 0.7,

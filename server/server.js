@@ -1,10 +1,25 @@
 // server.js
+//
+// CHANGE (config/server audit, 2026-12-04):
+//   - Rate limiting: ONE limiter, keyed per signed-in user (Clerk userId) and
+//     per IP only for anonymous traffic. Many members share one mobile-carrier
+//     IP (CGNAT), so a pure per-IP limit could block a whole group of honest
+//     members. The old memberLimiter (600/10 min) was looser than the global
+//     one (300/15 min), so it could never trigger: removed.
+//   - CORS: localhost:5173 is allowed only outside production.
+//   - /test routes removed (owner: not needed). Delete routes/testRoutes.js.
+//   - Supabase: the client is created once when configs/connectSupabase.js is
+//     imported (noticeController). The extra connectSupabase() call here made
+//     a second, unused client: removed.
+//   - Graceful shutdown on SIGTERM/SIGINT (deploys/restarts): stop accepting
+//     requests, let in-flight ones finish, close MongoDB, exit.
 import express from "express";
+import mongoose from "mongoose";
 import "dotenv/config";
 import cors from "cors";
 import connectDB from "./configs/db.js";
-import { clerkMiddleware } from "@clerk/express";
-import rateLimit from "express-rate-limit";
+import { clerkMiddleware, getAuth } from "@clerk/express";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import helmet from "helmet";
 import clerkWebhooks from "./controllers/clerkWebhooks.js";
 import runDailyJobs from "./jobs/paymentJobs.js";
@@ -13,7 +28,6 @@ import adminRouter from "./routes/adminRoutes.js";
 import notificationRouter from "./routes/notificationRoutes.js";
 import noticeRouter from "./routes/noticeRoutes.js";
 import connectCloudinary from "./configs/cloudinary.js";
-import connectSupabase from "./configs/connectSupabase.js"; 
 import galleryRoutes from "./routes/galleryRoutes.js";
 import eventRoutes from "./routes/eventRoutes.js";
 import faqRoutes from "./routes/faqRoutes.js";
@@ -24,7 +38,7 @@ import announcementRoutes from "./routes/announcementRoutes.js";
 import paymentRedirects from "./routes/paymentRedirects.js";
 
 import chargeRoutes from "./routes/chargeRoutes.js";
-import settingsRoutes from "./routes/settingsRoutes.js";
+import feeRoutes from "./routes/feeRoutes.js";
 
 import reportRoutes from "./routes/reportRoutes.js";
 
@@ -35,11 +49,13 @@ import serviceRequestRoutes from "./routes/serviceRequestRoutes.js";
 
 import contactRoutes from "./routes/contactRoutes.js";
 
-import testRoutes from "./routes/testRoutes.js";
+// FIX: the central error handler (was written but never mounted).
+import { errorHandler } from "./middleware/errorHandler.js";
 
+// Fail fast: a missing env var or an unreachable database stops the process
+// with a clear error before it accepts any request.
 await connectDB();
 connectCloudinary();
-connectSupabase(); 
 runDailyJobs();
 
 const app = express();
@@ -50,8 +66,8 @@ app.use(
   cors({
     origin: [
       process.env.FRONTEND_URL,
-      "http://localhost:5173",
-    ],
+      ...(process.env.NODE_ENV === "production" ? [] : ["http://localhost:5173"]),
+    ].filter(Boolean),
     exposedHeaders: ["Content-Disposition"],
   })
 );
@@ -70,37 +86,36 @@ app.post(
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-app.use(
-  clerkMiddleware({
-    onError: (error) => ({
-      status: 401,
-      message: "Unauthorized request",
-      details: error.message,
-    }),
-  })
-);
+// FIX: removed the `onError` option — @clerk/express does not support it,
+// so it never ran (and would have leaked error.message to clients).
+app.use(clerkMiddleware());
 
-const globalLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 300,
+// Per signed-in user: 600 requests / 15 min (~40/min; a dashboard load is ~10).
+// Anonymous (public pages, gateway callbacks) per IP: 300 / 15 min.
+// getAuth() only reads what clerkMiddleware already verified (no network call).
+const RATE_WINDOW_MS = 15 * 60 * 1000;
+const USER_LIMIT = 600;
+const ANONYMOUS_IP_LIMIT = 300;
+
+const apiLimiter = rateLimit({
+  windowMs: RATE_WINDOW_MS,
+  limit: (req) => (getAuth(req).userId ? USER_LIMIT : ANONYMOUS_IP_LIMIT),
+  keyGenerator: (req) => {
+    const { userId } = getAuth(req);
+    return userId ? `user:${userId}` : `ip:${ipKeyGenerator(req.ip)}`;
+  },
   message: { success: false, message: "Too many requests. Please try again later." },
-  standardHeaders: true,
+  standardHeaders: "draft-8",
   legacyHeaders: false,
 });
-app.use(globalLimiter);
+app.use(apiLimiter);
 
 app.get("/", (req, res) => res.send("GOHS API is running smoothly!"));
-
-const memberLimiter = rateLimit({
-  windowMs: 10 * 60 * 1000,
-  max: 600,
-  message: { success: false, message: "Too many actions in a short time. Please wait a moment." },
-});
 
 app.use("/api/staff", staffRoutes);
 app.use("/api/super-admin", superAdminRoutes);
 
-app.use("/api/members", memberLimiter, memberRouter);
+app.use("/api/members", memberRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/notifications", notificationRouter);
 app.use("/api/notices", noticeRouter);
@@ -113,15 +128,12 @@ app.use("/api/committee", committeeRoutes);
 app.use("/api/announcements", announcementRoutes);
 
 app.use("/api/charges", chargeRoutes);
-app.use("/api/settings", settingsRoutes);
+app.use("/api/settings", feeRoutes);
 app.use("/api/reports", reportRoutes);
 
 app.use("/api/service-requests", serviceRequestRoutes);
 
 app.use("/payment", paymentRedirects);
-app.use("/test", testRoutes);
-
-
 
 app.use("/api", (req, res) => {
   return res.status(404).json({
@@ -130,15 +142,23 @@ app.use("/api", (req, res) => {
   });
 });
 
-
-// Last: turns upload/validation errors into JSON instead of Express's default page.
-app.use((err, req, res, next) => {
-  if (err?.name === "MulterError" || err?.message === "Only CSV files are allowed") {
-    return res.status(400).json({ success: false, message: err.message });
-  }
-  console.error("Unhandled error:", err?.message);
-  return res.status(500).json({ success: false, message: "Server error" });
-});
+// FIX: one central error handler, always last.
+app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+const server = app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+
+// Graceful shutdown (deploy / restart sends SIGTERM). Money operations are
+// already safe on a hard kill (transactions roll back, emails carry an
+// idempotency key); this lets in-flight requests finish instead of the
+// client seeing a dropped connection. Forced exit after 10 s.
+const shutdown = (signal) => {
+  console.info(`${signal} received — shutting down`);
+  setTimeout(() => process.exit(1), 10_000).unref();
+  server.close(async () => {
+    await mongoose.connection.close().catch(() => {});
+    process.exit(0);
+  });
+};
+process.once("SIGTERM", () => shutdown("SIGTERM"));
+process.once("SIGINT", () => shutdown("SIGINT"));

@@ -6,7 +6,7 @@
 // "/dashboard" — clicking the logo should always take you back to
 // the main site, not just refresh the current dashboard view.
 
-import React, { useCallback, useEffect, useState } from "react";
+import React from "react";
 import { Link } from "react-router-dom";
 import { UserButton } from "@clerk/clerk-react";
 import { assets } from "../../assets/assets";
@@ -15,41 +15,13 @@ import LanguageToggle from "../LanguageToggle";
 import NotificationBell from "./NotificationBell";
 
 import WorkspaceSwitcher from "../WorkspaceSwitcher";
+import useMemberNotifications from "../../hooks/useMemberNotifications";
 
 export default function DashboardTopBar() {
-  const { user, memberProfile, axios, getToken, navigate } = useAppContext();
-  const [notifications, setNotifications] = useState([]);
-
-  const fetchNotifications = useCallback(async () => {
-    if (!user || memberProfile?.status !== "active") {
-      setNotifications([]);
-      return;
-    }
-    try {
-      const token = await getToken();
-      const { data } = await axios.get("/api/notifications/me", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (data.success) {
-        setNotifications(data.notifications ?? data.payments ?? []);
-      }
-    } catch {
-      /* silent */
-    }
-  }, [user, memberProfile?.status, axios, getToken]);
-
-  useEffect(() => {
-    if (!user || memberProfile?.status !== "active") {
-      setNotifications([]);
-      return;
-    }
-
-    fetchNotifications();
-
-    const id = setInterval(fetchNotifications, 60_000);
-
-    return () => clearInterval(id);
-  }, [user, memberProfile?.status, fetchNotifications]);
+  const { memberProfile, navigate } = useAppContext();
+  // FE-FIX-017: shared poll (visible tab only, keyed by user ID).
+  const { notifications, refresh: refreshNotifications } =
+    useMemberNotifications();
 
   return (
     <header
@@ -72,6 +44,7 @@ export default function DashboardTopBar() {
             notifications={notifications}
             iconClassName="text-gray-600"
             useFixedPanel
+            onMarkedRead={refreshNotifications}
           />
         )}
         <UserButton afterSignOut={() => navigate("/")} />

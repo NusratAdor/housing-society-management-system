@@ -192,57 +192,77 @@ export const approvePayment = async (req, res) => {
     }
 
     // ── ONE statement → ONE notification + ONE email ────────────────────
-    const member = await Member.findById(claimed.member)
-      .select("clerkUserId name email")
-      .lean();
-
+    // The payment is ALREADY completed and committed here. Nothing below may
+    // turn that success into a 500 (the admin would think it failed).
     let emailSent = false;
+    try {
+      const member = await Member.findById(claimed.member)
+        .select("clerkUserId name email")
+        .lean();
 
-    if (member) {
-      let statement = null;
-      try {
-        statement = await buildPaymentStatement({
-          payment: claimed,
-          receiptNumber,
-          paidAt,
-          creditBefore,
-          allocations,
-          creditClearedIds,
-        });
-      } catch (statementError) {
-        console.error(
-          `[approvePayment] Could not build statement for ${claimed._id}:`,
-          statementError.message,
-        );
-      }
-
-      if (member.clerkUserId) {
-        await notifyPaymentConfirmed({
-          clerkUserId: member.clerkUserId,
-          paymentId: claimed._id,
-          statement: statement ?? {
-            amount: claimed.amount,
-            receiptNumber,
-          },
-        });
-      }
-
-      if (statement && member.email) {
+      if (member) {
+        let statement = null;
         try {
-          await enqueueEmail({
-            to: member.email,
-            subject: `Payment Confirmed — Receipt ${receiptNumber}`,
-            type: "payment_confirmation",
-            payload: { name: member.name, statement },
+          statement = await buildPaymentStatement({
+            payment: claimed,
+            receiptNumber,
+            paidAt,
+            creditBefore,
+            allocations,
+            creditClearedIds,
           });
-          emailSent = true;
-        } catch (queueErr) {
+        } catch (statementError) {
           console.error(
-            "[approvePayment] Failed to queue confirmation email:",
-            queueErr.message,
+            `[approvePayment] Could not build statement for ${claimed._id}:`,
+            statementError.message,
           );
         }
+
+        if (member.clerkUserId) {
+          await notifyPaymentConfirmed({
+            clerkUserId: member.clerkUserId,
+            paymentId: claimed._id,
+            statement: statement ?? {
+              amount: claimed.amount,
+              receiptNumber,
+            },
+          });
+        }
+
+        // FIX-E07: the email goes out even if the full statement could not be
+        // built (minimal receipt instead of nothing). The dedupeKey makes
+        // "one confirmation email per payment" a database rule.
+        if (member.email) {
+          try {
+            await enqueueEmail({
+              to: member.email,
+              subject: `Payment Confirmed — Receipt ${receiptNumber}`,
+              type: "payment_confirmation",
+              dedupeKey: `PAYMENT_CONFIRMED:${claimed._id}`,
+              payload: {
+                name: member.name,
+                statement: statement ?? {
+                  kind: "standard",
+                  amount: claimed.amount,
+                  receiptNumber,
+                  paidAt,
+                },
+              },
+            });
+            emailSent = true;
+          } catch (queueErr) {
+            console.error(
+              "[approvePayment] Failed to queue confirmation email:",
+              queueErr.message,
+            );
+          }
+        }
       }
+    } catch (postCommitError) {
+      console.error(
+        `[approvePayment] Payment ${claimed._id} confirmed; notification step failed:`,
+        postCommitError.message,
+      );
     }
 
     return res.status(200).json({

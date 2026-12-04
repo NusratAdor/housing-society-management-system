@@ -9,7 +9,12 @@ const connectDB = async () => {
   const dbName = process.env.MONGODB_DB_NAME || "housing_society";
 
   try {
-    await mongoose.connect(`${process.env.MONGODB_URI}/${dbName}`);
+    if (!process.env.MONGODB_URI) {
+      throw new Error("Missing environment variable: MONGODB_URI");
+    }
+    // dbName as an option (not glued onto the URI): works whether the Atlas
+    // URI has "?retryWrites=true&w=majority", a trailing "/", or neither.
+    await mongoose.connect(process.env.MONGODB_URI, { dbName });
     console.log(`✅ Database Connected Successfully (${dbName})`);
   } catch (error) {
     console.error("❌ DB Connection Error:", error.message);

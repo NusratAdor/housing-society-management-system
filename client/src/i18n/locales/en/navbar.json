@@ -27,5 +27,8 @@
   "servicesMenu": {
     "guestHouse": "Guest House",
     "utilityServices": "Utility Services"
-  }
+  },
+  "myMembership": "My Membership",
+  "superAdmin": "Super Admin",
+  "switchWorkspace": "Switch workspace"
 }

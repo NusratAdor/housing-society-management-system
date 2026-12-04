@@ -1,21 +1,13 @@
 // server/middleware/adminMiddleware.js
 // Confirms the authenticated user has role "admin" AND is still an
-// active member. The status check closes a real gap: if an admin's
-// own Member document is ever soft-deleted (deactivateMember), this
-// previously only checked role, not status — meaning a removed admin
-// would retain full admin power indefinitely. Consistent with
-// requireActiveMember's reasoning for regular members.
+// active member. A removed admin keeps the Member document (soft delete)
+// but loses admin power.
 //
-// The ADMIN_CLERK_ID env-variable shortcut has been intentionally removed.
-// Reasons:
-//   1. It created a fake member object with no _id, no .save() method, and
-//      no real MongoDB document. Any controller calling req.member.save()
-//      or req.member._id after isAdmin would crash silently.
-//   2. It implied that a "super admin" exists outside the database, making
-//      the system harder to reason about and audit.
-//   3. The correct approach is to create a real Member document for the
-//      admin in MongoDB and set role:"admin" there. This is done once via
-//      the seed script or directly in MongoDB Atlas.
+// The ADMIN_CLERK_ID env-variable shortcut has been intentionally removed:
+// every admin is a real Member document with role "admin".
+//
+// FIX (production): errors now go to the central errorHandler (next(error))
+// instead of a separate local 500, so DB outages are reported consistently.
 
 import Member from "../models/Member.js";
 
@@ -46,7 +38,6 @@ export const isAdmin = async (req, res, next) => {
     req.member = member;
     next();
   } catch (error) {
-    console.error("isAdmin middleware error:", error.message);
-    return res.status(500).json({ success: false, message: "Server error" });
+    next(error);
   }
 };

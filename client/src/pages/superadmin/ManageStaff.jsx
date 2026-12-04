@@ -24,6 +24,7 @@ const ManageStaff = () => {
   const [staff, setStaff]     = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [revokingId, setRevokingId] = useState(null);
 
   const [email, setEmail] = useState("");
   const [name, setName]   = useState("");
@@ -57,6 +58,13 @@ const ManageStaff = () => {
       toast.error("Email is required");
       return;
     }
+    // Super Admin = full control over staff accounts. Never grant it on one click.
+    if (
+      role === "super_admin" &&
+      !window.confirm(`Give Super Admin access to ${trimmedEmail}? They will be able to invite and revoke all staff.`)
+    ) {
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -84,9 +92,11 @@ const ManageStaff = () => {
   };
 
   const handleRevoke = async (id, staffEmail) => {
+    if (revokingId) return;
     if (!window.confirm(`Revoke access for ${staffEmail}? This can be re-invited later.`)) {
       return;
     }
+    setRevokingId(id);
     try {
       const token = await getToken();
       const { data } = await axios.delete(`/api/super-admin/staff/${id}`, {
@@ -100,13 +110,15 @@ const ManageStaff = () => {
       }
     } catch (error) {
       toast.error(error.response?.data?.message || "Could not revoke access");
+    } finally {
+      setRevokingId(null);
     }
   };
 
   return (
     <div className="w-full">
       <div className="mb-8">
-        <Title title="Manage Staff" subTitle="Grant or revoke Admin and Content Manager access." />
+        <Title title="Manage Staff" subTitle="Grant or revoke Super Admin and Content Manager access." />
       </div>
 
       <form
@@ -198,9 +210,10 @@ const ManageStaff = () => {
                     ) : (
                       <button
                         onClick={() => handleRevoke(s._id, s.email)}
-                        className="inline-flex items-center gap-1 text-red-500 hover:text-red-700 text-xs font-medium"
+                        disabled={revokingId !== null}
+                        className="inline-flex items-center gap-1 text-red-500 hover:text-red-700 text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <Trash2 className="h-3.5 w-3.5" /> Revoke
+                        <Trash2 className="h-3.5 w-3.5" /> {revokingId === s._id ? "Revoking…" : "Revoke"}
                       </button>
                     )}
                   </td>

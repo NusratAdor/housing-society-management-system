@@ -109,7 +109,7 @@ const Contact = () => {
           allowFullScreen
           loading="lazy"
           referrerPolicy="no-referrer-when-downgrade"
-          title="GOHS Location"
+          title={t("mapTitle")}
         />
       </div>
 

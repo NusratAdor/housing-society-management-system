@@ -24,23 +24,43 @@ import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ChevronRight, Users } from "lucide-react";
 import { useAppContext } from "../context/AppContext";
+import { useTranslation } from "react-i18next";
 import usePageTitle from "../hooks/usePageTitle";
 
+import { cloudinaryImage, IMG } from "../utils/cloudinary";
+
+// Section names = the Navbar's "About" menu labels (owner decision:
+// President / General Secretary / Advisory Committee / Former President /
+// Former Secretary / Executive Committee). The keys are the stored
+// category values and never change.
+const CATEGORY_NAV_KEY = {
+  chairman:               "aboutMenu.president",
+  generalSecretary:       "aboutMenu.generalSecretary",
+  adviser:                "aboutMenu.advisoryCommittee",
+  formerChairman:         "aboutMenu.formerPresident",
+  formerGeneralSecretary: "aboutMenu.formerSecretary",
+  executiveCommittee:     "aboutMenu.executiveCommittee",
+};
+
 const CATEGORY_CONFIG = {
-  chairman:                { label: "Chairman",                  layout: "single" },
-  generalSecretary:        { label: "General Secretary",         layout: "single" },
-  adviser:                 { label: "Advisers",                  layout: "grid"   },
-  formerChairman:          { label: "Former Chairmen",            layout: "grid"   },
-  formerGeneralSecretary:  { label: "Former General Secretaries",  layout: "grid"   },
-  executiveCommittee:      { label: "Executive Committee",         layout: "grid"   },
+  chairman:                { layout: "single" },
+  generalSecretary:        { layout: "single" },
+  adviser:                 { layout: "grid"   },
+  formerChairman:          { layout: "grid"   },
+  formerGeneralSecretary:  { layout: "grid"   },
+  executiveCommittee:      { layout: "grid"   },
 };
 
 const CommitteeSection = ({ category }) => {
   const { axios } = useAppContext();
   const navigate  = useNavigate();
   const config    = CATEGORY_CONFIG[category];
+  const { t }     = useTranslation("about");
+  const { t: tc } = useTranslation("common");
+  const { t: tn } = useTranslation("navbar");
+  const label     = config ? tn(CATEGORY_NAV_KEY[category]) : tc("breadcrumb.aboutUs");
 
-  usePageTitle(config?.label ?? "About Us");
+  usePageTitle(label);
 
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -65,26 +85,26 @@ const CommitteeSection = ({ category }) => {
 
       {/* Hero */}
       <div className="relative w-full overflow-hidden">
-        <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.png')] bg-cover bg-center" />
+        <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.webp')] bg-cover bg-center" />
         <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/55 to-black/75" />
 
         <div className="relative z-10 max-w-4xl mx-auto px-4 md:px-8 py-16 md:py-20 flex flex-col items-center text-center">
-          <nav aria-label="Breadcrumb" className="mb-5">
+          <nav aria-label={tc("breadcrumb.label")} className="mb-5">
             <ol className="flex items-center justify-center gap-1.5 text-base flex-wrap">
               <li>
                 <Link to="/" className="text-white/70 hover:text-white font-outfit font-medium transition-colors">
-                  Home
+                  {tc("breadcrumb.home")}
                 </Link>
               </li>
               <li className="flex items-center gap-1.5">
                 <ChevronRight className="h-3.5 w-3.5 text-white/40" strokeWidth={2} />
                 <Link to="/about-us" className="text-white/70 hover:text-white font-outfit font-medium transition-colors">
-                  About Us
+                  {tc("breadcrumb.aboutUs")}
                 </Link>
               </li>
               <li className="flex items-center gap-1.5">
                 <ChevronRight className="h-3.5 w-3.5 text-white/40" strokeWidth={2} />
-                <span className="text-emerald-400 font-outfit font-medium">{config?.label}</span>
+                <span className="text-emerald-400 font-outfit font-medium">{config ? label : null}</span>
               </li>
             </ol>
           </nav>
@@ -94,7 +114,7 @@ const CommitteeSection = ({ category }) => {
             animate={{ opacity: 1, y: 0 }}
             className="text-3xl md:text-4xl font-bold text-white leading-tight"
           >
-            {config?.label}
+            {config ? label : null}
           </motion.h1>
         </div>
       </div>
@@ -107,7 +127,7 @@ const CommitteeSection = ({ category }) => {
       ) : members.length === 0 ? (
         <div className="max-w-3xl mx-auto px-4 md:px-8 py-20 text-center">
           <Users className="h-10 w-10 text-gray-200 mx-auto mb-3" />
-          <p className="text-gray-400 font-outfit">No members listed yet.</p>
+          <p className="text-gray-400 font-outfit">{t("committee.empty")}</p>
         </div>
 
       ) : config?.layout === "single" ? (
@@ -128,7 +148,7 @@ const CommitteeSection = ({ category }) => {
                 <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 sm:gap-6 text-center sm:text-left">
                   <div className="w-28 h-28 sm:w-32 sm:h-32 shrink-0 rounded-full overflow-hidden border border-gray-100 bg-gray-50">
                     {member.photo ? (
-                      <img src={member.photo} alt={member.name} className="w-full h-full object-cover" />
+                      <img src={cloudinaryImage(member.photo, IMG.avatar)} alt={member.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center">
                         <Users className="h-10 w-10 text-gray-300" />
@@ -143,7 +163,7 @@ const CommitteeSection = ({ category }) => {
                     )}
                     {/* Org line — placeholder text, edit freely */}
                     <p className="text-gray-400 text-sm font-outfit mt-0.5">
-                      Government Officer's Housing Society
+                      {t("committee.orgLine")}
                     </p>
                   </div>
                 </div>
@@ -159,7 +179,7 @@ const CommitteeSection = ({ category }) => {
                     </p>
 
                     <div className="mt-7 text-sm text-gray-500 font-outfit">
-                      <p>Sincerely,</p>
+                      <p>{t("committee.sincerely")}</p>
                       <p className="font-semibold text-gray-800 mt-1">{member.name}</p>
                       <p>{member.designation}</p>
                     </div>
@@ -186,7 +206,7 @@ const CommitteeSection = ({ category }) => {
               >
                 <div className="w-24 h-24 rounded-full overflow-hidden border border-gray-100 bg-gray-50 mb-4">
                   {member.photo ? (
-                    <img src={member.photo} alt={member.name} className="w-full h-full object-cover" />
+                    <img src={cloudinaryImage(member.photo, IMG.avatar)} alt={member.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center">
                       <Users className="h-8 w-8 text-gray-300" />
@@ -205,7 +225,7 @@ const CommitteeSection = ({ category }) => {
                 )}
 
                 <span className="mt-4 text-sm font-medium text-emerald-600 hover:underline">
-                  Read more
+                  {t("committee.readMore")}
                 </span>
               </motion.div>
             ))}

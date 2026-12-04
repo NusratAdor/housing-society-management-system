@@ -27,5 +27,8 @@
   "servicesMenu": {
     "guestHouse": "গেস্ট হাউস",
     "utilityServices": "ইউটিলিটি সেবা"
-  }
+  },
+  "myMembership": "আমার সদস্যপদ",
+  "superAdmin": "সুপার অ্যাডমিন",
+  "switchWorkspace": "ওয়ার্কস্পেস পরিবর্তন"
 }

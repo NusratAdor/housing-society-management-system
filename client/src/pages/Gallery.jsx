@@ -30,6 +30,7 @@ const Gallery = () => {
   const { axios }  = useAppContext();
   const navigate   = useNavigate();
   const { t }      = useTranslation("gallery");
+  const { t: tc }  = useTranslation("common");
   usePageTitle(t("title"));
 
   const [items,   setItems]   = useState([]);
@@ -54,7 +55,7 @@ const Gallery = () => {
       {/* ── Hero banner — same pattern as Notices.jsx ────────────────────── */}
       <div className="relative w-full h-[260px] md:h-[300px] overflow-hidden">
         <div
-          className="absolute inset-0 bg-[url('/src/assets/heroImage6.png')]
+          className="absolute inset-0 bg-[url('/src/assets/heroImage6.webp')]
                      bg-cover bg-center"
         />
         <div className="absolute inset-0 bg-gradient-to-b
@@ -64,7 +65,7 @@ const Gallery = () => {
                         h-full flex flex-col items-center justify-center
                         text-center">
 
-          <nav aria-label="Breadcrumb" className="mb-4">
+          <nav aria-label={tc("breadcrumb.label")} className="mb-4">
             <ol className="flex items-center justify-center gap-1.5 text-base">
               <li>
                 <Link
@@ -72,7 +73,7 @@ const Gallery = () => {
                   className="text-white/70 hover:text-white
                              font-outfit font-medium transition-colors"
                 >
-                  Home
+                  {tc("breadcrumb.home")}
                 </Link>
               </li>
               <li className="flex items-center gap-1.5">
@@ -90,7 +91,7 @@ const Gallery = () => {
             transition={{ delay: 0.05 }}
             className="text-4xl md:text-5xl font-bold text-white mb-3"
           >
-            Community <span className="text-emerald-400">Gallery</span>
+            {tc("community")} <span className="text-emerald-400">{t("highlight")}</span>
           </motion.h1>
 
           <motion.p

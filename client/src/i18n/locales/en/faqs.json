@@ -8,7 +8,8 @@
     "charCount": "{{current}}/{{max}}",
     "toast": {
       "submitted": "Question submitted — admin will respond soon",
-      "tooLong": "Question must be under {{max}} characters"
+      "tooLong": "Question must be under {{max}} characters",
+      "failed": "Could not submit your question. Please try again."
     }
   },
   "pending": {
@@ -16,7 +17,8 @@
     "submitted": "Submitted {{date}}",
     "removeTitle": "Remove this question",
     "confirmRemove": "Remove this pending question?",
-    "toast": "Pending question removed"
+    "toast": "Pending question removed",
+    "toastFailed": "Could not remove the question. Please try again."
   },
   "answered": {
     "title": "Answered FAQs",
@@ -28,6 +30,7 @@
     "removeTitle": "Remove from your view",
     "confirmRemove": "Remove this FAQ from your view?",
     "remove": "Remove",
-    "toast": "FAQ removed"
+    "toast": "FAQ removed",
+    "toastFailed": "Could not remove the FAQ. Please try again."
   }
 }

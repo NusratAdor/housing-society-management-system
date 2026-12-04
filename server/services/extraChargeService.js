@@ -47,6 +47,15 @@ export const createExtraCharges = async ({
 }) => {
   let targetMembers;
 
+// label = " Lift Repair " → cleanLabel = "Lift Repair"
+// purpose = " Annual lift motor overhaul " → cleanPurpose = "Annual lift motor overhaul"
+// amount = 1500
+// dueDate = "2026-12-20"
+// targetType = "single"
+// memberIds = ["674a1100000000000000004b", "674a1100000000000000004b"] (duplicate ID দেওয়া হয়েছে!)
+// createdBy = "user_admin_01"
+
+
   if (targetType === "all") {
     targetMembers = await Member.find({ status: "active" })
       .select("_id clerkUserId name")
@@ -55,6 +64,10 @@ export const createExtraCharges = async ({
     const ids = [
       ...new Set((Array.isArray(memberIds) ? memberIds : []).map(String)),
     ];
+
+    // When targetType is "single" or "multiple", it creates ids by converting elements from the memberIds array using String() and removing duplicates with [...new Set(...)].
+
+    // ids = ["674a1100000000000000004b"]
 
     if (ids.length === 0) {
       throw businessError("memberIds is required for single and multiple targetType");
@@ -66,6 +79,8 @@ export const createExtraCharges = async ({
     targetMembers = await Member.find({ _id: { $in: ids }, status: "active" })
       .select("_id clerkUserId name")
       .lean();
+
+      // targetMembers = [{ _id: "674a1100000000000000004b", clerkUserId: "user_2abc987XYZ", name: "Nusrat Jahan" }]
 
     if (targetMembers.length !== ids.length) {
       throw businessError("One or more member IDs were not found");
@@ -94,12 +109,75 @@ export const createExtraCharges = async ({
     batchId,
   }));
 
+  // chargeDocuments = { _id: "674b22000000000000000099", member: "674a1100000000000000004b", label: "Lift Repair", purpose: "Annual lift motor overhaul", amount: 1500, dueDate: new Date("2026-12-20T00:00:00.000Z"), status: "Unpaid", createdBy: "user_admin_01", batchId: "b81c4e90-7a2d-4c1b-9e3f-112233445566" }
+
+
+  // if there are multiple user to charge, it will create multiple charges, then 
+
+//   chargeDocuments = [
+//   {
+//     member: ObjectId("674a1100000000000000004b"), // Nusrat Jahan (Flat 4B)
+//     label: "Lift Repair",
+//     purpose: "Annual lift motor overhaul",
+//     amount: 1500,
+//     dueDate: new Date("2026-12-20T00:00:00.000Z"),
+//     status: "Unpaid",
+//     createdBy: "user_admin_01",
+//     batchId: "b81c4e90-7a2d-4c1b-9e3f-112233445566",
+//   },
+//   {
+//     member: ObjectId("674a1100000000000000005c"), // Tariq Mahmud (Flat 5A)
+//     label: "Lift Repair",
+//     purpose: "Annual lift motor overhaul",
+//     amount: 1500,
+//     dueDate: new Date("2026-12-20T00:00:00.000Z"),
+//     status: "Unpaid",
+//     createdBy: "user_admin_01",
+//     batchId: "b81c4e90-7a2d-4c1b-9e3f-112233445566",
+//   },
+// ];
+
+
+
+
   // Charges and their required audit commit together.
   const charges = await runInTransactionWithRetry(async (session) => {
     const inserted = await ExtraCharge.insertMany(chargeDocuments, {
       session,
       ordered: true,
     });
+
+
+//     inserted = [
+//   {
+//     _id: ObjectId("674b22000000000000000099"),
+//     member: ObjectId("674a1100000000000000004b"),
+//     label: "Lift Repair",
+//     purpose: "Annual lift motor overhaul",
+//     amount: 1500,
+//     dueDate: 2026-12-20T00:00:00.000Z,
+//     status: "Unpaid",
+//     createdBy: "user_admin_01",
+//     batchId: "b81c4e90-7a2d-4c1b-9e3f-112233445566",
+//     createdAt: 2026-12-01T06:02:00.000Z,
+//     updatedAt: 2026-12-01T06:02:00.000Z,
+//     __v: 0,
+//   },
+//   {
+//     _id: ObjectId("674b22000000000000000100"),
+//     member: ObjectId("674a1100000000000000005c"),
+//     label: "Lift Repair",
+//     purpose: "Annual lift motor overhaul",
+//     amount: 1500,
+//     dueDate: 2026-12-20T00:00:00.000Z,
+//     status: "Unpaid",
+//     createdBy: "user_admin_01",
+//     batchId: "b81c4e90-7a2d-4c1b-9e3f-112233445566",
+//     createdAt: 2026-12-01T06:02:00.000Z,
+//     updatedAt: 2026-12-01T06:02:00.000Z,
+//     __v: 0,
+//   },
+// ];
 
     await writeAuditLog({
       action: "CHARGE_CREATED",
@@ -123,6 +201,8 @@ export const createExtraCharges = async ({
   });
 
   // After commit, best-effort: a notification failure must not undo a charge.
+  // Send post-commit notifications in a single batch (ordered: false so one row's
+// error/duplicate does not block other members); failures never roll back charges.
   try {
     const clerkByMember = new Map(
       targetMembers.map((m) => [String(m._id), m.clerkUserId]),
@@ -142,12 +222,21 @@ export const createExtraCharges = async ({
         })),
       { ordered: false },
     );
+
+    // Notification.insertMany(...) এর রিটার্ন ভ্যালু কোনো ভেরিয়েবলে রাখা হয়নি; DB-তে ২টি Notification document ইনসার্ট হয়—যার eventKey হয় "EXTRA_CHARGE:674b22000000000000000099" এবং "EXTRA_CHARGE:674b22000000000000000100"
+
   } catch (notificationError) {
     console.error("[ExtraCharge] Notifications failed:", notificationError.message);
   }
 
   return { created: charges.length, charges, batchId };
 };
+
+// {
+//   created: 2,
+//   charges: inserted,
+//   batchId: "b81c4e90-7a2d-4c1b-9e3f-112233445566",
+// }
 
 // ─── cancelExtraCharge ────────────────────────────────────────────────────────
 // "Cancelled" status, never deletion (a financial audit trail).
@@ -156,6 +245,9 @@ export const createExtraCharges = async ({
 //   - A charge inside a pending / verified / processing payment can't be
 //     cancelled; the admin must confirm or reject that payment first.
 
+
+// Marks an Unpaid extra charge as Cancelled (never deleted) if no in-flight
+// payment references it, audits the transition in-transaction, and notifies.
 export const cancelExtraCharge = async ({ chargeId, cancelReason, cancelledBy }) => {
   const reason =
     typeof cancelReason === "string" ? cancelReason.trim().slice(0, 500) : "";
@@ -183,6 +275,7 @@ export const cancelExtraCharge = async ({ chargeId, cancelReason, cancelledBy })
       );
     }
 
+    // Conditional status: "Unpaid" prevents overwriting a charge paid concurrently.
     const updated = await ExtraCharge.findOneAndUpdate(
       { _id: existing._id, status: "Unpaid" },
       {
@@ -221,7 +314,7 @@ export const cancelExtraCharge = async ({ chargeId, cancelReason, cancelledBy })
     return { charge: updated, memberDoc: member };
   });
 
-  // After commit, best-effort.
+  // Best-effort cancellation notification after transaction commit.
   try {
     if (memberDoc?.clerkUserId) {
       await Notification.create({
@@ -244,7 +337,7 @@ export const cancelExtraCharge = async ({ chargeId, cancelReason, cancelledBy })
 };
 
 // ─── getAllExtraCharges ────────────────────────────────────────────────────────
-
+// Returns paginated extra charges with optional status/batchId filters and total count.
 export const getAllExtraCharges = async ({
   status,
   batchId,
@@ -279,7 +372,7 @@ export const getAllExtraCharges = async ({
 
 // ─── getUnpaidExtraChargesForMember ──────────────────────────────────────────
 // Unchanged: unpaid extra charges, oldest first.
-
+// Returns paginated extra charges with optional status/batchId filters and total count.
 export const getUnpaidExtraChargesForMember = async (memberId) => {
   return ExtraCharge.find({
     member: new mongoose.Types.ObjectId(memberId),

@@ -28,5 +28,44 @@
   },
   "historyStrip": {
     "label": "১২ মাসের সারসংক্ষেপ"
+  },
+  "card": {
+    "greeting": {
+      "morning": "শুভ সকাল",
+      "afternoon": "শুভ অপরাহ্ন",
+      "evening": "শুভ সন্ধ্যা"
+    },
+    "fallbackName": "সদস্য",
+    "welcome": "জিওএমসিএস-এ স্বাগতম",
+    "memberId": "সদস্য নম্বর",
+    "plots": "প্লট",
+    "designation": "পদবি",
+    "stats": {
+      "newNotices": "নতুন নোটিস",
+      "viewAll": "সব দেখুন →",
+      "notifications": "নোটিফিকেশন",
+      "recentActivity": "সাম্প্রতিক কার্যক্রম",
+      "paymentStatus": "পেমেন্টের অবস্থা",
+      "paid": "পরিশোধিত",
+      "due": "বকেয়া",
+      "couldNotLoad": "লোড করা যায়নি",
+      "allClear": "সব পরিশোধিত ✓",
+      "outstanding": "{{amount}} বকেয়া",
+      "myQuestions": "আমার প্রশ্ন",
+      "pendingAnswers": "উত্তরের অপেক্ষায়"
+    },
+    "recentNotices": "সাম্প্রতিক নোটিস",
+    "viewAll": "সব দেখুন",
+    "noNotices": "এখনো কোনো নোটিস নেই",
+    "new": "নতুন",
+    "latestNotifications": "সর্বশেষ নোটিফিকেশন",
+    "noNotifications": "এখনো কোনো নোটিফিকেশন নেই",
+    "paymentOverview": "পেমেন্টের সারসংক্ষেপ",
+    "nextDue": "পরবর্তী বকেয়া",
+    "dueAmount": "বকেয়ার পরিমাণ",
+    "dueUnavailable": "— (লোড করা যায়নি)",
+    "dueAllClear": "৳0 — সব পরিশোধিত!",
+    "lastPayment": "সর্বশেষ পেমেন্ট",
+    "viewPaymentDetails": "পেমেন্টের বিস্তারিত দেখুন"
   }
 }

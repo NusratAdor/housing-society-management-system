@@ -16,15 +16,17 @@
 import { useTranslation } from "react-i18next";
 
 const LanguageToggle = () => {
-  const { i18n } = useTranslation();
-  const isEn = i18n.language === "en";
+  const { t, i18n } = useTranslation("common");
+  // resolvedLanguage is always "en" or "bn" (i18n.language can be a
+  // browser code such as "en-US").
+  const isEn = i18n.resolvedLanguage !== "bn";
 
   const toggleLang = () => i18n.changeLanguage(isEn ? "bn" : "en");
 
   return (
     <button
       onClick={toggleLang}
-      aria-label="Toggle language"
+      aria-label={t("a11y.toggleLanguage")}
       aria-pressed={!isEn}
       className="relative flex items-center w-[76px] h-8 rounded-full
         border border-current/25 bg-current/5 p-0.5

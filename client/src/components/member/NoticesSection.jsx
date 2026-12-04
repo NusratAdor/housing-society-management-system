@@ -27,6 +27,7 @@ import { useTranslation } from "react-i18next";
 import { useAppContext } from "../../context/AppContext";
 import { formatDate } from "../../utils/formatDate";
 
+import { cloudinaryImage, IMG } from "../../utils/cloudinary";
 // ─── Skeleton ─────────────────────────────────────────────────────────────────
 
 const NoticeSkeleton = () => (
@@ -182,7 +183,9 @@ function NoticeCard({ notice, index }) {
           <div className="flex-shrink-0 w-16 h-16 rounded-lg overflow-hidden
             border border-gray-100">
             <img
-              src={notice.image}
+              src={cloudinaryImage(notice.image, IMG.thumb)}
+              loading="lazy"
+              decoding="async"
               alt={notice.title}
               className="w-full h-full object-cover"
             />

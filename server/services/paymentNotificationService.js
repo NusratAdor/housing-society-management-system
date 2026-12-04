@@ -28,9 +28,9 @@ const MONTH_NAMES = [
   "December",
 ];
 
-const money = (n) => `৳${Number(n || 0).toLocaleString("en-US")}`;
-const monthLabel = (month, year) => `${MONTH_NAMES[month]} ${year}`;
-const pad = (n) => String(n).padStart(2, "0");
+const money = (n) => `৳${Number(n || 0).toLocaleString("en-US")}`;  // money(2500) → "৳2,500"
+const monthLabel = (month, year) => `${MONTH_NAMES[month]} ${year}`;  // monthLabel(12, 2026) → "December 2026"
+const pad = (n) => String(n).padStart(2, "0"); // pad(5) → "05", pad(12) → "12"
 
 export const createNotificationOnce = async ({
   eventKey,
@@ -38,6 +38,10 @@ export const createNotificationOnce = async ({
   clerkUserId = null,
   type = "Payment",
 }) => {
+
+  // eventKey = "MONTHLY_FEE_ADDED:2026-12", content = "Monthly maintenance fee of ৳2,500 has been added for December 2026. ...", clerkUserId = null, type = "Payment"
+
+
   try {
     return await Notification.create({
       type,
@@ -46,6 +50,10 @@ export const createNotificationOnce = async ({
       adminOnly: false,
       ...(eventKey ? { eventKey } : {}),
     });
+
+
+
+
   } catch (error) {
     if (error?.code === 11000) return null; // already notified for this event
     console.error("[Notification] create failed:", error.message);
@@ -54,7 +62,9 @@ export const createNotificationOnce = async ({
 };
 
 // Broadcast to every member (clerkUserId: null).
-export const notifyMonthlyFeeAdded = ({ month, year, fee }) =>
+export const notifyMonthlyFeeAdded = ({ month, year, fee }) =>  
+
+  // (month = 12, year = 2026, fee = 2500)
   createNotificationOnce({
     eventKey: `MONTHLY_FEE_ADDED:${year}-${pad(month)}`,
     content:
@@ -69,6 +79,9 @@ export const notifyFeeChanged = ({
   newFee,
   effectiveFrom,
 }) =>
+
+  // recordId = "fh_2026_12_01", previousFee = 2500, newFee = 3000, effectiveFrom = new Date("2026-12-01T00:00:00.000Z")
+  
   createNotificationOnce({
     eventKey: `FEE_CHANGED:${recordId}`,
     content:
@@ -85,6 +98,9 @@ export const notifyCreditApplied = ({
   amount,
   creditAfter,
 }) =>
+
+  // clerkUserId = "user_2abc987XYZ", chargeId = "chg_dec26_4b", month = 12, year = 2026, amount = 3000, creditAfter = 1500
+
   createNotificationOnce({
     clerkUserId,
     eventKey: `CREDIT_APPLIED:${chargeId}`,
@@ -101,6 +117,9 @@ export const notifyCreditShortfall = ({
   chargeAmount,
   available,
 }) =>
+
+  // clerkUserId = "user_2abc987XYZ", chargeId = "chg_dec26_4b", month = 12, year = 2026, chargeAmount = 3000, available = 1200
+
   createNotificationOnce({
     clerkUserId,
     eventKey: `CREDIT_SHORT:${chargeId}`,
@@ -108,6 +127,32 @@ export const notifyCreditShortfall = ({
       `Your credit (${money(available)}) does not fully cover the ${monthLabel(month, year)} ` +
       `fee (${money(chargeAmount)}). Pay the remaining ${money(chargeAmount - available)} ` +
       `to settle this month. Advance payments for later months open once it is settled.`,
+  });
+
+// Monthly due reminder, ONE per member per calendar month (FIX-E05).
+// The eventKey is what makes it safe to run twice: a second run, an overlapping
+// run or a catch-up run hits the unique index and creates nothing. It replaces
+// the old "same text + same day" lookup, which was not atomic and was defeated
+// whenever the amount changed between two runs.
+// `clerkUserId` MUST be a real member id: with a null id the notification would
+// be a broadcast to everyone (see createNotificationOnce), so callers skip
+// members that have none.
+export const notifyDueReminder = ({
+  clerkUserId,
+  memberId,
+  year,
+  month,
+  totalDue,
+}) =>
+
+  // clerkUserId = "user_2abc987XYZ", memberId = "65f0000000000000002345ab", year = 2026, month = 12, totalDue = 1200
+
+  createNotificationOnce({
+    clerkUserId,
+    eventKey: `DUE_REMINDER:${memberId}:${year}-${pad(month)}`,
+    content:
+      `Reminder: You have ${money(totalDue)} outstanding. ` +
+      `Please pay before month-end.`,
   });
 
 
@@ -121,6 +166,7 @@ export const notifyPaymentConfirmed = ({ clerkUserId, paymentId, statement }) =>
     applied = [], addedToCredit = 0, creditUsed = [],
     creditBefore = 0, creditBalance, totalDue,
   } = statement;
+
 
   const parts = [];
 

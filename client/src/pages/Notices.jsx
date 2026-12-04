@@ -63,6 +63,7 @@ const formatDisplayDate = (isoDateStr) => {
 const Notices = () => {
   const { axios, navigate } = useAppContext();
   const { t } = useTranslation("notices");
+  const { t: tc } = useTranslation("common");
   usePageTitle(t("title"));
 
   const [notices, setNotices] = useState([]);
@@ -147,7 +148,7 @@ const Notices = () => {
       {/* ── Hero banner ─────────────────────────────────────────────────── */}
       <div className="relative w-full h-[260px] md:h-[300px] overflow-hidden">
         <div
-          className="absolute inset-0 bg-[url('/src/assets/heroImage6.png')]
+          className="absolute inset-0 bg-[url('/src/assets/heroImage6.webp')]
                      bg-cover bg-center"
         />
         <div className="absolute inset-0 bg-gradient-to-b
@@ -161,7 +162,7 @@ const Notices = () => {
               Active crumb (current page) shown in emerald so it reads
               clearly as "you are here", matching the emerald highlight
               used in the heading below.                                 */}
-          <nav aria-label="Breadcrumb" className="mb-4">
+          <nav aria-label={tc("breadcrumb.label")} className="mb-4">
             <ol className="flex items-center justify-center gap-1.5 text-base">
               <li>
                 <Link
@@ -169,7 +170,7 @@ const Notices = () => {
                   className="text-white/70 hover:text-white
                              font-outfit font-medium transition-colors"
                 >
-                  Home
+                  {tc("breadcrumb.home")}
                 </Link>
               </li>
               <li className="flex items-center gap-1.5">
@@ -187,7 +188,7 @@ const Notices = () => {
             transition={{ delay: 0.05 }}
             className="text-4xl md:text-5xl font-bold text-white mb-3"
           >
-            Community <span className="text-emerald-400">Notices</span>
+            {tc("community")} <span className="text-emerald-400">{t("title")}</span>
           </motion.h1>
 
           <motion.p
@@ -196,7 +197,7 @@ const Notices = () => {
             transition={{ delay: 0.1 }}
             className="text-white/70 text-sm md:text-base max-w-lg mx-auto"
           >
-            A quick look at what's happening around your community.
+            {t("heroSubtitle")}
           </motion.p>
         </div>
       </div>
@@ -217,7 +218,7 @@ const Notices = () => {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search notices by title or keywords..."
+              placeholder={t("searchPlaceholder")}
               className="w-full pl-10 pr-4 py-2.5 text-sm
                         border border-gray-200 rounded-xl bg-gray-50
                         outline-none focus:ring-2 focus:ring-emerald-500/20
@@ -247,14 +248,14 @@ const Notices = () => {
             >
               <Calendar className="h-4 w-4 text-gray-400 flex-shrink-0" strokeWidth={2} />
               <span className={`text-sm truncate ${fromDate ? "text-gray-700" : "text-gray-400"}`}>
-                {fromDate ? formatDisplayDate(fromDate) : "Start date"}
+                {fromDate ? formatDisplayDate(fromDate) : t("filter.startDate")}
               </span>
               <input
                 ref={fromDateRef}
                 type="date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                aria-label="Start date"
+                aria-label={t("filter.startDate")}
                 tabIndex={-1}
                 className="absolute inset-0 w-full h-full opacity-0 pointer-events-none"
               />
@@ -268,14 +269,14 @@ const Notices = () => {
             >
               <Calendar className="h-4 w-4 text-gray-400 flex-shrink-0" strokeWidth={2} />
               <span className={`text-sm truncate ${toDate ? "text-gray-700" : "text-gray-400"}`}>
-                {toDate ? formatDisplayDate(toDate) : "End date"}
+                {toDate ? formatDisplayDate(toDate) : t("filter.endDate")}
               </span>
               <input
                 ref={toDateRef}
                 type="date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                aria-label="End date"
+                aria-label={t("filter.endDate")}
                 tabIndex={-1}
                 className="absolute inset-0 w-full h-full opacity-0 pointer-events-none"
               />
@@ -289,7 +290,7 @@ const Notices = () => {
                         px-3 py-2.5 rounded-xl hover:bg-gray-50
                         transition-colors whitespace-nowrap"
             >
-              Clear
+              {t("filter.clear")}
             </button>
           )}
         </div>

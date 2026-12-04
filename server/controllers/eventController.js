@@ -109,14 +109,23 @@ export const updateEvent = async (req, res) => {
     if (eventDate !== undefined)   existing.eventDate = eventDate;
     if (isPublished !== undefined) existing.isPublished = isPublished === "true" || isPublished === true;
 
+    // New image first, old image deleted only after the record is saved:
+    // a failed upload must not leave the event pointing at a deleted file.
+    const oldImageId = req.file ? existing.imagePublicId : null;
+    let newImageId = null;
     if (req.file) {
-      if (existing.imagePublicId) await deleteImage(existing.imagePublicId);
       const uploaded = await uploadImage(req.file, "housing-system/events");
       existing.image = uploaded.secure_url;
-      existing.imagePublicId = uploaded.public_id;
+      existing.imagePublicId = newImageId = uploaded.public_id;
     }
 
-    await existing.save();
+    try {
+      await existing.save();
+    } catch (saveError) {
+      await deleteImage(newImageId);
+      throw saveError;
+    }
+    await deleteImage(oldImageId);
     return res.json({ success: true, event: existing });
   } catch (error) {
     console.error("updateEvent error:", error.message);

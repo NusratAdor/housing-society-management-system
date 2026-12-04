@@ -17,10 +17,38 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { ChevronDown, LayoutDashboard } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { useAppContext } from "../context/AppContext";
+
+// Workspace names in the member's language on public/member pages. Inside
+// the Admin / Super Admin panels (English-only by decision) the English
+// labels from AppContext are kept.
+//   mode "solo"   → the only workspace  ("Dashboard")
+//   mode "switch" → one of several      ("My Membership")
+const NAV_KEYS = {
+  "super-admin": { solo: "superAdmin", switch: "superAdmin" },
+  admin: { solo: "adminPanel", switch: "adminPanel" },
+  member: { solo: "dashboard", switch: "myMembership" },
+};
+
+export function useWorkspaceLabel() {
+  const { t } = useTranslation("navbar");
+  const { pathname } = useLocation();
+  const inStaffPanel =
+    pathname.startsWith("/admin") || pathname.startsWith("/super-admin");
+
+  return (workspace, mode = "switch") => {
+    if (inStaffPanel) {
+      return mode === "solo" ? workspace.soloLabel : workspace.switchLabel;
+    }
+    const key = NAV_KEYS[workspace.key]?.[mode];
+    return key ? t(key) : workspace.switchLabel;
+  };
+}
 
 export default function WorkspaceSwitcher({ variant = "light" }) {
   const { availableWorkspaces } = useAppContext();
+  const workspaceLabel = useWorkspaceLabel();
   const navigate = useNavigate();
   const location = useLocation();
   const [open, setOpen] = useState(false);
@@ -67,7 +95,7 @@ export default function WorkspaceSwitcher({ variant = "light" }) {
         className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-sm font-medium transition-colors ${pillClass}`}
       >
         <LayoutDashboard className="h-4 w-4" />
-        {current.switchLabel}
+        {workspaceLabel(current)}
         <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
@@ -83,7 +111,7 @@ export default function WorkspaceSwitcher({ variant = "light" }) {
                   : "text-gray-700 hover:bg-gray-50"
               }`}
             >
-              {w.switchLabel}
+              {workspaceLabel(w)}
             </button>
           ))}
         </div>

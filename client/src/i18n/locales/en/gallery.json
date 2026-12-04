@@ -1,5 +1,12 @@
 {
   "title": "Community Gallery",
   "subtitle": "Explore moments from our society's events and activities.",
-  "empty": "No gallery items yet."
+  "empty": "No gallery items yet.",
+  "highlight": "Gallery",
+  "detail": {
+    "notFound": "Gallery item not found.",
+    "loadFailed": "Failed to load gallery item",
+    "loadError": "Error loading gallery item. Please try again.",
+    "postedOn": "Posted on {{date}}"
+  }
 }

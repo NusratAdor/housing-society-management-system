@@ -3,20 +3,12 @@
 # 🏘️ Housing Society Management System
 
 <p>
-A scalable full-stack housing society management platform built with the MERN stack, Clerk authentication, MongoDB, Socket.io, and Cloudinary.
+A production full-stack platform for a real housing society: member registration, dues and online payments, receipts, notices, events, gallery and a bilingual (Bangla / English) public website.
 </p>
 
 <p>
   <a href="https://gomcs.vercel.app/">
-    <img src="https://img.shields.io/badge/Live%20Demo-Visit-blue?style=for-the-badge&logo=vercel" alt="Live Demo">
-  </a>
-
-  <a href="https://github.com/NusratAdor/housing-society-management-system">
-    <img src="https://img.shields.io/badge/GitHub-Repository-black?style=for-the-badge&logo=github" alt="GitHub Repository">
-  </a>
-
-  <a href="./LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="License">
+    <img src="https://img.shields.io/badge/Live%20Site-Visit-blue?style=for-the-badge&logo=vercel" alt="Live Site">
   </a>
 </p>
 
@@ -24,224 +16,100 @@ A scalable full-stack housing society management platform built with the MERN st
 
 ---
 
-## 🌐 Live Demo
-
-🔗 **https://gomcs.vercel.app/**
-
----
-
 ## ✨ Features
 
-### 👥 Member Experience
-- Secure authentication using Clerk
-- Member profile creation after sign-up
-- Personalized member dashboard
-- View payment history and payment status
-- Society notices and announcements
-- In-app notifications system
-- FAQ and support section
-- Responsive and user-friendly interface
+### 👥 Members
+- Sign in with Clerk (Google or email + password)
+- Registration only against a pre-provisioned membership seat
+- Dashboard: dues, payment history, advance credit, receipts (PDF)
+- Online payment with SSLCommerz
+- Notices, events, gallery, FAQ / ask a question
+- In-app notifications and email notifications
+- Bangla / English interface, mobile-first design
 
-### 🛠️ Admin Dashboard
-- Manage society members
-- Create, update, and delete notices
-- Manage FAQ entries
-- Manage gallery and uploaded images
-- Review and monitor payment records
-- Role-based admin controls
+### 🛠️ Admin
+- Member and seat management (CSV import)
+- Monthly fees with full fee history, extra charges
+- Payment review: confirm or reject, receipts generated server-side
+- Reports: PDF and CSV (collection, outstanding, member statements)
+- Admin approval with confirmation steps and audit log
 
-### 🔔 Real-Time & Security Features
-- Real-time updates using Socket.io
-- Protected member and admin routes
-- API rate limiting for security
-- Scheduled reminder jobs using node-cron
-- Cloudinary image upload integration
+### 🗂️ Staff roles
+- **Super Admin:** invites and revokes staff accounts
+- **Content Manager:** notices, gallery, announcements and FAQs only
 
-### 📱 Modern UI/UX
-- Fully responsive design
-- Smooth animations and transitions
-- Mobile-friendly dashboard experience
-- Clean and modern UI using Tailwind CSS
-
----
-
-## 🔌 Backend & API Features
-
-- RESTful API architecture
-- Modular controller-based backend structure
-- Clerk authentication middleware
-- Role-based access control
-- MongoDB schema modeling with Mongoose
-- Real-time communication with Socket.io
-- Secure API middleware configuration
-- Centralized backend error handling
-
----
-
-## 💡 Why I Built This
-
-I built this platform to explore how modern housing society applications manage member systems, secure authentication, real-time communication, role-based dashboards, payment tracking, and scalable MERN stack architecture.
+### 🔒 Reliability & security
+- Every permission enforced on the server (frontend checks are UX only)
+- Money logic only on the backend, inside MongoDB transactions
+- Idempotent payment callbacks (IPN + redirect) and email sending
+- Append-only audit log for critical operations
+- Per-user rate limiting, Helmet, upload content verification
+- Scheduled jobs for monthly dues and reminder emails (Asia/Dhaka time)
 
 ---
 
 ## 🛠️ Tech Stack
 
-### Frontend
-
-| Technology | Purpose |
+| Layer | Technology |
 |---|---|
-| React.js | Frontend framework |
-| Vite | Fast frontend tooling |
-| Tailwind CSS | Styling |
-| Clerk | Authentication & user management |
-| React Router DOM | Routing |
-| Framer Motion | Animations |
-| Axios | API requests |
-| i18next | Localization |
-| Socket.io Client | Real-time updates |
-
-### Backend
-
-| Technology | Purpose |
-|---|---|
-| Node.js | Backend runtime |
-| Express.js | REST API server |
-| MongoDB | NoSQL database |
-| Mongoose | Database modeling |
-| Clerk Express SDK | Authentication middleware |
-| Socket.io | Real-time communication |
-| Cloudinary | Image uploads |
-| Nodemailer | Email notifications |
-| node-cron | Scheduled jobs |
-| Helmet | API security |
-| express-rate-limit | Rate limiting |
-
-### Infrastructure & Services
-
-| Technology | Purpose |
-|---|---|
-| Vercel / Render | Deployment |
-| MongoDB Atlas | Cloud database |
-| Clerk | Authentication platform |
-| Cloudinary | Media storage |
-| SSLCommerz | Payment integration |
-
----
-
-## 📸 Screenshots
-
-### Homepage
-![Homepage](./screenshots/homepage-en.png)
-
-### Homepage-Bangla
-![Homepage-Bangla](./screenshots/homepage.png)
-
-### Member Dashboard
-![Member Dashboard](./screenshots/member-dashboard.png)
-
-### Admin Panel
-![Admin Panel](./screenshots/admin-panel.png)
-
-### Manage Members
-![Manage Members](./screenshots/manage-members.png)
-
-### FAQ
-![FAQ](./screenshots/FAQ.png)
+| Frontend | React, Vite, Tailwind CSS, React Router, Clerk React, Axios, i18next, Framer Motion |
+| Backend | Node.js, Express, Mongoose, Clerk Express, node-cron, Helmet, express-rate-limit |
+| Database | MongoDB Atlas |
+| Media | Cloudinary (images), Supabase Storage (notice PDFs) |
+| Email | Resend |
+| Payments | SSLCommerz |
+| Hosting | Vercel (frontend), VPS with Coolify (backend) |
 
 ---
 
 ## ⚙️ Getting Started
 
 ### Prerequisites
-
 - Node.js 18+
-- MongoDB Atlas or local MongoDB
-- Clerk account
-- Cloudinary account
-- SSLCommerz account (optional)
+- MongoDB Atlas (a replica set is required for transactions)
+- Clerk, Cloudinary, Supabase, Resend and SSLCommerz (sandbox) accounts
 
----
-
-### 1. Clone the repository
+### 1. Clone
 
 ```bash
 git clone https://github.com/NusratAdor/housing-society-management-system.git
-cd YOUR-REPOSITORY
+cd housing-society-management-system
 ```
 
----
-
-### 2. Install dependencies
+### 2. Install
 
 ```bash
-# Install backend dependencies
-cd server
-npm install
-
-# Install frontend dependencies
-cd ../client
-npm install
+cd server && npm install
+cd ../client && npm install
 ```
 
----
+### 3. Environment variables
 
-### 3. Configure environment variables
+Copy the variable names from [`.env.example`](./.env.example) into
+`server/.env` and `client/.env`, then fill in your own values.
+Never commit `.env` files.
 
-Create a `.env` file inside the `server/` directory:
-
-```env
-PORT=5000
-
-# Database
-MONGODB_URI=
-
-# Clerk
-CLERK_PUBLISHABLE_KEY=
-CLERK_SECRET_KEY=
-CLERK_WEBHOOK_SECRET=
-
-# Cloudinary
-CLOUDINARY_CLOUD_NAME=
-CLOUDINARY_API_KEY=
-CLOUDINARY_API_SECRET=
-
-# SSLCommerz
-SSL_STORE_ID=
-SSL_STORE_PASSWORD=
-
-# Email
-EMAIL_USER=
-EMAIL_PASS=
-```
-
-Create a `.env` file inside the `client/` directory:
-
-```env
-VITE_CLERK_PUBLISHABLE_KEY=
-VITE_API_URL=http://localhost:5000
-```
-
----
-
-### 4. Run the development servers
+### 4. Run
 
 ```bash
-# Backend
+# Backend (http://localhost:5000)
 cd server
 npm run server
-```
 
-```bash
-# Frontend
+# Frontend (http://localhost:5173)
 cd client
 npm run dev
 ```
 
-Application runs at:
+### 5. First-time setup (empty database)
 
-```txt
-Frontend: http://localhost:5173
-Backend: http://localhost:5000
+```bash
+cd server
+node scripts/seedSuperAdmin.js <email>
+node scripts/seedInitialFee.js <monthlyFee>
+node scripts/seedAdmin.js <membershipNo> <phone> <paidThroughMonth YYYY-MM>
+# the founding admin signs up on the site, then:
+node scripts/promoteAdmin.js <membershipNo>
 ```
 
 ---
@@ -250,109 +118,60 @@ Backend: http://localhost:5000
 
 ```txt
 housing-society-management-system/
-├── client/                     # React frontend
-│   ├── public/
-│   ├── src/
-│   │   ├── assets/             # Static assets
-│   │   ├── components/         # Reusable UI components
-│   │   ├── context/            # App state and auth helpers
-│   │   ├── i18n/               # Localization setup
-│   │   ├── pages/              # Route-level pages
-│   │   ├── routes/             # Route configuration
-│   │   └── utils/              # Utility functions
-│   └── package.json
+├── client/                 # React frontend
+│   └── src/
+│       ├── components/     # UI components
+│       ├── context/        # App state (auth, profile, workspaces)
+│       ├── hooks/
+│       ├── i18n/           # Bangla / English translations
+│       ├── layouts/
+│       ├── pages/          # Public, member, admin, super-admin pages
+│       └── utils/
 │
-├── server/                     # Express backend
-│   ├── configs/                # DB and service configuration
-│   ├── controllers/            # Route handlers
-│   ├── middleware/             # Auth and upload middleware
-│   ├── models/                 # Mongoose schemas
-│   ├── routes/                 # API routes
-│   ├── services/               # Business logic helpers
-│   ├── jobs/                   # Scheduled tasks
-│   ├── utils/                  # Utility functions
-│   └── server.js               # Backend entry point
+├── server/                 # Express backend
+│   ├── configs/            # DB and service configuration
+│   ├── constants/
+│   ├── controllers/        # Thin request handlers
+│   ├── jobs/               # Scheduled jobs
+│   ├── middleware/         # Auth, roles, uploads, errors
+│   ├── models/             # Mongoose schemas
+│   ├── routes/
+│   ├── scripts/            # First-time setup scripts
+│   ├── services/           # Business logic, transactions, audits
+│   ├── utils/
+│   └── server.js
 │
-├── screenshots/                # README screenshots
 ├── .env.example
-├── README.md
-└── package.json
+└── README.md
 ```
 
 ---
 
-## 🔄 Application Flow
+## 🏗️ Architecture
 
 ```txt
-User Authentication (Clerk)
-            ↓
-Create Member Profile
-            ↓
-Access Member Dashboard
-            ↓
-View Notices, Payments & Notifications
+React (Vercel) ──► Express API (VPS) ──► MongoDB Atlas
+      │                  │
+   Clerk (auth) ◄────────┤ verifies every request
+                         ├──► Cloudinary / Supabase (files)
+                         ├──► Resend (email queue)
+                         └──► SSLCommerz (payments, verified server-side)
 
-Admin Authentication
-            ↓
-Access Admin Panel
-            ↓
-Manage Members, Notices & Gallery
+routes → middleware (auth, roles) → controllers → services → models
 ```
-
----
-
-## 🏗️ Architecture Overview
-
-```txt
-React Frontend
-      ↓
-REST API (Express.js)
-      ↓
-MongoDB Database
-
-Clerk Authentication
-      ↓
-Protected Routes & Role Access
-
-Socket.io
-      ↓
-Real-time Notifications & Updates
-```
-
----
-
-## ☁️ Deployment
-
-- Frontend deployed on Vercel
-- Backend hosted on Render / Railway
-- MongoDB database hosted on MongoDB Atlas
-- Authentication handled by Clerk
-- Images hosted on Cloudinary
-- Payment integration powered by SSLCommerz
-
----
-
-## 🚀 Future Improvements
-
-- [ ] Online maintenance payment gateway
-- [ ] Push notifications
 
 ---
 
 ## 👩‍💻 Author
 
-**Nusrat Ador**  
-📧 [nusratjahan141462@gmail.com](mailto:nusratjahan141462@gmail.com)  
+**Nusrat Jahan (Ador)**
+📧 [nusratjahan141462@gmail.com](mailto:nusratjahan141462@gmail.com)
 🔗 GitHub: https://github.com/NusratAdor
-
----
-
-## 🚀 Future Goals
-
-This project is continuously evolving with improvements focused on real-time communication, scalable MERN architecture, secure member management, and production-grade housing society solutions.
 
 ---
 
 ## 📜 License
 
-This project is licensed under the MIT License.
+Copyright © 2026 Nusrat Jahan. All rights reserved.
+This code is shared for viewing only. It may not be copied, modified or
+used without written permission.

@@ -34,8 +34,11 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 
 import { useAppContext } from "../../context/AppContext";
+import { formatAmount } from "../../utils/formatMoney";
 import { normalizePhone, isValidPhone } from "../../utils/phoneUtils";
 import usePageTitle from "../../hooks/usePageTitle";
+import ConfirmActionDialog from "../../components/admin/ConfirmActionDialog";
+import { logApiError } from "../../utils/apiError";
 
 const PLOT_SIZES = [6.5, 7, 9, 10, 13];
 
@@ -74,7 +77,7 @@ const buildEditForm = (member) => ({
 });
 
 const formatCurrency = (amount = 0) =>
-  `৳${Number(amount || 0).toLocaleString()}`;
+  `৳${formatAmount(amount || 0)}`;
 
 const getMemberPlotSizes = (member) => {
   if (!Array.isArray(member?.plots)) return [];
@@ -181,6 +184,10 @@ const ManageMembers = () => {
 
   const [demotionTarget, setDemotionTarget] = useState(null);
   const [demoting, setDemoting] = useState(false);
+  // FE-FIX-023: granting admin power gets the same confirm step as
+  // demote/remove, and cannot be sent twice.
+  const [approveTarget, setApproveTarget] = useState(null);
+  const [approving, setApproving] = useState(false);
 
   const [openDuePopover, setOpenDuePopover] = useState(null);
   const [duePopoverPos, setDuePopoverPos] = useState(null);
@@ -246,7 +253,7 @@ const ManageMembers = () => {
         setDueByMemberId({});
       }
     } catch (err) {
-      console.error("ManageMembers fetch error:", err);
+      logApiError("ManageMembers fetch error:", err);
 
       const status = err?.response?.status;
 
@@ -675,7 +682,7 @@ const ManageMembers = () => {
 
       closeEdit();
     } catch (err) {
-      console.error("Update member error:", err);
+      logApiError("Update member error:", err);
 
       toast.error(err?.response?.data?.message || "Failed to update member.");
     } finally {
@@ -741,7 +748,7 @@ const ManageMembers = () => {
 
       setConfirmRemove(null);
     } catch (err) {
-      console.error("Remove member error:", err);
+      logApiError("Remove member error:", err);
 
       toast.error(err?.response?.data?.message || "Failed to remove member.");
     } finally {
@@ -756,6 +763,8 @@ const ManageMembers = () => {
    */
 
   const handleApproveAdmin = async (member) => {
+    if (!member || approving) return;
+    setApproving(true);
     try {
       const token = await getToken();
 
@@ -792,8 +801,11 @@ const ManageMembers = () => {
       );
 
       toast.success(`${member.name} is now an administrator.`);
+      setApproveTarget(null);
     } catch (err) {
       toast.error(err?.response?.data?.message || "Failed to approve request.");
+    } finally {
+      setApproving(false);
     }
   };
 
@@ -898,7 +910,7 @@ const ManageMembers = () => {
 
       setDemotionTarget(null);
     } catch (err) {
-      console.error("Demote member error:", err);
+      logApiError("Demote member error:", err);
 
       toast.error(
         err?.response?.data?.message || "Failed to demote administrator.",
@@ -1291,7 +1303,7 @@ const ManageMembers = () => {
                                           </span>
 
                                           <span className="font-semibold text-slate-800">
-                                            ৳{due.monthlyDue.toLocaleString()}
+                                            ৳{formatAmount(due.monthlyDue)}
                                           </span>
                                         </div>
 
@@ -1301,7 +1313,7 @@ const ManageMembers = () => {
                                           </span>
 
                                           <span className="font-semibold text-slate-800">
-                                            ৳{due.extraDue.toLocaleString()}
+                                            ৳{formatAmount(due.extraDue)}
                                           </span>
                                         </div>
 
@@ -1311,7 +1323,7 @@ const ManageMembers = () => {
                                           </span>
 
                                           <span className="font-bold text-red-600">
-                                            ৳{due.totalDue.toLocaleString()}
+                                            ৳{formatAmount(due.totalDue)}
                                           </span>
                                         </div>
                                       </div>
@@ -1349,7 +1361,7 @@ const ManageMembers = () => {
                               <div className="flex items-center gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => handleApproveAdmin(member)}
+                                  onClick={() => setApproveTarget(member)}
                                   className="text-xs font-semibold text-emerald-700 hover:text-emerald-800"
                                 >
                                   Approve
@@ -2194,6 +2206,22 @@ const ManageMembers = () => {
           </div>
         )}
       </AnimatePresence>
+
+      <ConfirmActionDialog
+        open={!!approveTarget}
+        title="Make this member an administrator?"
+        description={
+          <p>
+            <strong>{approveTarget?.name}</strong> (membership no.{" "}
+            {approveTarget?.membershipNo}) will get full access to the Admin
+            Panel, including payments and member records.
+          </p>
+        }
+        confirmLabel="Approve admin"
+        busy={approving}
+        onConfirm={() => handleApproveAdmin(approveTarget)}
+        onCancel={() => setApproveTarget(null)}
+      />
     </>
   );
 };

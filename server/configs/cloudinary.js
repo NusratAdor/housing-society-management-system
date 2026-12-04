@@ -1,6 +1,9 @@
 import { v2 as cloudinary } from "cloudinary";
 
-const connectCloudinary = async () => {
+// Synchronous on purpose: server.js calls it without await. As an async
+// function a missing env var became an unhandled promise rejection instead
+// of a clear startup error.
+const connectCloudinary = () => {
   const requiredEnv = [
     "CLOUDINARY_CLOUD_NAME",
     "CLOUDINARY_API_KEY",
@@ -20,7 +23,7 @@ const connectCloudinary = async () => {
     secure: true,
   });
 
-  console.log("✅ Cloudinary Connected");
+  console.log("✅ Cloudinary configured");
 };
 
 export default connectCloudinary;

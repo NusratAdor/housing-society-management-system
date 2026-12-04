@@ -50,6 +50,13 @@ export const validatePaymentSelection = async ({
   selectedExtraIds = [],
   advanceAmount = 0,
 }) => {
+
+// memberId: "m_901" ( will be ObjectId)
+// selectedMonthlyIds: ["m_aug", "m_sep"] (default [])
+// selectedExtraIds: ["e_gate"] (default [])
+// advanceAmount: 200 (default 0)
+
+
   // ── Advance amount: strict numeric validation ──────────────────────────
   if (
     advanceAmount !== undefined &&
@@ -83,11 +90,20 @@ export const validatePaymentSelection = async ({
       getMemberCreditBalance(memberId),
     ]);
 
+    // let's say existingCredit = 800
+    // let's say newestCharge = { month: 10, year: 2026 }
+
     const { capacity } = await getPrepayPlan({
       newestCharge,
       creditBalance: existingCredit,
     });
 
+
+    // { newestCharge: { month: 10, year: 2026 }, creditBalance: 2800 }
+
+    // capacity = 3000
+
+// if advanceAmt = 500 then 2800 + 500 = 3300 > 3000 then throw error
     if (existingCredit + advanceAmt > capacity) {
       throw new Error(
         `Prepaid credit cannot exceed ${MAX_PREPAY_MONTHS} months of fees`,
@@ -96,6 +112,10 @@ export const validatePaymentSelection = async ({
   }
 
   // ── Reject duplicate IDs outright — financial input, no ambiguity allowed
+
+  // if selectedMonthlyIds = ["m_sep", "m_oct", "m_sep"] then throw error because duplicate ID. 
+  // Set -> size = 2 and length = 3 so, 2 != 3 then throw error
+
   if (
     new Set(selectedMonthlyIds.map(String)).size !== selectedMonthlyIds.length
   ) {
@@ -104,6 +124,7 @@ export const validatePaymentSelection = async ({
   if (new Set(selectedExtraIds.map(String)).size !== selectedExtraIds.length) {
     throw new Error("Duplicate extra charge selected");
   }
+
 
   const hasChargeSelection =
     selectedMonthlyIds.length > 0 || selectedExtraIds.length > 0;
@@ -116,12 +137,24 @@ export const validatePaymentSelection = async ({
 
   const memberObjectId = new mongoose.Types.ObjectId(memberId);
 
+  // All unpaid monthly charges for this member sorted by year and month (oldest first)
+
+
   const allUnpaidMonthly = await MonthlyCharge.find({
     member: memberObjectId,
     status: "Unpaid",
   })
     .sort({ year: 1, month: 1 })
     .lean();
+
+
+    // allUnpaidMonthly = [
+//   { _id: "m_aug", month: 8, year: 2026, amount: 500, status: "Unpaid" },
+//   { _id: "m_sep", month: 9, year: 2026, amount: 500, status: "Unpaid" },
+//   { _id: "m_oct", month: 10, year: 2026, amount: 500, status: "Unpaid" }
+// ] 
+
+
 
   // ── Validate monthly charge selection ────────────────────────────────
   let selectedMonthly = [];
@@ -134,9 +167,14 @@ export const validatePaymentSelection = async ({
     }
 
     const selectedSet = new Set(selectedMonthlyIds.map(String));
+    // Set(2) { "m_aug", "m_sep" }
 
     for (let i = 0; i < selectedMonthlyIds.length; i++) {
       const expectedCharge = allUnpaidMonthly[i];
+
+      // i = 0; expectedCharge = { _id: "m_aug", month: 8, year: 2026, amount: 500 }।
+
+      // i = 1; expectedCharge = { _id: "m_sep", month: 9, year: 2026, amount: 500 }।
 
       if (!expectedCharge) {
         throw new Error("Invalid monthly charge selection: index out of range");
@@ -170,6 +208,8 @@ export const validatePaymentSelection = async ({
         .slice(0, selectedMonthlyIds.length)
         .map((c) => String(c._id)),
     );
+    // validIds = Set(2) { "m_aug", "m_sep" }
+
     for (const id of selectedMonthlyIds) {
       if (!validIds.has(String(id))) {
         throw new Error(
@@ -179,6 +219,12 @@ export const validatePaymentSelection = async ({
     }
 
     selectedMonthly = allUnpaidMonthly.slice(0, selectedMonthlyIds.length);
+
+  //    [ 
+  //   { _id: "m_aug", month: 8, year: 2026, amount: 500, ... }, 
+  //   { _id: "m_sep", month: 9, year: 2026, amount: 500, ... } 
+  // ]
+
   }
 
 
@@ -194,14 +240,36 @@ export const validatePaymentSelection = async ({
   // While a month stays unpaid after this payment, the ONLY advance allowed is
   // the exact amount that completes the oldest such month (fee − credit held).
   // Selection is by charge id, so it does not depend on selection order.
+
+  // let's say
+  //allUnpaidMonthly = [
+  // { _id: "m_aug", month: 8, year: 2026, amount: 500 } (August 2026)
+  // { _id: "m_sep", month: 9, year: 2026, amount: 500 } (September 2026)
+  // { _id: "m_oct", month: 10, year: 2026, amount: 1000 } (October 2026 fee is increased to 1000)
+  // ]
+
+  // existingCredit = 800
+  // advanceAmt = 200
+
   const selectedMonthlySet = new Set(selectedMonthly.map((c) => String(c._id)));
+
+  // Set(2) { "m_aug", "m_sep" }
+
   const stillUnpaid = allUnpaidMonthly.filter(
     (charge) => !selectedMonthlySet.has(String(charge._id)),
   );
 
+  // stillUnpaid = [ { _id: "m_oct", month: 10, year: 2026, amount: 1000 } ]
+
   if (advanceAmt > 0 && stillUnpaid.length > 0) {
     const oldest = stillUnpaid[0];
+    // oldest = { _id: "m_oct", month: 10, year: 2026, amount: 1000 }
+
     const need = Math.max(0, oldest.amount - existingCredit);
+    
+    // need = 1000 - 800 = 200
+
+    // if existingCredit = 1200, 1000 - 1200 = -200 then Math.max(0, -200) = 0
 
         if (need === 0) {
       // Credit already covers this month: apply it NOW rather than making the
@@ -223,7 +291,14 @@ export const validatePaymentSelection = async ({
           `৳${need.toLocaleString()}. Further advance payments unlock once it is settled.`,
       );
     }
+    // if advanceAmt = 200 and need = 200 then Math.abs(200 - 200) = 0 
+
+    // but if advanceAmt = 200 and need = 100 then Math.abs(200 - 100) = 100 > 0.01 then throw error message 
+
+    //"Complete October 2026 first by paying exactly ৳200. Further advance payments unlock once it is settled."
   }
+
+  
 
   // NOTE: the old "advanceAmt > 0 requires all unpaid months cleared"
   // check has been intentionally removed — see file header comment.
@@ -241,6 +316,8 @@ export const validatePaymentSelection = async ({
       member: memberObjectId,
       status: "Unpaid",
     }).lean();
+
+    // selectedExtra = [ { _id: "e_gate", member: "m_901", title: "Gate Repair", amount: 200, status: "Unpaid" } ]
 
     if (selectedExtra.length !== selectedExtraIds.length) {
       const foundIds = new Set(selectedExtra.map((c) => String(c._id)));
@@ -261,12 +338,22 @@ export const validatePaymentSelection = async ({
   for (const charge of selectedExtra) {
     extraChargeAmounts[String(charge._id)] = charge.amount;
   }
+  // extraChargeAmounts = { "e_gate": 200 }
+
 
   // ── Compute verified total from database records ────────────────────────
   const totalAmount =
     selectedMonthly.reduce((sum, c) => sum + c.amount, 0) +
     Object.values(extraChargeAmounts).reduce((sum, amt) => sum + amt, 0) +
     advanceAmt;
+
+// Monthly Charge -> (selectedMonthly): 500 (Aug) + 500 (Sep) = 1000
+
+// Extra Charge (extraChargeAmounts): 200
+
+// advance (advanceAmt): 200
+
+// মোট totalAmount = 1000 + 200 + 200 = 1400
 
   if (totalAmount < 1) {
     throw new Error("Computed payment amount must be at least 1 BDT");
@@ -280,3 +367,17 @@ export const validatePaymentSelection = async ({
     advanceAmount: advanceAmt,
   };
 };
+
+
+// {
+//   totalAmount: 1400,
+//   selectedMonthly: [
+//     { _id: "m_aug", month: 8, year: 2026, amount: 500, status: "Unpaid" },
+//     { _id: "m_sep", month: 9, year: 2026, amount: 500, status: "Unpaid" }
+//   ],
+//   selectedExtra: [
+//     { _id: "e_gate", amount: 200, status: "Unpaid" }
+//   ],
+//   extraChargeAmounts: { "e_gate": 200 },
+//   advanceAmount: 200
+// }

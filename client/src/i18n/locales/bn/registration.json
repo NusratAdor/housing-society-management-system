@@ -1,0 +1,60 @@
+{
+  "pageTitle": "প্রোফাইল তৈরি",
+  "loading": "প্রোফাইল লোড হচ্ছে...",
+  "title": "আপনার সদস্য প্রোফাইল তৈরি করুন",
+  "subtitle": "আপনার সদস্যপদ নিবন্ধনের সাথে সংশ্লিষ্ট তথ্য দিন।",
+  "sections": {
+    "personal": "ব্যক্তিগত তথ্য",
+    "address": "ঠিকানা",
+    "plots": "প্লটের তথ্য",
+    "plotsHint": "এই সদস্যপদের সাথে যুক্ত সব প্লট যোগ করুন।",
+    "nominee": "নমিনির তথ্য"
+  },
+  "fields": {
+    "name": "পূর্ণ নাম",
+    "phone": "ফোন নম্বর",
+    "phoneHint": "প্রয়োজনে আন্তর্জাতিক ফরম্যাট ব্যবহার করুন।",
+    "designation": "পদবি",
+    "membershipNo": "সদস্য নম্বর",
+    "permanentAddress": "স্থায়ী ঠিকানা",
+    "presentAddress": "বর্তমান ঠিকানা",
+    "plotNo": "প্লট নম্বর",
+    "plotSize": "প্লটের আকার",
+    "nomineeName": "নমিনির নাম",
+    "nomineePhone": "নমিনির যোগাযোগ নম্বর",
+    "nomineeEmail": "নমিনির ইমেইল"
+  },
+  "plot": {
+    "add": "+ প্লট যোগ করুন",
+    "selectSize": "প্লটের আকার নির্বাচন করুন",
+    "remove": "প্লট সরান",
+    "numberLabel": "প্লট {{n}}-এর নম্বর",
+    "sizeLabel": "প্লট {{n}}-এর আকার",
+    "removeLabel": "প্লট {{n}} সরান"
+  },
+  "actions": {
+    "create": "প্রোফাইল তৈরি করুন",
+    "creating": "প্রোফাইল তৈরি হচ্ছে..."
+  },
+  "errors": {
+    "nameRequired": "পূর্ণ নাম আবশ্যক",
+    "phoneInvalid": "সঠিক ফোন নম্বর লিখুন",
+    "designationRequired": "পদবি আবশ্যক",
+    "permanentAddressRequired": "স্থায়ী ঠিকানা আবশ্যক",
+    "presentAddressRequired": "বর্তমান ঠিকানা আবশ্যক",
+    "membershipNoRequired": "সদস্য নম্বর আবশ্যক",
+    "membershipNoDigits": "সদস্য নম্বরে শুধু অঙ্ক থাকবে",
+    "plotsRequired": "অন্তত একটি প্লট আবশ্যক",
+    "plotNoRequired": "প্লট নম্বর আবশ্যক",
+    "plotSizeInvalid": "সঠিক প্লটের আকার নির্বাচন করুন",
+    "nomineeNameRequired": "নমিনির নাম আবশ্যক",
+    "nomineePhoneInvalid": "নমিনির সঠিক ফোন নম্বর লিখুন",
+    "nomineeEmailInvalid": "নমিনির সঠিক ইমেইল লিখুন"
+  },
+  "toast": {
+    "fixFields": "হাইলাইট করা তথ্যগুলো ঠিক করুন",
+    "createFailed": "প্রোফাইল তৈরি করা যায়নি",
+    "created": "প্রোফাইল সফলভাবে তৈরি হয়েছে!",
+    "error": "প্রোফাইল তৈরিতে সমস্যা হয়েছে"
+  }
+}

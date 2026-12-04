@@ -7,6 +7,13 @@
 //
 // CHANGE (this pass): added the "home" namespace (all homepage section
 // copy) and a languageChanged listener that keeps <html lang> in sync.
+//
+// AUDIT Batch 8 (2026-12-04): new namespaces for the public + member
+// routes — common (shared UI: footer, 404, notifications, error screens),
+// registration (CreateProfile), events, about, services. Admin pages are
+// English-only by decision. Content typed by staff (notices, events,
+// gallery, committee messages) is never translated. Missing Bangla keys
+// fall back to English (fallbackLng), so a gap shows English, not a key.
 
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
@@ -22,6 +29,11 @@ import enFaqs      from "./locales/en/faqs.json";
 import enGallery   from "./locales/en/gallery.json";
 import enContact   from "./locales/en/contact.json";
 import enHome      from "./locales/en/home.json";
+import enCommon       from "./locales/en/common.json";
+import enRegistration from "./locales/en/registration.json";
+import enEvents       from "./locales/en/events.json";
+import enAbout        from "./locales/en/about.json";
+import enServices     from "./locales/en/services.json";
 
 import bnNavbar    from "./locales/bn/navbar.json";
 import bnDashboard from "./locales/bn/dashboard.json";
@@ -33,6 +45,11 @@ import bnFaqs      from "./locales/bn/faqs.json";
 import bnGallery   from "./locales/bn/gallery.json";
 import bnContact   from "./locales/bn/contact.json";
 import bnHome      from "./locales/bn/home.json";
+import bnCommon       from "./locales/bn/common.json";
+import bnRegistration from "./locales/bn/registration.json";
+import bnEvents       from "./locales/bn/events.json";
+import bnAbout        from "./locales/bn/about.json";
+import bnServices     from "./locales/bn/services.json";
 
 // Keeps the document language accurate for screen readers, browser
 // translation prompts, and per-language font rules in CSS.
@@ -58,6 +75,11 @@ i18n
         gallery:   enGallery,
         contact:   enContact,
         home:      enHome,
+        common:       enCommon,
+        registration: enRegistration,
+        events:       enEvents,
+        about:        enAbout,
+        services:     enServices,
       },
       bn: {
         navbar:    bnNavbar,
@@ -70,6 +92,11 @@ i18n
         gallery:   bnGallery,
         contact:   bnContact,
         home:      bnHome,
+        common:       bnCommon,
+        registration: bnRegistration,
+        events:       bnEvents,
+        about:        bnAbout,
+        services:     bnServices,
       },
     },
     // Default namespace — t("key") without a ns arg looks here first
@@ -77,6 +104,7 @@ i18n
     ns: [
       "navbar", "dashboard", "overview", "payment", "profile",
       "notices", "faqs", "gallery", "contact", "home",
+      "common", "registration", "events", "about", "services",
     ],
     fallbackLng: "en",
     supportedLngs: ["en", "bn"],

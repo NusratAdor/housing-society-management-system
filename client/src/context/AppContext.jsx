@@ -11,6 +11,17 @@
 //
 // (Also includes the earlier fix: isAdmin now checks
 // memberProfile.status === "active" too, for the same reason.)
+//
+// FE-FIX-002: profileError / staffProfileError. A failed /me request
+// (server down, 500, timeout after all retries) used to look exactly
+// like "no profile", so ProtectedRoute sent real members to
+// /create-profile. Now a failure is remembered and ProtectedRoute shows
+// a retry screen instead. 404 still means "no profile" as before.
+//
+// FE-FIX-003: the context exposes a STABLE navigate. React Router's
+// navigate changes identity on every URL change, which made the whole
+// context value new on every navigation and re-rendered every
+// useAppContext() consumer (Navbar, TopBar, Sidebar, bells...).
 
 import axiosInstance from "../utils/axiosInstance.js";
 import {
@@ -47,6 +58,9 @@ export const AppProvider = ({ children }) => {
   const [isContentManager, setIsContentManager] = useState(false);
   const [staffAccessRevoked, setStaffAccessRevoked] = useState(false);
 
+  const [profileError, setProfileError] = useState(false);
+  const [staffProfileError, setStaffProfileError] = useState(false);
+
   const retryCountRef = useRef(0);
   const retryTimerRef = useRef(null);
 
@@ -61,6 +75,12 @@ export const AppProvider = ({ children }) => {
   useEffect(() => {
     getTokenRef.current = getToken;
   }, [getToken]);
+
+  // Same signature as React Router's navigate, but never changes identity.
+  const stableNavigate = useCallback(
+    (...args) => navigateRef.current(...args),
+    [],
+  );
 
   const clearRetryTimer = useCallback(() => {
     if (retryTimerRef.current) {
@@ -86,6 +106,7 @@ export const AppProvider = ({ children }) => {
       retryCountRef.current = 0;
       setMemberProfile(null);
       setIsAdmin(false);
+      setProfileError(false);
       setLoadingProfile(false);
       return;
     }
@@ -105,6 +126,7 @@ export const AppProvider = ({ children }) => {
 
       retryCountRef.current = 0;
       clearRetryTimer();
+      setProfileError(false);
 
       if (data.success) {
         setMemberProfile(data.member);
@@ -131,6 +153,7 @@ export const AppProvider = ({ children }) => {
         clearRetryTimer();
         setMemberProfile(null);
         setIsAdmin(false);
+        setProfileError(false);
         setLoadingProfile(false);
         return;
       }
@@ -163,6 +186,8 @@ export const AppProvider = ({ children }) => {
       clearRetryTimer();
       setMemberProfile(null);
       setIsAdmin(false);
+      // Not a 404: we do NOT know whether a profile exists.
+      setProfileError(true);
       setLoadingProfile(false);
 
       if (status >= 500) {
@@ -185,6 +210,7 @@ export const AppProvider = ({ children }) => {
       setIsSuperAdmin(false);
       setIsContentManager(false);
       setStaffAccessRevoked(false);
+      setStaffProfileError(false);
       setLoadingStaffProfile(false);
       return;
     }
@@ -203,6 +229,7 @@ export const AppProvider = ({ children }) => {
 
       staffRetryCountRef.current = 0;
       clearStaffRetryTimer();
+      setStaffProfileError(false);
 
       if (data.success) {
         setStaffProfile(data.staff);
@@ -230,6 +257,7 @@ export const AppProvider = ({ children }) => {
   setIsSuperAdmin(false);
   setIsContentManager(false);
   setStaffAccessRevoked(true);
+  setStaffProfileError(false);
   setLoadingStaffProfile(false);
 
   return;
@@ -242,6 +270,7 @@ export const AppProvider = ({ children }) => {
         setIsSuperAdmin(false);
         setIsContentManager(false);
         setStaffAccessRevoked(false);
+        setStaffProfileError(false);
         setLoadingStaffProfile(false);
         return;
       }
@@ -266,6 +295,8 @@ export const AppProvider = ({ children }) => {
       setIsSuperAdmin(false);
       setIsContentManager(false);
       setStaffAccessRevoked(false);
+      // Not a 404: we do NOT know whether a staff account exists.
+      setStaffProfileError(true);
       setLoadingStaffProfile(false);
     }
   }, [isLoaded, userId, clearStaffRetryTimer]);
@@ -324,9 +355,22 @@ export const AppProvider = ({ children }) => {
   // would be misleading for someone who already had a membership.
   const isRemovedMember = memberProfile?.status === "removed";
 
+  // Identity could not be determined (not "no profile" — a failure).
+  const accountLoadError =
+    !memberProfile && !staffProfile && (profileError || staffProfileError);
+
+  const retryAccountLoad = useCallback(() => {
+    clearRetryTimer();
+    clearStaffRetryTimer();
+    retryCountRef.current = 0;
+    staffRetryCountRef.current = 0;
+    fetchMemberProfile();
+    fetchStaffProfile();
+  }, [clearRetryTimer, clearStaffRetryTimer, fetchMemberProfile, fetchStaffProfile]);
+
   const value = useMemo(
     () => ({
-      navigate,
+      navigate: stableNavigate,
       user,
       getToken,
       axios: axiosInstance,
@@ -344,9 +388,11 @@ export const AppProvider = ({ children }) => {
       availableWorkspaces,
       // NEW
       isRemovedMember,
+      accountLoadError,
+      retryAccountLoad,
     }),
     [
-      navigate,
+      stableNavigate,
       user,
       getToken,
       memberProfile,
@@ -361,6 +407,8 @@ export const AppProvider = ({ children }) => {
       availableWorkspaces,
       isRemovedMember,
       staffAccessRevoked,
+      accountLoadError,
+      retryAccountLoad,
     ],
   );
 

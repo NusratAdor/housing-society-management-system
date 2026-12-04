@@ -1,0 +1,17 @@
+{
+  "title": "Events",
+  "highlight": "Events",
+  "loadFailed": "Failed to load events",
+  "tabs": {
+    "upcoming": "Upcoming ({{count}})",
+    "past": "Past ({{count}})"
+  },
+  "empty": {
+    "upcoming": "No upcoming events scheduled.",
+    "past": "No past events yet."
+  },
+  "detail": {
+    "notFound": "Event not found",
+    "loadError": "Error loading event. Please try again."
+  }
+}

@@ -5,7 +5,7 @@
 import { Parser as Json2csvParser } from "json2csv";
 
 const fmtDate = (d) =>
-  d ? new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }) : "";
+  d ? new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }) : "";  // "2026-12-01"
 
 
 
@@ -21,7 +21,7 @@ const fmtDateTime = (d) => {
       .map((x) => [x.type, x.value]),
   );
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
-};
+};  // "2026-12-01 07:05"
 
 // A cell starting with = + - @ is executed as a formula by Excel/Sheets.
 const safeText = (value) => {

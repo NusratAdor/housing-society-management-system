@@ -35,5 +35,6 @@
       "rateLimited": "Too many messages sent. Please try again later.",
       "generic": "Could not send your message. Please try again."
     }
-  }
+  },
+  "mapTitle": "GOHS Location"
 }

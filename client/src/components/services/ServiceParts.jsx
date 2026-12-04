@@ -2,15 +2,18 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ArrowRight, CheckCircle2, ChevronRight } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { useAppContext } from "../../context/AppContext";
 
-export const ServiceHero = ({ crumbs, title, highlight, subtitle }) => (
+export const ServiceHero = ({ crumbs, title, highlight, subtitle }) => {
+  const { t } = useTranslation("common");
+  return (
   <div className="relative w-full overflow-hidden">
-    <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.png')] bg-cover bg-center" />
+    <div className="absolute inset-0 bg-[url('/src/assets/heroImage6.webp')] bg-cover bg-center" />
     <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/55 to-black/75" />
 
     <div className="relative z-10 max-w-3xl mx-auto px-4 md:px-8 py-16 md:py-20 flex flex-col items-center text-center">
-      <nav aria-label="Breadcrumb" className="mb-5">
+      <nav aria-label={t("breadcrumb.label")} className="mb-5">
         <ol className="flex flex-wrap items-center justify-center gap-1.5 text-base">
           {crumbs.map((crumb, i) => (
             <li key={crumb.label} className="flex items-center gap-1.5">
@@ -38,7 +41,8 @@ export const ServiceHero = ({ crumbs, title, highlight, subtitle }) => (
       {subtitle && <p className="mt-3 max-w-xl text-sm md:text-base text-white/80 font-outfit">{subtitle}</p>}
     </div>
   </div>
-);
+  );
+};
 
 export const ServiceCard = ({ to, icon: Icon, title, description, detail, action, index = 0 }) => (
   <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.08, duration: 0.4 }}>
@@ -63,16 +67,17 @@ export const ServiceCard = ({ to, icon: Icon, title, description, detail, action
 // Shows its children only to a signed-in, active member.
 export const MemberGate = ({ children }) => {
   const { user, navigate, memberProfile, loadingProfile } = useAppContext();
+  const { t } = useTranslation("services");
 
   if (loadingProfile) return <div className="h-48 animate-pulse rounded-xl bg-gray-100" />;
 
   let block = null;
   if (!user) {
-    block = { title: "Please sign in", text: "Sign in with your member account to send a request.", label: "Sign in", to: "/sign-in" };
+    block = { title: t("common.gate.signInTitle"), text: t("common.gate.signInText"), label: t("common.gate.signIn"), to: "/sign-in" };
   } else if (!memberProfile) {
-    block = { title: "Create your member profile", text: "You need a member profile to send a request.", label: "Create profile", to: "/create-profile" };
+    block = { title: t("common.gate.profileTitle"), text: t("common.gate.profileText"), label: t("common.gate.profile"), to: "/create-profile" };
   } else if (memberProfile.status !== "active") {
-    block = { title: "Your membership is not active", text: "Please contact the society office.", label: "Contact us", to: "/contact" };
+    block = { title: t("common.gate.inactiveTitle"), text: t("common.gate.inactiveText"), label: t("common.gate.contact"), to: "/contact" };
   }
 
   if (!block) return children;
@@ -96,38 +101,47 @@ export const inputClass = (hasError) =>
     hasError ? "border-red-400" : "border-gray-300 focus:border-emerald-500"
   }`;
 
-export const Field = ({ id, label, error, optional, className = "", children }) => (
-  <div className={className}>
-    <label htmlFor={id} className="mb-1 block text-sm font-medium text-gray-700">
-      {label} {optional && <span className="font-normal text-gray-400">(optional)</span>}
-    </label>
-    {children}
-    {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
-  </div>
-);
+export const Field = ({ id, label, error, optional, className = "", children }) => {
+  const { t } = useTranslation("services");
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="mb-1 block text-sm font-medium text-gray-700">
+        {label} {optional && <span className="font-normal text-gray-400">{t("common.optional")}</span>}
+      </label>
+      {children}
+      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+    </div>
+  );
+};
 
-export const SubmitButton = ({ submitting, children }) => (
+export const SubmitButton = ({ submitting, children }) => {
+  const { t } = useTranslation("services");
+  return (
   <button
     type="submit"
     disabled={submitting}
     className="mt-5 w-full rounded-md bg-gradient-to-r from-emerald-500 to-teal-600 px-6 py-2.5 text-sm font-medium text-white shadow-sm transition hover:from-emerald-600 hover:to-teal-700 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
   >
-    {submitting ? "Sending…" : children}
+    {submitting ? t("common.sending") : children}
   </button>
-);
+  );
+};
 
-export const RequestSent = ({ onAnother }) => (
+export const RequestSent = ({ onAnother }) => {
+  const { t } = useTranslation("services");
+  return (
   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-6 text-center">
     <CheckCircle2 className="mx-auto h-9 w-9 text-emerald-600" />
-    <h3 className="mt-3 text-lg font-semibold text-emerald-900">Request sent</h3>
-    <p className="mt-1 text-sm text-emerald-800 font-outfit">The office will review your request and contact you.</p>
+    <h3 className="mt-3 text-lg font-semibold text-emerald-900">{t("common.sent.title")}</h3>
+    <p className="mt-1 text-sm text-emerald-800 font-outfit">{t("common.sent.text")}</p>
     <div className="mt-4 flex flex-col items-center justify-center gap-2 sm:flex-row">
       <Link to="/our-services" className="rounded-md bg-emerald-600 px-5 py-2 text-sm font-medium text-white hover:bg-emerald-700">
-        Back to services
+        {t("common.sent.back")}
       </Link>
       <button onClick={onAnother} className="rounded-md border border-emerald-300 px-5 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-100">
-        Send another request
+        {t("common.sent.another")}
       </button>
     </div>
   </div>
-);
+  );
+};

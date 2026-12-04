@@ -28,8 +28,15 @@ import {
 
 import Title from "../../components/Title";
 import { useAppContext } from "../../context/AppContext";
+import { getApiErrorMessage } from "../../utils/apiError";
+import {
+  prepareImagesForUpload,
+  validateImageFile,
+} from "../../utils/prepareImageUpload";
+import { logApiError } from "../../utils/apiError";
 import usePageTitle from "../../hooks/usePageTitle";
 
+import { cloudinaryImage, IMG } from "../../utils/cloudinary";
 const EMPTY_FORM = {
   _id: null,
   title: "",
@@ -64,7 +71,7 @@ const ManageEvents = () => {
       });
       if (data.success) setEvents(data.events);
     } catch (error) {
-      console.error("fetchEvents error:", error.response?.data || error.message);
+      logApiError("fetchEvents error:", error);
       toast.error(error.response?.data?.message || "Failed to load events");
     } finally {
       setLoading(false);
@@ -81,6 +88,13 @@ const ManageEvents = () => {
   const handleImage = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const problem = validateImageFile(file); // FE-FIX-027
+    if (problem) {
+      toast.error(problem);
+      e.target.value = "";
+      return;
+    }
+    if (imagePreview?.startsWith("blob:")) URL.revokeObjectURL(imagePreview);
     setImageFile(file);
     setImagePreview(URL.createObjectURL(file));
   };
@@ -99,6 +113,16 @@ const ManageEvents = () => {
     }
 
     setLoading(true);
+
+    let readyImage = null;
+    try {
+      if (imageFile) [readyImage] = await prepareImagesForUpload([imageFile]);
+    } catch (prepError) {
+      toast.error(prepError.message);
+      setLoading(false);
+      return;
+    }
+
     try {
       const token = await getToken();
       const payload = new FormData();
@@ -108,7 +132,7 @@ const ManageEvents = () => {
       payload.append("location", formData.location.trim());
       payload.append("eventDate", formData.eventDate);
       payload.append("isPublished", formData.isPublished);
-      if (imageFile) payload.append("image", imageFile);
+      if (readyImage) payload.append("image", readyImage);
 
       let res;
       if (formData._id) {
@@ -126,8 +150,8 @@ const ManageEvents = () => {
         fetchEvents();
         resetForm();
       }
-    } catch {
-      toast.error("Error saving event");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Error saving event"));
     } finally {
       setLoading(false);
     }
@@ -339,7 +363,7 @@ const ManageEvents = () => {
                     className="p-4 border border-gray-100 rounded-md hover:shadow-sm transition-shadow"
                   >
                     {item.image && (
-                      <img src={item.image} alt={item.title} className="h-28 w-full object-cover rounded mb-3" />
+                      <img src={cloudinaryImage(item.image, IMG.card)} alt={item.title} loading="lazy" className="h-28 w-full object-cover rounded mb-3" />
                     )}
 
                     <div className="flex items-center gap-2 mb-2 flex-wrap">

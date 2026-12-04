@@ -1,30 +1,48 @@
 // server/controllers/faqController.js
 //
-// CHANGES:
-//   - getPublicFAQs:    NEW — returns only isPublic:true, deletedByAdmin:false.
-//                       Used by home page FAQSection. No auth required.
-//   - getFAQs:          Admin view — returns all non-deletedByAdmin FAQs.
-//                       Member view — returns FAQs where clerkUserId matches
-//                       AND deletedByMember:false AND deletedByAdmin:false.
-//   - getMemberPending: NEW — returns the calling member's pending questions
-//                       where deletedByMember:false. Fixes refresh-loss bug.
-//   - deleteMemberFAQ:  Soft-delete only. Sets deletedByMember:true.
-//                       Admin view unaffected.
-//   - deleteMemberPending: NEW — member cancels their own pending question
-//                       before admin answers. Sets deletedByMember:true.
-//   - deleteFAQ:        Admin soft-delete. Sets deletedByAdmin:true.
-//                       Member view filters these out automatically.
-//   - togglePublic:     NEW — admin flips isPublic on any answered FAQ.
-//                       This is the gate between private Q&A and public FAQ.
-//   - answerFAQ:        Now deletes PendingQuestion by _id (not by question
-//                       text match which was fragile for duplicate questions).
-//   - All other handlers (submitPending, getPending, updateFAQ,
-//     deletePending) unchanged except deletePending which hard-deletes
-//     (admin discarding a pending question is fine to hard-delete).
+// Member Q&A: a member asks (PendingQuestion) → admin answers (FAQ, private)
+// → admin may promote it to the public home page (isPublic).
+//
+// Audit fixes (2026-12-04):
+//   - answerFAQ: the pending question is CLAIMED atomically (findOneAndDelete)
+//     before the FAQ is created. A double click, a retry or two admins
+//     answering at once now creates ONE FAQ; the second request gets 409.
+//     Asker name + clerkUserId come from the PendingQuestion in the DB, never
+//     from the request body (the body could notify / attribute any member).
+//     A withdrawn question can no longer be answered.
+//   - All text inputs: must be strings, trimmed, length-limited → 400
+//     (an array/object used to crash `.trim()` → 500).
+//   - Notifications after a successful write never turn the response into
+//     a 500 (that made the member/admin retry and create duplicates).
+//   - getPublicFAQs: no longer returns `askedBy` (members' names were public
+//     through the API; the home page never shows them).
+//   - updateFAQ: an admin-deleted FAQ cannot be edited (it used to notify the
+//     member about a deleted FAQ).
+//   - deleteMemberPending: one conditional update (no race with answerFAQ).
 
+import mongoose from "mongoose";
 import FAQ             from "../models/FAQ.js";
 import PendingQuestion from "../models/PendingQuestion.js";
 import Notification    from "../models/Notification.js";
+
+const QUESTION_MAX = 500;   // same as the member form (FAQSection MAX_CHARS)
+const ANSWER_MAX   = 5000;
+const NAME_MAX     = 100;
+
+// Returns the trimmed string, or "" for a missing / non-string value.
+const cleanText = (value) => (typeof value === "string" ? value.trim() : "");
+
+const badRequest = (res, message) =>
+  res.status(400).json({ success: false, message });
+
+// Side effects after the main write: log, never fail the request.
+const notifySafely = async (label, data) => {
+  try {
+    await Notification.create(data);
+  } catch (error) {
+    console.error(`${label} notification failed:`, error.message);
+  }
+};
 
 // ─── PUBLIC ──────────────────────────────────────────────────────────────────
 
@@ -37,7 +55,7 @@ export const getPublicFAQs = async (req, res) => {
     })
       .sort({ answeredAt: -1 })
       .limit(10)
-      .select("question answer askedBy answeredAt");
+      .select("question answer answeredAt");
 
     return res.status(200).json({ success: true, faqs });
   } catch (error) {
@@ -64,9 +82,7 @@ export const getMemberFAQs = async (req, res) => {
   }
 };
 
-// Member's own pending questions — fixes the refresh-loss bug.
-// Previously pending questions only lived in local React state.
-// Now they are fetched from DB on every mount.
+// Member's own pending questions (persist across refresh)
 export const getMemberPending = async (req, res) => {
   try {
     const pending = await PendingQuestion.find({
@@ -84,23 +100,22 @@ export const getMemberPending = async (req, res) => {
 // Submit a new pending question
 export const submitPending = async (req, res) => {
   try {
-    const { question } = req.body;
-    if (!question?.trim()) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Question is required" });
+    const question = cleanText(req.body?.question);
+    if (!question) return badRequest(res, "Question is required");
+    if (question.length > QUESTION_MAX) {
+      return badRequest(res, `Question must be under ${QUESTION_MAX} characters`);
     }
 
     const askedBy = req.member?.name || "Member";
     const pending = await PendingQuestion.create({
-      question:    question.trim(),
+      question,
       clerkUserId: req.clerkUserId,
       askedBy,
     });
 
-    await Notification.create({
+    await notifySafely("submitPending", {
       type:      "Question",
-      content:   `New question from ${askedBy}: "${question.trim()}"`,
+      content:   `New question from ${askedBy}: "${question}"`,
       adminOnly: true,
     });
 
@@ -111,23 +126,20 @@ export const submitPending = async (req, res) => {
   }
 };
 
-// Member soft-deletes their own pending question before admin answers
+// Member withdraws their own pending question before admin answers
 export const deleteMemberPending = async (req, res) => {
   try {
-    const pending = await PendingQuestion.findOne({
-      _id:         req.params.id,
-      clerkUserId: req.clerkUserId,
-    });
+    const pending = await PendingQuestion.findOneAndUpdate(
+      { _id: req.params.id, clerkUserId: req.clerkUserId, deletedByMember: false },
+      { $set: { deletedByMember: true } },
+      { new: true }
+    );
 
     if (!pending) {
       return res
         .status(404)
-        .json({ success: false, message: "Question not found or not yours" });
+        .json({ success: false, message: "Question not found or already answered" });
     }
-
-    // Soft-delete — admin can still see it was submitted and withdrawn
-    pending.deletedByMember = true;
-    await pending.save();
 
     return res.json({ success: true, message: "Question withdrawn" });
   } catch (error) {
@@ -136,8 +148,7 @@ export const deleteMemberPending = async (req, res) => {
   }
 };
 
-// Member soft-deletes an answered FAQ from their view
-// Admin view is completely unaffected
+// Member hides an answered FAQ from their view (admin view unaffected)
 export const deleteMemberFAQ = async (req, res) => {
   try {
     const faq = await FAQ.findOne({
@@ -177,9 +188,7 @@ export const getFAQs = async (req, res) => {
   }
 };
 
-// Admin sees all pending questions not yet soft-deleted by member
-// (withdrawn questions filtered out by default, admin can add ?all=true
-//  to see them if needed in future — extensible without breaking changes)
+// Admin sees pending questions not withdrawn by the member (?all=true: all)
 export const getPending = async (req, res) => {
   try {
     const filter = req.query.all === "true"
@@ -197,47 +206,81 @@ export const getPending = async (req, res) => {
   }
 };
 
-// Answer a pending question — creates FAQ, removes pending record
+// Answer a member's pending question (pendingId) or write a new FAQ from scratch.
 export const answerFAQ = async (req, res) => {
   try {
-    const { question, answer, askedBy, clerkUserId, pendingId } = req.body;
+    const answer    = cleanText(req.body?.answer);
+    const pendingId = req.body?.pendingId || null;
 
-    if (!question?.trim() || !answer?.trim()) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Question and answer are required" });
+    if (!answer) return badRequest(res, "Answer is required");
+    if (answer.length > ANSWER_MAX) {
+      return badRequest(res, `Answer must be under ${ANSWER_MAX} characters`);
+    }
+    if (pendingId && !mongoose.isValidObjectId(pendingId)) {
+      return badRequest(res, "Invalid pending question id");
     }
 
-    const faq = await FAQ.create({
-      question:    question.trim(),
-      answer:      answer.trim(),
-      askedBy:     askedBy || "Member",
-      clerkUserId: clerkUserId || null,
-      answeredAt:  new Date(),
-      // isPublic defaults false — admin must explicitly promote it
-    });
+    let question, askedBy, clerkUserId;
+    let claimed = null;
 
-    // Delete the pending question by _id (more reliable than by question text)
     if (pendingId) {
-      await PendingQuestion.findByIdAndDelete(pendingId);
+      // Atomic claim: only ONE request can take this pending question.
+      claimed = await PendingQuestion.findOneAndDelete({
+        _id: pendingId,
+        deletedByMember: false,
+      });
+      if (!claimed) {
+        return res.status(409).json({
+          success: false,
+          message: "This question was already answered or withdrawn. Refresh the list.",
+        });
+      }
+      // Identity comes from the DB record, not from the request body.
+      question    = claimed.question;
+      askedBy     = claimed.askedBy || "Member";
+      clerkUserId = claimed.clerkUserId || null;
     } else {
-      // Fallback for answers created from scratch (no pending source)
-      await PendingQuestion.deleteOne({ question: question.trim(), clerkUserId });
+      // FAQ written from scratch by the admin: no member behind it.
+      question    = cleanText(req.body?.question);
+      askedBy     = cleanText(req.body?.askedBy).slice(0, NAME_MAX) || "Member";
+      clerkUserId = null;
+      if (!question) return badRequest(res, "Question is required");
+      if (question.length > QUESTION_MAX) {
+        return badRequest(res, `Question must be under ${QUESTION_MAX} characters`);
+      }
     }
 
-    // Notify the member who asked (only if from a real member question)
+    let faq;
+    try {
+      faq = await FAQ.create({
+        question,
+        answer,
+        askedBy,
+        clerkUserId,
+        answeredAt: new Date(),
+        // isPublic defaults false — admin must explicitly promote it
+      });
+    } catch (error) {
+      // Put the member's question back so it is not lost; then report the error.
+      if (claimed) {
+        await PendingQuestion.create(claimed.toObject()).catch((restoreError) =>
+          console.error("answerFAQ restore pending failed:", restoreError.message)
+        );
+      }
+      throw error;
+    }
+
     if (clerkUserId) {
-      await Notification.create({
+      await notifySafely("answerFAQ(member)", {
         type:        "FAQ",
-        content:     `Your question has been answered: "${question.trim()}"`,
+        content:     `Your question has been answered: "${question}"`,
         clerkUserId,
         adminOnly:   false,
       });
     }
-
-    await Notification.create({
+    await notifySafely("answerFAQ(admin)", {
       type:      "FAQ",
-      content:   `FAQ answered: "${question.trim()}"`,
+      content:   `FAQ answered: "${question}"`,
       adminOnly: true,
     });
 
@@ -251,17 +294,15 @@ export const answerFAQ = async (req, res) => {
 // Admin updates answer text
 export const updateFAQ = async (req, res) => {
   try {
-    const { answer } = req.body;
-
-    if (!answer?.trim()) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Answer is required" });
+    const answer = cleanText(req.body?.answer);
+    if (!answer) return badRequest(res, "Answer is required");
+    if (answer.length > ANSWER_MAX) {
+      return badRequest(res, `Answer must be under ${ANSWER_MAX} characters`);
     }
 
-    const faq = await FAQ.findByIdAndUpdate(
-      req.params.id,
-      { answer: answer.trim(), answeredAt: new Date() },
+    const faq = await FAQ.findOneAndUpdate(
+      { _id: req.params.id, deletedByAdmin: false },
+      { answer, answeredAt: new Date() },
       { new: true }
     );
 
@@ -272,7 +313,7 @@ export const updateFAQ = async (req, res) => {
     }
 
     if (faq.clerkUserId) {
-      await Notification.create({
+      await notifySafely("updateFAQ", {
         type:        "FAQ",
         content:     `Your FAQ was updated: "${faq.question}"`,
         clerkUserId: faq.clerkUserId,

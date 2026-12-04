@@ -20,13 +20,14 @@ import { writeAuditLog } from "../services/auditService.js";
 import { notifyFeeChanged } from "../services/paymentNotificationService.js";
 import { runInTransactionWithRetry } from "../utils/transactionRetry.js";
 
-const MAX_MONTHLY_FEE = 1_000_000; // typo guard, not a business rule
+const MAX_MONTHLY_FEE = 10_000; // typo guard, not a business rule
 
 // ─── GET /api/settings/monthly-fee ───────────────────────────────────────────
 
 export const getMonthlyFee = async (req, res) => {
   try {
     const fee = await getCurrentFee();
+    // fee = 500 
     return res.status(200).json({ success: true, monthlyFee: fee });
   } catch (error) {
     console.error("getMonthlyFee error:", error.message);
@@ -36,6 +37,11 @@ export const getMonthlyFee = async (req, res) => {
     });
   }
 };
+
+// {
+//   "success": true,
+//   "monthlyFee": 500
+// }
 
 // ─── GET /api/settings/fee-history ───────────────────────────────────────────
 
@@ -49,6 +55,20 @@ export const getFeeHistoryHandler = async (req, res) => {
   }
 };
 
+// {
+//   "success": true,
+//   "history": [
+//     { "amount": 600, "effectiveFrom": "2027-01-01", ... },
+//     { "amount": 500, "effectiveFrom": "2026-07-01", ... },
+//     { "amount": 300, "effectiveFrom": "2020-01-01", ... }
+//   ]
+// }
+
+
+
+
+
+
 // ─── PUT /api/settings/monthly-fee ───────────────────────────────────────────
 // Body: amount (required), reason (optional), effectFrom ("next" | "current")
 
@@ -56,6 +76,14 @@ export const updateMonthlyFee = async (req, res) => {
   try {
     const { amount, reason, effectFrom } = req.body;
     const newAmount = Number(amount);
+    // effectFrom 'next' or 'current'
+    // newAmount = 600
+
+//     {
+//   "amount": 600,
+//   "reason": "Inflation adjustment",
+//   "effectFrom": "next"
+// }
 
     if (!Number.isFinite(newAmount) || newAmount < 1 || newAmount > MAX_MONTHLY_FEE) {
       return res.status(400).json({
@@ -147,6 +175,16 @@ export const updateMonthlyFee = async (req, res) => {
   }
 };
 
+
+// return res.status(201).json({
+//   success: true,
+//   monthlyFee: 600,
+//   effectiveFrom: "2026-12-01T00:00:00.000Z",
+//   message: "Fee updated to ৳600 — effective from next month"
+// });
+
+
+
 // ─── GET /api/settings/fee-for-month ─────────────────────────────────────────
 
 export const getFeeForMonthHandler = async (req, res) => {
@@ -176,3 +214,10 @@ export const getFeeForMonthHandler = async (req, res) => {
     return res.status(500).json({ success: false, message: "Server error" });
   }
 };
+
+// {
+//   "success": true,
+//   "month": 10,
+//   "year": 2026,
+//   "fee": 500
+// }

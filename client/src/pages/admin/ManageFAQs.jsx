@@ -22,6 +22,7 @@ import { Globe, GlobeLock, Trash2, Edit2 } from "lucide-react";
 import { formatDate }    from "../../utils/formatDate";
 import { useAppContext } from "../../context/AppContext";
 import usePageTitle      from "../../hooks/usePageTitle";
+import { getApiErrorMessage } from "../../utils/apiError";
 
 import { Button } from "@/components/ui/button";
 
@@ -31,6 +32,7 @@ const ManageFAQs = () => {
 
   const [pendingQuestions, setPendingQuestions] = useState([]);
   const [faqs,             setFaqs]             = useState([]);
+  const [submitting,       setSubmitting]       = useState(false);
   const [formData,         setFormData]         = useState({
     _id:         null,
     pendingId:   null,   // NEW — tracks which pending record to delete on answer
@@ -86,6 +88,8 @@ const ManageFAQs = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return; // a second click would publish the same answer twice
+    setSubmitting(true);
     try {
       const token = await getToken();
 
@@ -131,8 +135,10 @@ const ManageFAQs = () => {
         _id: null, pendingId: null,
         question: "", answer: "", askedBy: "", clerkUserId: "",
       });
-    } catch {
-      toast.error("Failed to submit");
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "Failed to submit"));
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -271,8 +277,8 @@ const ManageFAQs = () => {
             </div>
 
             <div className="flex gap-2">
-              <Button type="submit" className="flex-1">
-  {formData._id ? "Update Answer" : "Submit Answer"}
+              <Button type="submit" className="flex-1" disabled={submitting}>
+  {submitting ? "Saving…" : formData._id ? "Update Answer" : "Submit Answer"}
 </Button>
 
               {(formData.question || formData.answer) && (

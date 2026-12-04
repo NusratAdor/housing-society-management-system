@@ -74,6 +74,15 @@ export const deactivateMember = async (memberId, membershipNo, performedBy) =>
       { new: true, session },
     );
 
+//     member = {
+//   name: "রহিম",
+//   membershipNo: "M-1001",
+//   status: "removed",
+//   removedAt: "2026-11-24T...",
+//   removedBy: "admin_clerk_id",
+//   role: "member"
+// }
+
     if (!member) throw httpError(404, "Active member not found");
 
     // Last-admin protection. This member is already "removed" inside this

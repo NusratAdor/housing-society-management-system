@@ -17,21 +17,23 @@ import React, {
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Bell, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { useAppContext } from "../../context/AppContext";
 import { formatDate, getDhakaDateInputValue } from "../../utils/formatDate";
 
+// Label = common:notifications.actions.<type>
 const ACTION_LINKS = {
-  Payment: { label: "View payment", to: "/dashboard" },
-  Notice: { label: "View notice", to: "/notices" },
+  Payment: { to: "/dashboard/payment" },
+  Notice: { to: "/notices" },
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const relativeDay = (value) => {
+const relativeDay = (value, t) => {
   const day = getDhakaDateInputValue(new Date(value));
-  if (day === getDhakaDateInputValue()) return "Today";
+  if (day === getDhakaDateInputValue()) return t("notifications.today");
   if (day === getDhakaDateInputValue(new Date(Date.now() - DAY_MS)))
-    return "Yesterday";
+    return t("notifications.yesterday");
   return formatDate(value);
 };
 
@@ -44,6 +46,7 @@ const NotificationBell = ({
   onMarkedRead,
 }) => {
   const { axios, getToken } = useAppContext();
+  const { t } = useTranslation("common");
   const [open, setOpen] = useState(false);
   // Ids marked read in this session, shown immediately; the server is the
   // source of truth on the next fetch.
@@ -96,7 +99,7 @@ const NotificationBell = ({
         });
       }
     },
-    [axios, getToken],
+    [axios, getToken, onMarkedRead],
   );
 
   const handleItemClick = (n) => {
@@ -134,7 +137,11 @@ const NotificationBell = ({
       <button
         ref={btnRef}
         onClick={handleToggle}
-        aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
+        aria-label={
+          unreadCount > 0
+            ? t("notifications.buttonLabelUnread", { count: unreadCount })
+            : t("notifications.buttonLabel")
+        }
         className={`relative p-2 rounded-full ${hoverBgClassName}
           transition-colors focus:outline-none`}
       >
@@ -168,7 +175,7 @@ const NotificationBell = ({
               border-b border-gray-100 flex-shrink-0"
             >
               <p className="text-sm font-semibold text-gray-800">
-                Notifications
+                {t("notifications.title")}
               </p>
               <div className="flex items-center gap-2">
                 {unreadCount > 0 && (
@@ -177,12 +184,12 @@ const NotificationBell = ({
                     className="text-xs font-medium text-gray-500 hover:text-gray-800
                       transition-colors"
                   >
-                    Mark all as read
+                    {t("notifications.markAllRead")}
                   </button>
                 )}
                 <button
                   onClick={() => setOpen(false)}
-                  aria-label="Close notifications"
+                  aria-label={t("notifications.close")}
                   className="text-gray-400 hover:text-gray-600 transition-colors
                     p-1 rounded-full hover:bg-gray-100"
                 >
@@ -195,9 +202,9 @@ const NotificationBell = ({
               {notifications.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
                   <Bell className="h-8 w-8 text-gray-200 mb-3" />
-                  <p className="text-sm text-gray-400">You're all caught up</p>
+                  <p className="text-sm text-gray-400">{t("notifications.emptyTitle")}</p>
                   <p className="text-xs text-gray-300 mt-1">
-                    No notifications yet
+                    {t("notifications.emptyText")}
                   </p>
                 </div>
               ) : (
@@ -225,14 +232,14 @@ const NotificationBell = ({
                               className="flex-shrink-0 px-2 py-0.5 rounded-full
                               bg-emerald-50 text-emerald-700 text-[10px] font-semibold"
                             >
-                              New
+                              {t("notifications.new")}
                             </span>
                           )}
                         </div>
 
                         <div className="flex items-center justify-between mt-2">
                           <span className="text-[11px] text-gray-400">
-                            {relativeDay(n.createdAt)}
+                            {relativeDay(n.createdAt, t)}
                           </span>
                           {action && (
                             <Link
@@ -241,7 +248,7 @@ const NotificationBell = ({
                               className="text-xs font-semibold text-gray-600
                                 hover:text-gray-900 hover:underline"
                             >
-                              {action.label}
+                              {t(`notifications.actions.${n.type}`)}
                             </Link>
                           )}
                         </div>
