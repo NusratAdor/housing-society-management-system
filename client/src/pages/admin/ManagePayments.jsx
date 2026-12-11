@@ -11,6 +11,7 @@ import React, { useState } from "react";
 import Title            from "../../components/Title";
 import PendingPayments  from "./tabs/PendingPayments";
 import VerifiedPayments from "./tabs/VerifiedPayments";
+import ManualPayments   from "./tabs/ManualPayments";
 import CustomCharges    from "./tabs/CustomCharges";
 import FeeSettings      from "./tabs/FeeSettings";
 import FeeHistory       from "./tabs/FeeHistory";
@@ -19,6 +20,7 @@ import usePageTitle from "../../hooks/usePageTitle";
 
 const TABS = [
   { label: "Verified Payments", key: "verified" },
+  { label: "Reported Payments", key: "manual"   },
   { label: "Pending Sessions",  key: "pending"  },
   { label: "Custom Charges",    key: "charges"  },
   { label: "Fee Settings",      key: "settings" },
@@ -29,6 +31,7 @@ const ManagePayments = () => {
   const [activeTab,      setActiveTab]      = useState("verified");
   const [pendingCount,   setPendingCount]   = useState(0);
   const [verifiedCount,  setVerifiedCount]  = useState(0);
+  const [manualCount,    setManualCount]    = useState(0);
   // FE-FIX-021: tabs stay mounted, so Fee History fetched once and showed
   // the OLD fee after a change. Bumping the key reloads it.
   const [feeVersion,     setFeeVersion]     = useState(0);
@@ -46,6 +49,7 @@ const ManagePayments = () => {
         {TABS.map(tab => {
           const count =
             tab.key === "verified" ? verifiedCount :
+            tab.key === "manual"   ? manualCount   :
             tab.key === "pending"  ? pendingCount  :
             0;
           return (
@@ -63,7 +67,8 @@ const ManagePayments = () => {
               {count > 0 && (
                 <span className={`ml-1.5 text-white text-[10px]
                   font-bold rounded-full px-1.5 py-0.5 align-middle ${
-                  tab.key === "verified" ? "bg-emerald-500" : "bg-amber-500"
+                  tab.key === "verified" ? "bg-emerald-500" :
+                  tab.key === "manual"   ? "bg-blue-500"    : "bg-amber-500"
                 }`}>
                   {count}
                 </span>
@@ -78,6 +83,9 @@ const ManagePayments = () => {
           when the admin is on another tab. */}
       <div className={activeTab === "verified" ? "" : "hidden"}>
         <VerifiedPayments onCountChange={setVerifiedCount} />
+      </div>
+      <div className={activeTab === "manual"   ? "" : "hidden"}>
+        <ManualPayments onCountChange={setManualCount} />
       </div>
       <div className={activeTab === "pending"  ? "" : "hidden"}>
         <PendingPayments onCountChange={setPendingCount} />
