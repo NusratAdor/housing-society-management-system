@@ -47,7 +47,6 @@ const paymentAllocationSchema = new mongoose.Schema(
     chargeId: {
       type: mongoose.Schema.Types.ObjectId,
       required: true,
-      refPath: "chargeType",
     },
 
     // Amount allocated from this payment to this charge

@@ -121,6 +121,23 @@ const CREDIT_APPLIED_DAILY_CAP = 50;
 // Permanent errors (bad address, invalid request): give up after this many.
 const MAX_RETRY_ATTEMPTS = 3;
 
+// Backoff after a failed attempt: 5, 10, 20, 40, then every 60 minutes.
+// Before: every failed item was retried every 5 minutes (≈276 calls per item
+// over a 23 h outage) and failing items sat at the head of every batch.
+const RETRY_BASE_MINUTES = 5;
+const RETRY_MAX_MINUTES = 60;
+const retryDelayMs = (attempt) =>
+  Math.min(RETRY_BASE_MINUTES * 2 ** (attempt - 1), RETRY_MAX_MINUTES) * 60 * 1000;
+
+// Only items whose backoff has passed (or that never failed) are due.
+const dueNow = () => ({ nextAttemptAt: { $not: { $gt: new Date() } } });
+
+// "rahim.uddin@gmail.com" -> "ra***@gmail.com" (logs are not a mailbox list).
+const maskEmail = (email) => {
+  const [user = "", domain = ""] = String(email ?? "").split("@");
+  return domain ? `${user.slice(0, 2)}***@${domain}` : "***";
+};
+
 // Transient errors (outage, rate limit): keep retrying while the queue item is
 // younger than this. MUST stay below 24 h — Resend forgets an idempotency key
 // after 24 h, and after that a retry could deliver the same email twice.
@@ -247,7 +264,7 @@ const markQueueItemSent = async (item) => {
   }
 
   console.error(
-    `[EmailQueue] Email to ${item.to} (type=${item.type}) WAS accepted by Resend ` +
+    `[EmailQueue] Email to ${maskEmail(item.to)} (type=${item.type}) WAS accepted by Resend ` +
       `but could not be recorded as sent. It stays pending and will be ` +
       `re-submitted with the same idempotency key (no second delivery).`,
   );
@@ -268,17 +285,44 @@ const markQueueItemSkipped = (item, reason) =>
 // If that month is no longer Unpaid (member paid, credit covered it, charge
 // removed) the "Action required: pay X" email must not go out.
 // Returns true when unknown, so an old/odd row is still sent as before.
-const isCreditShortfallStillDue = async (item) => {
+// Send-time truth for a credit-shortfall email. Returns null when it must
+// not be sent any more, otherwise the LIVE recipient and numbers:
+//   - month already paid / charge removed           -> null
+//   - member no longer active                         -> null
+//   - credit now 0 (a normal due: the reminder covers it) or credit now
+//     covers the fee (it is being applied)           -> null
+//   - otherwise remaining = fee − credit NOW (credit may have changed since
+//     the email was queued, e.g. a payment turned into credit)
+const getLiveShortfallPayload = async (item) => {
   const chargeId =
     item.payload?.chargeId ??
     (typeof item.dedupeKey === "string" && item.dedupeKey.startsWith("CREDIT_SHORT:")
       ? item.dedupeKey.slice("CREDIT_SHORT:".length)
       : null);
 
-  if (!chargeId || !mongoose.isValidObjectId(chargeId)) return true;
+  // Legacy item without a charge reference: send as queued.
+  if (!chargeId || !mongoose.isValidObjectId(chargeId)) return {};
 
-  const charge = await MonthlyCharge.findById(chargeId).select("status").lean();
-  return charge?.status === "Unpaid";
+  const charge = await MonthlyCharge.findById(chargeId)
+    .select("status member amount")
+    .lean();
+  if (charge?.status !== "Unpaid") return null;
+
+  const member = await Member.findById(charge.member).select("status email name").lean();
+  if (member?.status !== "active" || !member.email) return null;
+
+  const creditBalance = await getMemberCreditBalance(charge.member);
+  if (creditBalance <= 0 || creditBalance >= charge.amount) return null;
+
+  return {
+    to: member.email,
+    payload: {
+      name: member.name,
+      feeAmount: charge.amount,
+      creditBalance,
+      amount: charge.amount - creditBalance,
+    },
+  };
 };
 
 
@@ -319,6 +363,9 @@ const recordSendFailure = async (item, error) => {
           status: shouldRetry ? "pending" : "failed",
           retryCount: nextRetryCount,
           error: error.message,
+          ...(shouldRetry
+            ? { nextAttemptAt: new Date(now.getTime() + retryDelayMs(nextRetryCount)) }
+            : {}),
         },
         // Set once; an earlier value is kept.
         $min: { firstAttemptAt },
@@ -332,7 +379,7 @@ const recordSendFailure = async (item, error) => {
   }
 
   console.error(
-    `[EmailQueue] Send failed for ${item.to} ` +
+    `[EmailQueue] Send failed for ${maskEmail(item.to)} ` +
       `(type=${item.type}, attempt=${nextRetryCount}, ` +
       `${transient ? "transient" : "permanent"}, ` +
       `${shouldRetry ? "will retry" : "gave up"}):`,
@@ -355,15 +402,24 @@ const sendQueueItem = async (item) => {
 
 
       if (!live) {
-        await markQueueItemSkipped(item, "No dues outstanding at send time");
+        await markQueueItemSkipped(item, "No dues outstanding (or member inactive) at send time");
         return null; // neither sent nor failed
       }
-      emailItem = { ...item, payload: { ...item.payload, ...live } };
+      const { to, ...livePayload } = live;
+      emailItem = { ...item, to, payload: { ...item.payload, ...livePayload } };
     }
 
-    if (item.type === "credit_shortfall" && !(await isCreditShortfallStillDue(item))) {
-      await markQueueItemSkipped(item, "Month no longer unpaid at send time");
-      return null;
+    if (item.type === "credit_shortfall") {
+      const live = await getLiveShortfallPayload(item);
+      if (!live) {
+        await markQueueItemSkipped(item, "Shortfall no longer applies at send time");
+        return null;
+      }
+      emailItem = {
+        ...item,
+        to: live.to ?? item.to,
+        payload: { ...item.payload, ...(live.payload ?? {}) },
+      };
     }
 
     await deliverQueueItem(emailItem);
@@ -426,6 +482,11 @@ const computeCreditShortfall = (
 // What the member owes RIGHT NOW. Queued reminders can wait hours for the
 // daily budget; the member may have paid in between.
 const getLiveReminderPayload = async (memberId) => {
+  // A member removed after the reminder was queued must not get it, and a
+  // changed email (Clerk sync) must be used.
+  const member = await Member.findById(memberId).select("status email").lean();
+  if (member?.status !== "active" || !member.email) return null;
+
   const [breakdown, creditBalance] = await Promise.all([
     getMemberDueBreakdown(memberId),  
 
@@ -434,6 +495,7 @@ const getLiveReminderPayload = async (memberId) => {
   if (breakdown.totalDue === 0) return null;
 
   return {
+    to: member.email,
     totalDue: breakdown.totalDue,
     totalMonthlyDue: breakdown.totalMonthlyDue,
     totalExtraDue: breakdown.totalExtraDue,
@@ -587,9 +649,7 @@ export const queueDueReminders = async () => {
         // (another run got there first). That is not an error.
         const created = await enqueueEmail({
           to: member.email,
-          subject:
-            `⏰ Payment Reminder — ` +
-            `৳${breakdown.totalDue.toLocaleString()} Due`,
+          subject: `Payment reminder: ৳${breakdown.totalDue.toLocaleString()} due`,
           type: "due_reminder",
           dedupeKey,
           payload: {
@@ -619,7 +679,7 @@ export const queueDueReminders = async () => {
       queueFailed++;
 
       console.error(
-        `[Cron] Failed to queue reminder for ${member.email}:`,
+        `[Cron] Failed to queue reminder for member ${member._id}:`,
         error.message,
       );
     }
@@ -741,6 +801,7 @@ export const runEmailDispatchCycle = async () => {
       type: {
         $in: CONFIRMATION_TYPES,
       },
+      ...dueNow(),
     })
       .sort({ createdAt: 1 })
       .limit(totalRemaining)
@@ -814,6 +875,7 @@ export const runEmailDispatchCycle = async () => {
       const pendingCreditNotices = await EmailQueueItem.find({
         status: "pending",
         type: { $in: ["credit_shortfall", "credit_applied"] },
+        ...dueNow(),
       })
         .sort({ createdAt: 1 })
         .limit(creditRoom)
@@ -862,6 +924,7 @@ export const runEmailDispatchCycle = async () => {
     const pendingReminders = await EmailQueueItem.find({
       status: "pending",
       type: "due_reminder",
+      ...dueNow(),
     })
       .sort({ createdAt: 1 })
       .limit(reminderRoom)
@@ -890,6 +953,71 @@ export const runEmailDispatchCycle = async () => {
   } finally {
     emailDispatchRunning = false;
   }
+};
+
+// ─── Confirmation email safety net (outbox reconciliation) ───────────────────
+// approvePayment queues the confirmation AFTER the money transaction commits.
+// If the process dies in that gap, or the queue write fails, the payment is
+// confirmed but no email would ever be queued. Every 5 minutes we look at
+// payments completed in the last 48 h (older than 2 min, so the normal path
+// has finished) and queue the missing ones. The unique dedupeKey makes a race
+// with the normal path harmless. The rebuilt email is the minimal receipt
+// (amount, receipt number, date): the "credit before" figure of the full
+// statement cannot be reconstructed later, and a receipt must never guess.
+const CONFIRMATION_LOOKBACK_MS = 48 * 60 * 60 * 1000;
+const CONFIRMATION_GRACE_MS = 2 * 60 * 1000;
+
+export const ensureConfirmationEmails = async () => {
+  const now = Date.now();
+  const recent = await Payment.find({
+    status: "completed",
+    confirmedAt: {
+      $gte: new Date(now - CONFIRMATION_LOOKBACK_MS),
+      $lte: new Date(now - CONFIRMATION_GRACE_MS),
+    },
+  })
+    .select("_id member amount receiptNumber paidAt")
+    .lean();
+  if (recent.length === 0) return { queued: 0 };
+
+  const keys = recent.map((p) => `PAYMENT_CONFIRMED:${p._id}`);
+  const existing = await EmailQueueItem.find({ dedupeKey: { $in: keys } })
+    .select("dedupeKey")
+    .lean();
+  const have = new Set(existing.map((e) => e.dedupeKey));
+  const missing = recent.filter((p) => !have.has(`PAYMENT_CONFIRMED:${p._id}`));
+  if (missing.length === 0) return { queued: 0 };
+
+  const members = await Member.find({ _id: { $in: missing.map((p) => p.member) } })
+    .select("_id name email")
+    .lean();
+  const memberById = new Map(members.map((m) => [String(m._id), m]));
+
+  let queued = 0;
+  for (const payment of missing) {
+    const member = memberById.get(String(payment.member));
+    if (!member?.email) continue;
+    const created = await enqueueEmail({
+      to: member.email,
+      subject: `Payment Confirmed — Receipt ${payment.receiptNumber}`,
+      type: "payment_confirmation",
+      dedupeKey: `PAYMENT_CONFIRMED:${payment._id}`,
+      payload: {
+        name: member.name,
+        statement: {
+          kind: "standard",
+          amount: payment.amount,
+          receiptNumber: payment.receiptNumber,
+          paidAt: payment.paidAt,
+        },
+      },
+    });
+    if (created) queued++;
+  }
+  if (queued > 0) {
+    console.warn(`[EmailQueue] Re-queued ${queued} missing payment confirmation email(s)`);
+  }
+  return { queued };
 };
 
 export const recoverStaleProcessingPayments = async () => {
@@ -1063,6 +1191,12 @@ const runDailyJobs = () => {
         await expireStalePendingPayments();
       } catch (error) {
         console.error("[Payments] Pending-expiry failed:", error.message);
+      }
+
+      try {
+        await ensureConfirmationEmails();
+      } catch (error) {
+        console.error("[EmailQueue] Confirmation safety net failed:", error.message);
       }
 
       // ----------------------------------------------------------------------
