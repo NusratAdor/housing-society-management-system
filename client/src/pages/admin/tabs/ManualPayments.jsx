@@ -38,6 +38,7 @@ import {
 import { useAppContext } from "../../../context/AppContext";
 import { formatAmount, formatTaka } from "../../../utils/formatMoney";
 import { formatDate, DATE_TIME } from "../../../utils/formatDate";
+import { getApiErrorMessage } from "../../../utils/apiError";
 import ProofViewerDialog from "./ProofViewerDialog";
 import RecordPaymentDialog from "./RecordPaymentDialog";
 
@@ -61,27 +62,45 @@ const contentsText = (p) => {
   return parts.join(" · ") || "—";
 };
 
-// What the checker must confirm, per channel. Plain words the office uses.
-const checklistFor = (p) => {
+// What the checker confirms before approving, per channel. These are the
+// standard reconciliation checks (who paid, how much, when, which reference,
+// into which account) plus the channel's own risk: MFS transfers can be
+// reversed, bank cheques can bounce until cleared, cash must be counted.
+// UX only — the server still re-validates the payment on approval.
+const localMobile = (e164) => (e164?.startsWith("+880") ? `0${e164.slice(4)}` : e164);
+
+const checklistFor = (p, accounts) => {
   const amount = `৳${formatAmount(p.amount)}`;
+  const day = formatDate(p.receivedAt);
+
   if (p.method === "cash") {
     return [
       `${amount} cash has been received and counted`,
       p.externalRef
-        ? `Receipt book entry ${p.externalRef} matches this amount`
-        : "The cash entry is written in the office receipt book",
+        ? `Receipt-book entry ${p.externalRef} is written for ${amount}`
+        : `A receipt-book entry is written for ${amount}`,
+      `The cash was received on ${day}`,
     ];
   }
+
   if (p.method === "bank_transfer") {
+    const account = accounts?.bank
+      ? `${accounts.bank.bankName} account ${accounts.bank.accountNo}`
+      : "bank account";
     return [
-      `Reference ${p.externalRef} appears in the society's bank statement`,
+      `Reference ${p.externalRef} is a credit in the society's ${account} statement`,
       `The credited amount is exactly ${amount}`,
+      `It was credited on or after ${day} and has cleared (a cheque counts only after clearing)`,
     ];
   }
+
+  const receiving = accounts?.mfs?.find((a) => a.provider === p.provider);
+  const into = receiving ? `${channelText(p)} ${receiving.number}` : `${channelText(p)} account`;
   return [
-    `TrxID ${p.externalRef} appears in the society's ${channelText(p)} statement`,
-    `The received amount is exactly ${amount}`,
-    p.payerAccount ? `It was sent from ${p.payerAccount}` : "The sender number matches",
+    `TrxID ${p.externalRef} is in the statement of the society's ${into}`,
+    `The amount received is exactly ${amount}`,
+    `It came from ${localMobile(p.payerAccount) ?? "the member's number"} on ${day}`,
+    "It has not been reversed or refunded",
   ];
 };
 
@@ -92,6 +111,7 @@ export default function ManualPayments({ onCountChange }) {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
+  const [accounts, setAccounts] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   // Ref, not state, inside fetchList: the 30 s poll must reload the page
@@ -125,6 +145,7 @@ export default function ManualPayments({ onCountChange }) {
           pageRef.current = data.page;
           setTotalPages(data.totalPages);
           setTotal(data.total);
+          setAccounts(data.accounts ?? null);
           onCountChange?.(data.total);
         }
       } catch {
@@ -145,7 +166,10 @@ export default function ManualPayments({ onCountChange }) {
     return () => clearInterval(interval);
   }, [fetchList]);
 
-  const checklist = useMemo(() => (approveTarget ? checklistFor(approveTarget) : []), [approveTarget]);
+  const checklist = useMemo(
+    () => (approveTarget ? checklistFor(approveTarget, accounts) : []),
+    [approveTarget, accounts],
+  );
   const allChecked = checklist.length > 0 && checked.length === checklist.length;
 
   const openApprove = (p) => {
@@ -179,7 +203,7 @@ export default function ManualPayments({ onCountChange }) {
         toast.error(data.message || "Failed to approve payment");
       }
     } catch (e) {
-      toast.error(e.response?.data?.message || "Error approving payment");
+      toast.error(getApiErrorMessage(e, "Error approving payment"));
     } finally {
       setApproving(false);
       fetchList({ silent: true });
@@ -204,7 +228,7 @@ export default function ManualPayments({ onCountChange }) {
         toast.error(data.message || "Failed to reject payment");
       }
     } catch (e) {
-      toast.error(e.response?.data?.message || "Error rejecting payment");
+      toast.error(getApiErrorMessage(e, "Error rejecting payment"));
     } finally {
       setRejecting(false);
       fetchList({ silent: true });
@@ -292,7 +316,7 @@ export default function ManualPayments({ onCountChange }) {
                       Ref <span className="font-mono text-gray-700">{p.externalRef}</span>
                     </>
                   )}
-                  {p.payerAccount && <> · from {p.payerAccount}</>}
+                  {p.payerAccount && <> · from {localMobile(p.payerAccount)}</>}
                 </p>
                 <p className="text-[11px] text-gray-400">
                   Sent {formatDate(p.receivedAt)} · reported {formatDate(p.createdAt, DATE_TIME)}

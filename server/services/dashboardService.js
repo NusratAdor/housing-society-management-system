@@ -22,6 +22,7 @@ import {
   getManualPaymentAccounts,
 } from "../configs/paymentConfig.js";
 import { getSeatPaidThrough } from "./memberSeatService.js";
+import { MEMBER_HIDDEN_PAYMENT_FIELDS } from "./paymentService.js";
 import {
   getDirectAllocations,
   buildAdvanceItem,
@@ -66,8 +67,40 @@ const computePaidThroughMonth = (last12MonthsDescending, seatPaidThrough = null)
 
 // ─── getMemberFullDashboardData ───────────────────────────────────────────
 
-// How long a rejected manual report stays visible on the member dashboard.
-const REJECTED_NOTICE_DAYS = 14;
+// A rejected manual report stays on the dashboard UNTIL IT IS RESOLVED, not
+// for a fixed number of days (the common pattern for blocking payment
+// problems, e.g. Shopify "critical" banners, Recurly failed-payment banners):
+//   - the member reports/pays again after the rejection, or
+//   - every charge it was meant to pay is no longer Unpaid (paid another way).
+// The rejection itself is kept forever in the transaction history.
+const getOpenRejection = async (memberObjectId) => {
+  const rejected = await Payment.findOne({
+    member: memberObjectId,
+    gateway: "manual",
+    status: "rejected",
+  })
+    .sort({ rejectedAt: -1 })
+    .select("_id amount provider method externalRef rejectedReason rejectedAt pendingMonthlyIds pendingExtraIds")
+    .lean();
+  if (!rejected) return null;
+
+  const monthlyIds = rejected.pendingMonthlyIds ?? [];
+  const extraIds = rejected.pendingExtraIds ?? [];
+  const [laterPayment, monthlyOpen, extraOpen] = await Promise.all([
+    Payment.exists({
+      member: memberObjectId,
+      createdAt: { $gt: rejected.rejectedAt },
+      status: { $in: ["pending", "verified", "processing", "completed"] },
+    }),
+    monthlyIds.length ? MonthlyCharge.exists({ _id: { $in: monthlyIds }, status: "Unpaid" }) : null,
+    extraIds.length ? ExtraCharge.exists({ _id: { $in: extraIds }, status: "Unpaid" }) : null,
+  ]);
+
+  if (laterPayment) return null;
+  const coveredCharges = monthlyIds.length + extraIds.length > 0;
+  if (coveredCharges && !monthlyOpen && !extraOpen) return null;
+  return rejected;
+};
 
 export const getMemberFullDashboardData = async (memberId) => {
   const memberObjectId = new mongoose.Types.ObjectId(memberId);
@@ -142,16 +175,8 @@ export const getMemberFullDashboardData = async (memberId) => {
       .select("_id amount method provider externalRef receivedAt createdAt proofFile.mimeType")
       .lean(),
 
-    // B6: show the member why a recent report was not accepted.
-    Payment.findOne({
-      member: memberObjectId,
-      gateway: "manual",
-      status: "rejected",
-      rejectedAt: { $gte: new Date(Date.now() - REJECTED_NOTICE_DAYS * 86400000) },
-    })
-      .sort({ rejectedAt: -1 })
-      .select("_id amount provider externalRef rejectedReason rejectedAt")
-      .lean(),
+    // Why a report was not accepted, until the member resolves it.
+    getOpenRejection(memberObjectId),
   ]);
 
   const totalMonthlyDue = unpaidMonthlyCharges.reduce(
@@ -264,13 +289,13 @@ export const getMemberFullDashboardData = async (memberId) => {
         }
       : null,
 
-    // Hidden once a newer report is waiting (the new one replaces the story).
     lastRejectedManual:
-      lastRejectedManual && !manualSubmission
+      lastRejectedManual
         ? {
             paymentId: String(lastRejectedManual._id),
             amount: lastRejectedManual.amount,
             provider: lastRejectedManual.provider,
+            method: lastRejectedManual.method,
             externalRef: lastRejectedManual.externalRef ?? null,
             reason: lastRejectedManual.rejectedReason,
             rejectedAt: lastRejectedManual.rejectedAt,
@@ -312,6 +337,7 @@ export const getMemberTransactionHistory = async (memberId, limit = 24) => {
   })
     .sort({ createdAt: -1 })
     .limit(limit)
+    .select(MEMBER_HIDDEN_PAYMENT_FIELDS)
     .lean();
 
   if (payments.length === 0) return [];

@@ -24,6 +24,8 @@ import { useAppContext } from "../../context/AppContext";
 import { formatAmount } from "../../utils/formatMoney";
 import { getDhakaDateInputValue } from "../../utils/formatDate";
 import { getApiErrorMessage } from "../../utils/apiError";
+import { normalizeBdMobile, formatBdMobile } from "../../utils/phoneUtils";
+import { prepareImageUpload, validateImageFile } from "../../utils/prepareImageUpload";
 
 const PROVIDER_LABELS = {
   bkash: "bKash",
@@ -32,11 +34,14 @@ const PROVIDER_LABELS = {
   upay: "Upay",
 };
 
+// Same limits and patterns as the backend (manualPaymentService); the
+// server re-checks everything, these only give an early, friendly message.
 const MAX_PROOF_BYTES = 5 * 1024 * 1024;
 const PROOF_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 const TRX_PATTERN = /^[A-Z0-9]{6,20}$/;
 const BANK_REF_PATTERN = /^[A-Z0-9][A-Z0-9\-/ ]{2,39}$/;
-const BD_MOBILE_PATTERN = /^(?:\+?88)?01[3-9]\d{8}$/;
+// An upload on a slow mobile connection needs longer than the 15 s default.
+const UPLOAD_TIMEOUT_MS = 60_000;
 
 const inputClass =
   "w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm bg-white " +
@@ -89,6 +94,7 @@ export default function ReportPaymentModal({
   const [file, setFile] = useState(null);
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
+  const [preparingFile, setPreparingFile] = useState(false);
   const fileInputRef = useRef(null);
 
   // Fresh form every time it opens.
@@ -122,21 +128,30 @@ export default function ReportPaymentModal({
 
   const selectedAccount = mfsAccounts.find((a) => a.provider === provider) ?? null;
 
-  const pickFile = (event) => {
-    const picked = event.target.files?.[0] ?? null;
+  // Screenshots are shrunk in the browser first (same helper as the gallery
+  // uploads): a 3 MB phone screenshot becomes ~300 KB, so it uploads fast
+  // on mobile data and uses little storage. PDFs are sent as they are.
+  const pickFile = async (event) => {
+    const input = event.target;
+    const picked = input.files?.[0] ?? null;
     if (!picked) return;
-    if (!PROOF_TYPES.includes(picked.type)) {
-      setErrors((e) => ({ ...e, file: t("report.errors.fileType") }));
-      event.target.value = "";
-      return;
+    const fail = (key) => {
+      setErrors((e) => ({ ...e, file: t(key) }));
+      input.value = "";
+    };
+    if (!PROOF_TYPES.includes(picked.type)) return fail("report.errors.fileType");
+
+    let ready = picked;
+    if (picked.type !== "application/pdf") {
+      if (validateImageFile(picked)) return fail("report.errors.fileSize");
+      setPreparingFile(true);
+      ready = await prepareImageUpload(picked);
+      setPreparingFile(false);
     }
-    if (picked.size > MAX_PROOF_BYTES) {
-      setErrors((e) => ({ ...e, file: t("report.errors.fileSize") }));
-      event.target.value = "";
-      return;
-    }
+    if (ready.size > MAX_PROOF_BYTES) return fail("report.errors.fileSize");
+
     setErrors((e) => ({ ...e, file: undefined }));
-    setFile(picked);
+    setFile(ready);
   };
 
   const validate = () => {
@@ -145,9 +160,7 @@ export default function ReportPaymentModal({
     if (method === "mobile_banking") {
       if (!provider) next.provider = t("report.errors.provider");
       if (!TRX_PATTERN.test(ref.replace(/\s+/g, ""))) next.externalRef = t("report.errors.trx");
-      if (!BD_MOBILE_PATTERN.test(payerAccount.replace(/[\s-]/g, ""))) {
-        next.payerAccount = t("report.errors.mobile");
-      }
+      if (!normalizeBdMobile(payerAccount)) next.payerAccount = t("report.errors.mobile");
     } else if (!BANK_REF_PATTERN.test(ref)) {
       next.externalRef = t("report.errors.bankRef");
     }
@@ -160,7 +173,7 @@ export default function ReportPaymentModal({
 
   const submit = async (event) => {
     event.preventDefault();
-    if (submitting || !validate()) return;
+    if (submitting || preparingFile || !validate()) return;
 
     setSubmitting(true);
     try {
@@ -171,11 +184,10 @@ export default function ReportPaymentModal({
       form.append("advanceAmount", String(selection.advanceAmount ?? 0));
       form.append("amountSent", String(amount));
       form.append("method", method);
+      // Bank deposits: the server takes the bank from its own config.
       if (method === "mobile_banking") {
         form.append("provider", provider);
-        form.append("payerAccount", payerAccount.replace(/[\s-]/g, ""));
-      } else {
-        form.append("provider", bank?.bankName || "bank");
+        form.append("payerAccount", normalizeBdMobile(payerAccount));
       }
       form.append("externalRef", externalRef.trim().toUpperCase());
       form.append("receivedAt", receivedAt);
@@ -184,6 +196,7 @@ export default function ReportPaymentModal({
       const token = await getToken();
       const { data } = await axios.post("/api/payments/manual", form, {
         headers: { Authorization: `Bearer ${token}` },
+        timeout: UPLOAD_TIMEOUT_MS,
       });
 
       if (data?.success) {
@@ -301,7 +314,7 @@ export default function ReportPaymentModal({
                       {t("report.sendTo", { provider: PROVIDER_LABELS[selectedAccount.provider] })}
                     </p>
                     <p className="text-sm font-semibold text-gray-900 tracking-wide break-all">
-                      {selectedAccount.number}
+                      {formatBdMobile(selectedAccount.number)}
                     </p>
                   </div>
                   <CopyValue value={selectedAccount.number} label={t("report.copy")} />
@@ -399,7 +412,11 @@ export default function ReportPaymentModal({
                 className="inline-flex items-center gap-2 px-3 py-2 border border-gray-200 rounded-lg
                   text-xs font-medium text-gray-700 hover:bg-gray-50 cursor-pointer"
               >
-                <Paperclip className="h-3.5 w-3.5" />
+                {preparingFile ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Paperclip className="h-3.5 w-3.5" />
+                )}
                 {file ? t("report.changeFile") : t("report.chooseFile")}
               </label>
               {file && (
@@ -440,7 +457,7 @@ export default function ReportPaymentModal({
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || preparingFile}
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5
                 bg-[var(--color-primary)] text-white text-sm font-semibold rounded-lg
                 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"

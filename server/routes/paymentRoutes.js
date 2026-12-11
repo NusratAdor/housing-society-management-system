@@ -12,6 +12,7 @@ import {
   getMemberHistory,
   getPaymentAllocations,
   createPaymentSession,
+  cancelOwnPendingSession,
   paymentCallback,
 } from "../controllers/paymentController.js";
 
@@ -55,6 +56,9 @@ const manualSubmitLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => `manual:${req.clerkUserId}`,
+  // Only saved reports count: a typo the server refused does not use up
+  // the member's attempts (the global per-user limiter still applies).
+  skipFailedRequests: true,
   message: {
     success: false,
     message: "Too many payment reports. Please try again in an hour or contact the office.",
@@ -68,6 +72,7 @@ router.get("/me/breakdown",    protect, requireActiveMember, getDueBreakdown);
 router.get("/me/history",      protect, requireActiveMember, getMemberHistory);
 router.get("/me",              protect, requireActiveMember, getMemberPayments);
 router.post("/create",         protect, requireActiveMember, createPaymentLimiter, createPaymentSession);
+router.post("/me/sessions/:id/cancel", protect, requireActiveMember, validateObjectId(), cancelOwnPendingSession);
 router.get("/:id/allocations", protect, requireActiveMember, validateObjectId(), getPaymentAllocations);
 
 // ── ADMIN — deliberately unrestricted by requireActiveMember: an admin

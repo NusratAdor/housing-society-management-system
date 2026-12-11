@@ -24,9 +24,13 @@ import { validatePaymentSelection } from "./paymentValidationService.js";
 import { writeAuditLog } from "./auditService.js";
 import { runInTransactionWithRetry } from "../utils/transactionRetry.js";
 import { httpError } from "../utils/httpError.js";
-import { normalizePhone } from "../utils/phoneUtils.js";
+import { normalizeBdMobile } from "../utils/phoneUtils.js";
 import { getDhakaDateParts } from "../utils/dateTime.js";
-import { MFS_PROVIDERS, getManualPaymentAccounts } from "../configs/paymentConfig.js";
+import {
+  MFS_PROVIDERS,
+  getManualPaymentAccounts,
+  normalizeBankName,
+} from "../configs/paymentConfig.js";
 import {
   PROOF_BUCKET,
   uploadPrivateFile,
@@ -37,13 +41,21 @@ export const VERIFY_PAGE_SIZE = 25;
 const MEMBER_METHODS = ["mobile_banking", "bank_transfer"];
 const ADMIN_METHODS = ["mobile_banking", "bank_transfer", "cash"];
 const MAX_RECEIVED_AGE_DAYS = 366;
+const OBJECT_ID = /^[a-f\d]{24}$/i;
 
 // ─── input parsing (multipart: every field arrives as a string) ─────────────
+// Same style as utils/memberValidation.cleanText: wrong type or too long is
+// REFUSED, never silently cut (a cut reference would save the wrong value).
 
-const asString = (value, max = 200) =>
-  typeof value === "string" ? value.trim().slice(0, max) : "";
+const text = (value, max, message) => {
+  if (value === undefined || value === null || value === "") return "";
+  if (typeof value !== "string") throw httpError(400, message);
+  const clean = value.trim().replace(/\s+/g, " ");
+  if (clean.length > max) throw httpError(400, message);
+  return clean;
+};
 
-// "[\"id1\",\"id2\"]" or ["id1"] → ["id1"]; anything else → []
+// "[\"id1\",\"id2\"]" or ["id1"] → ["id1"]; anything else → 400.
 const asIdList = (value) => {
   let list = value;
   if (typeof value === "string") {
@@ -54,7 +66,11 @@ const asIdList = (value) => {
     }
   }
   if (list == null) return [];
-  if (!Array.isArray(list) || list.length > 60 || list.some((id) => typeof id !== "string")) {
+  if (
+    !Array.isArray(list) ||
+    list.length > 60 ||
+    list.some((id) => typeof id !== "string" || !OBJECT_ID.test(id))
+  ) {
     throw httpError(400, "Invalid selection");
   }
   return list;
@@ -62,6 +78,9 @@ const asIdList = (value) => {
 
 const asWholeTaka = (value, label) => {
   if (value === undefined || value === null || value === "") return 0;
+  if (typeof value !== "string" && typeof value !== "number") {
+    throw httpError(400, `${label} must be a whole number of taka`);
+  }
   const number = Number(value);
   if (!Number.isSafeInteger(number) || number < 0) {
     throw httpError(400, `${label} must be a whole number of taka`);
@@ -69,26 +88,45 @@ const asWholeTaka = (value, label) => {
   return number;
 };
 
-// "YYYY-MM-DD" (the day the money was sent/paid, Dhaka) → Date at Dhaka midnight.
-const parseReceivedDate = (value) => {
-  const text = asString(value, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) throw httpError(400, "Payment date is required (YYYY-MM-DD)");
-  const date = new Date(`${text}T00:00:00+06:00`);
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) === "Invalid") {
+// What the payment covers, as sent by the form (multipart or JSON).
+export const parseSelection = (body) => ({
+  selectedMonthlyIds: asIdList(body.selectedMonthlyIds),
+  selectedExtraIds: asIdList(body.selectedExtraIds),
+  advanceAmount: asWholeTaka(body.advanceAmount, "Advance"),
+});
+
+export const isObjectIdString = (value) => typeof value === "string" && OBJECT_ID.test(value);
+
+const dhakaDayKey = (date = new Date()) => {
+  const { year, month, day } = getDhakaDateParts(date);
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+};
+
+// "YYYY-MM-DD" (the day the money moved, Dhaka) → Date at Dhaka midnight.
+// A real calendar day only: "2026-02-31" is refused, not rolled to 3 March.
+export const parseReceivedDate = (value) => {
+  const day = text(value, 10, "Payment date is required (YYYY-MM-DD)");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw httpError(400, "Payment date is required (YYYY-MM-DD)");
+  const date = new Date(`${day}T00:00:00+06:00`);
+  if (Number.isNaN(date.getTime()) || dhakaDayKey(date) !== day) {
     throw httpError(400, "Invalid payment date");
   }
-  const { year, month, day } = getDhakaDateParts();
-  const todayKey = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-  if (text > todayKey) throw httpError(400, "Payment date cannot be in the future");
+  if (day > dhakaDayKey()) throw httpError(400, "Payment date cannot be in the future");
   if (Date.now() - date.getTime() > MAX_RECEIVED_AGE_DAYS * 24 * 60 * 60 * 1000) {
     throw httpError(400, "Payment date is more than a year ago. Please contact the office.");
   }
   return date;
 };
 
-// Channel fields, validated per method. Returns the fields to store.
+const MFS_TRX_ID = /^[A-Z0-9]{6,20}$/;
+const BANK_REF = /^[A-Z0-9][A-Z0-9\-/ ]{2,39}$/;
+const RECEIPT_BOOK_NO = /^[A-Z0-9][A-Z0-9\-/]{0,29}$/;
+const BANK_PAYER = /^[\p{L}\p{N} .,\-/]{2,40}$/u;
+
+// Channel fields, validated per method. Returns ONLY the fields to store
+// (whitelist: nothing else from the body reaches the database).
 export const parseChannel = (body, { role }) => {
-  const method = asString(body.method, 30);
+  const method = text(body.method, 30, "Invalid payment method");
   const allowed = role === "admin" ? ADMIN_METHODS : MEMBER_METHODS;
   if (!allowed.includes(method)) {
     throw httpError(
@@ -100,44 +138,77 @@ export const parseChannel = (body, { role }) => {
   }
 
   const receivedAt = parseReceivedDate(body.receivedAt);
+  const accounts = getManualPaymentAccounts();
 
   if (method === "mobile_banking") {
-    const provider = asString(body.provider, 20).toLowerCase();
+    const provider = text(body.provider, 20, "Choose bKash, Nagad, Rocket or Upay").toLowerCase();
     if (!MFS_PROVIDERS.includes(provider)) throw httpError(400, "Choose bKash, Nagad, Rocket or Upay");
-    if (role !== "admin") {
-      const offered = getManualPaymentAccounts().mfs.map((a) => a.provider);
-      if (!offered.includes(provider)) {
-        throw httpError(400, "The society does not receive payments by this provider yet");
-      }
+    // Members can only send to an account the society published.
+    if (role !== "admin" && !accounts.mfs.some((a) => a.provider === provider)) {
+      throw httpError(400, "The society does not receive payments by this provider");
     }
-    // MFS TrxIDs are letters+digits; stored uppercase so "ab12" = "AB12".
-    const externalRef = asString(body.externalRef, 30).toUpperCase().replace(/\s+/g, "");
-    if (!/^[A-Z0-9]{6,20}$/.test(externalRef)) {
+    // TrxIDs are letters+digits; stored without spaces, upper-case.
+    const externalRef = text(body.externalRef, 40, "Transaction ID (TrxID) must be 6–20 letters or digits")
+      .replace(/ /g, "")
+      .toUpperCase();
+    if (!MFS_TRX_ID.test(externalRef)) {
       throw httpError(400, "Transaction ID (TrxID) must be 6–20 letters or digits");
     }
-    const payerAccount = normalizePhone(asString(body.payerAccount, 20));
-    if (!payerAccount) throw httpError(400, "Enter the mobile number you sent the money from");
+    const payerAccount = normalizeBdMobile(text(body.payerAccount, 20, "Enter a valid Bangladeshi mobile number"));
+    if (!payerAccount) throw httpError(400, "Enter the Bangladeshi mobile number you sent the money from");
     return { method, provider, externalRef, payerAccount, receivedAt };
   }
 
   if (method === "bank_transfer") {
-    if (role !== "admin" && !getManualPaymentAccounts().bank) {
-      throw httpError(400, "The society does not receive bank deposits yet");
+    let provider;
+    if (role === "admin") {
+      provider = normalizeBankName(text(body.provider, 60, "Bank name is too long"));
+      if (provider.length < 2) throw httpError(400, "Enter the bank name");
+    } else {
+      // A member can only deposit into the society's published account:
+      // the bank name comes from config, not from the request.
+      if (!accounts.bank) throw httpError(400, "The society does not receive bank deposits");
+      provider = normalizeBankName(accounts.bank.bankName);
     }
-    const provider = asString(body.provider, 60).toLowerCase();
-    if (provider.length < 2) throw httpError(400, "Enter the bank name");
-    const externalRef = asString(body.externalRef, 40).toUpperCase();
-    if (!/^[A-Z0-9][A-Z0-9\-/ ]{2,39}$/.test(externalRef)) {
+    const externalRef = text(body.externalRef, 40, "Reference number is too long").toUpperCase();
+    if (!BANK_REF.test(externalRef)) {
       throw httpError(400, "Enter the deposit slip / transfer reference number");
     }
-    const payerAccount = asString(body.payerAccount, 40) || undefined;
-    return { method, provider, externalRef, payerAccount, receivedAt };
+    const payerAccount = text(body.payerAccount, 40, "Payer account is too long");
+    if (payerAccount && !BANK_PAYER.test(payerAccount)) throw httpError(400, "Invalid payer account");
+    return { method, provider, externalRef, ...(payerAccount ? { payerAccount } : {}), receivedAt };
   }
 
   // cash (admin only): optional office receipt-book number.
-  const ref = asString(body.externalRef, 30).toUpperCase();
-  if (ref && !/^[A-Z0-9\-/]{1,30}$/.test(ref)) throw httpError(400, "Invalid receipt book number");
+  const ref = text(body.externalRef, 30, "Receipt book number is too long").toUpperCase();
+  if (ref && !RECEIPT_BOOK_NO.test(ref)) throw httpError(400, "Invalid receipt book number");
   return { method, provider: "cash", ...(ref ? { externalRef: ref } : {}), receivedAt };
+};
+
+// One payment in flight per member (the DB index is the real guarantee).
+// Checked BEFORE the proof is uploaded, with a message that says what to do.
+const assertNothingInFlight = async (memberId, role) => {
+  const active = await Payment.findOne({
+    member: memberId,
+    status: { $in: ["pending", "verified", "processing"] },
+  })
+    .select("status gateway")
+    .lean();
+  if (!active) return;
+
+  const who = role === "admin" ? "This member has" : "You have";
+  if (active.gateway === "manual") {
+    throw httpError(409, `${who} a reported payment that the office has not checked yet. It must be approved or rejected first.`);
+  }
+  if (active.status === "pending") {
+    throw httpError(
+      409,
+      role === "admin"
+        ? "This member has an unfinished online payment. It expires within an hour, or the member can cancel it on their payment page."
+        : "You have an unfinished online payment. Cancel it on the payment page first, then report your offline payment.",
+    );
+  }
+  throw httpError(409, `${who} an online payment waiting for admin confirmation. It must be confirmed or rejected first.`);
 };
 
 // ─── create (member submission / admin record) ───────────────────────────────
@@ -146,13 +217,12 @@ export const createManualPayment = async ({ memberId, actor, body, file }) => {
   const role = actor.role;
   const channel = parseChannel(body, { role });
 
-  const selectedMonthlyIds = asIdList(body.selectedMonthlyIds);
-  const selectedExtraIds = asIdList(body.selectedExtraIds);
-  const advanceAmount = asWholeTaka(body.advanceAmount, "Advance");
+  const { selectedMonthlyIds, selectedExtraIds, advanceAmount } = parseSelection(body);
   const amountSent = asWholeTaka(body.amountSent, "Amount");
 
   const member = await Member.findById(memberId).select("_id status membershipNo name").lean();
   if (!member || member.status !== "active") throw httpError(404, "Member not found");
+  await assertNothingInFlight(member._id, role);
 
   // Same rules and prices as online payment (oldest-first, credit first,
   // advance capacity, whole taka). Throws plain Errors with user messages.

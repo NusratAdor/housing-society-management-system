@@ -37,6 +37,7 @@ import {
   getMemberTransactionHistory,
 } from "../services/dashboardService.js";
 import { isOnlinePaymentEnabled } from "../configs/paymentConfig.js";
+import { writeAuditLog } from "../services/auditService.js";
 
 // ─── GET /api/payments/me/breakdown ───────────────────────────────────────────
 
@@ -141,6 +142,47 @@ export const getMemberHistory = async (req, res) => {
 //   "success": true,
 //   "history": [ ... ]
 // }
+
+// ─── POST /api/payments/me/sessions/:id/cancel ───────────────────────────────
+// The member abandons their OWN unfinished online session (closed the gateway
+// page, wants to pay by bKash instead) without waiting the 60-minute expiry.
+// It does exactly what the expiry job does: pending → failed. Safe even if
+// the gateway later confirms real money: recordGatewayConfirmation accepts
+// "failed" sessions, and raises GATEWAY_RECONCILE if another payment is
+// in flight by then. Manual reports can never be cancelled here.
+export const cancelOwnPendingSession = async (req, res, next) => {
+  try {
+    const payment = await Payment.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        member: req.member._id,
+        status: "pending",
+        gateway: { $ne: "manual" },
+      },
+      { $set: { status: "failed" } },
+      { new: true },
+    );
+
+    if (!payment) {
+      return res.status(404).json({ success: false, message: "No unfinished online payment to cancel" });
+    }
+
+    // Not money: the session never reached the ledger. Best-effort audit.
+    await writeAuditLog({
+      action: "PAYMENT_SESSION_CANCELLED",
+      performedBy: req.clerkUserId,
+      targetId: payment._id,
+      description: `Member cancelled an unfinished online payment of ৳${payment.amount} (${payment.transactionId})`,
+      before: { status: "pending" },
+      after: { status: "failed" },
+      metadata: { memberId: String(req.member._id), transactionId: payment.transactionId },
+    });
+
+    return res.status(200).json({ success: true, message: "Online payment cancelled" });
+  } catch (error) {
+    return next(error);
+  }
+};
 
 // ─── GET /api/payments/:id/allocations ───────────────────────────────────────
 
@@ -269,17 +311,20 @@ export const createPaymentSession = async (req, res) => {
       member: member._id,
       status: { $in: ["pending", "verified", "processing"] },
     })
-      .select("_id status")
+      .select("_id status gateway")
       .lean();
 
     if (existingActive) {
-      return res.status(409).json({
-        success: false,
-        message:
-          existingActive.status === "pending"
-            ? "You already have a payment in progress. Please complete it, or wait a moment and try again, before starting a new one."
-            : "You already have a payment awaiting admin confirmation. Please wait for it to be confirmed before starting a new one.",
-      });
+      let message =
+        "You already have a payment awaiting admin confirmation. Please wait for it to be confirmed before starting a new one.";
+      if (existingActive.gateway === "manual") {
+        message =
+          "You reported an offline payment that the office has not checked yet. Please wait until it is approved or rejected.";
+      } else if (existingActive.status === "pending") {
+        message =
+          "You already have an online payment in progress. Complete it, or cancel it on the payment page, before starting a new one.";
+      }
+      return res.status(409).json({ success: false, message });
     }
 
 //     if there is a already a pending payment then --

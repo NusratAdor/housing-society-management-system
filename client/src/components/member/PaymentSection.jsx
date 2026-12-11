@@ -80,6 +80,16 @@ import { getApiErrorMessage } from "../../utils/apiError";
 import { getLocale } from "../../utils/locale";
 import ReportPaymentModal from "./ReportPaymentModal";
 
+const PROVIDER_LABELS = { bkash: "bKash", nagad: "Nagad", rocket: "Rocket", upay: "Upay" };
+
+// How a payment was made, for the history list ("Online", "bKash", "Bank deposit").
+const channelOf = (payment, t) => {
+  if (payment.gateway !== "manual") return t("channel.online");
+  if (payment.method === "cash") return t("channel.cash");
+  if (payment.method === "bank_transfer") return t("report.method.bank");
+  return PROVIDER_LABELS[payment.provider] ?? t("report.method.mobile");
+};
+
 // Month name in the UI language (not the phone's locale). Built in UTC so
 // the device timezone can never shift it to the previous month.
 const monthName = (month, format = "long") =>
@@ -373,6 +383,8 @@ export default function PaymentSection({ onPaymentSuccess }) {
   const [downloadingReceipt, setDownloadingReceipt] = useState(null);
   // B6: null = closed; otherwise what the report covers.
   const [reportTarget, setReportTarget] = useState(null);
+  // Cancel an unfinished online session: "idle" → "confirm" → "busy".
+  const [cancelStep, setCancelStep] = useState("idle");
 
   const fetchBreakdown = useCallback(async () => {
     try {
@@ -613,6 +625,11 @@ export default function PaymentSection({ onPaymentSuccess }) {
   const channels = breakdown?.paymentChannels ?? null;
   const onlineEnabled = channels?.online ?? true;
   const canReport = (channels?.mfs?.length ?? 0) > 0 || !!channels?.bank;
+  // "bKash / Nagad / Bank deposit" — only what the society actually published.
+  const offlineChannelNames = [
+    ...(channels?.mfs ?? []).map((a) => PROVIDER_LABELS[a.provider] ?? a.provider),
+    ...(channels?.bank ? [t("report.method.bank")] : []),
+  ].join(" / ");
   const creditBalance = breakdown?.creditBalance ?? 0;
   const unpaidMonthCount = realMonthCount;
   const remainingAfterSelection = totalDue - chargesSelectedTotal;
@@ -622,6 +639,26 @@ export default function PaymentSection({ onPaymentSuccess }) {
 
   const shortfall = breakdown?.shortfall ?? null;
   const advanceLock = breakdown?.advanceLock ?? { locked: false, reason: null };
+
+  const cancelOnlineSession = async () => {
+    if (!pendingPayment) return;
+    setCancelStep("busy");
+    try {
+      const token = await getToken();
+      await axios.post(
+        `/api/payments/me/sessions/${pendingPayment.paymentId}/cancel`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      toast.success(t("pending.cancelled"));
+      fetchBreakdown();
+    } catch (e) {
+      toast.error(getApiErrorMessage(e, t("pending.cancelFailed")));
+      fetchBreakdown();
+    } finally {
+      setCancelStep("idle");
+    }
+  };
 
   const openReportForSelection = () => {
     if (!hasSelection) {
@@ -946,13 +983,46 @@ export default function PaymentSection({ onPaymentSuccess }) {
           border-amber-200 rounded-xl"
         >
           <Info className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
-          <div className="text-sm">
+          <div className="text-sm min-w-0 flex-1">
             <p className="font-semibold text-amber-800">{t("pending.title")}</p>
             <p className="text-amber-600 text-xs mt-0.5">
               {t("pending.body", {
                 amount: formatAmount(pendingPayment.amount),
               })}
             </p>
+            {cancelStep === "idle" ? (
+              <button
+                type="button"
+                onClick={() => setCancelStep("confirm")}
+                className="mt-2 text-xs font-semibold text-amber-800 underline underline-offset-2"
+              >
+                {t("pending.cancel")}
+              </button>
+            ) : (
+              <div className="mt-2 p-3 bg-white border border-amber-200 rounded-lg">
+                <p className="text-xs text-gray-700">{t("pending.cancelConfirm")}</p>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <button
+                    type="button"
+                    onClick={cancelOnlineSession}
+                    disabled={cancelStep === "busy"}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white
+                      bg-amber-600 rounded-lg hover:bg-amber-700 disabled:opacity-50"
+                  >
+                    {cancelStep === "busy" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    {t("pending.cancelYes")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCancelStep("idle")}
+                    disabled={cancelStep === "busy"}
+                    className="px-3 py-1.5 text-xs font-medium text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50"
+                  >
+                    {t("pending.cancelNo")}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1456,21 +1526,45 @@ export default function PaymentSection({ onPaymentSuccess }) {
                   <Smartphone className="h-4 w-4" /> {t("report.open")}
                 </button>
               )}
+            </div>
+          </div>
 
-              {onlineEnabled && canReport && (
+          {/* Gateway live: offline payment stays available, as its own
+              clearly separated option (not a small link under Pay Now). */}
+          {onlineEnabled && canReport && (
+            <div className="mt-5">
+              <div className="flex items-center gap-3 mb-3" aria-hidden="true">
+                <span className="h-px flex-1 bg-gray-200" />
+                <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-widest">
+                  {t("offline.divider")}
+                </span>
+                <span className="h-px flex-1 bg-gray-200" />
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="p-2 rounded-lg bg-white border border-gray-200 flex-shrink-0">
+                    <Smartphone className="h-4 w-4 text-gray-600" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-gray-800">
+                      {t("offline.title", { channels: offlineChannelNames })}
+                    </p>
+                    <p className="text-xs text-gray-500 mt-0.5">{t("offline.body")}</p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={openReportForSelection}
                   disabled={!hasSelection || paying || paymentInFlight}
-                  className="text-xs font-medium text-blue-700 underline-offset-2
-                    hover:underline disabled:text-gray-300 disabled:no-underline
-                    disabled:cursor-not-allowed text-right"
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold
+                    text-gray-800 bg-white border border-gray-300 rounded-xl hover:bg-gray-50
+                    disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0"
                 >
-                  {t("report.alreadyPaid")}
+                  {t("offline.button")}
                 </button>
-              )}
+              </div>
             </div>
-          </div>
+          )}
 
           {!onlineEnabled && (
             <p className="text-xs text-gray-500 mt-3">
@@ -1568,6 +1662,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                                 month: "short",
                                 year: "numeric",
                               })}
+                              <span className="ml-2">· {channelOf(payment, t)}</span>
                               {payment.receiptNumber && (
                                 <span className="ml-2 font-mono">
                                   {payment.receiptNumber}

@@ -2,10 +2,11 @@
 //
 // Thin HTTP layer for manual payments; rules live in manualPaymentService.
 // Approve / reject reuse adminPaymentController (one accounting path).
-import mongoose from "mongoose";
 import { httpError } from "../utils/httpError.js";
 import {
   createManualPayment,
+  parseSelection,
+  isObjectIdString,
   listAwaitingVerification,
   getProofForViewer,
 } from "../services/manualPaymentService.js";
@@ -13,6 +14,7 @@ import { validatePaymentSelection } from "../services/paymentValidationService.j
 import { getMemberFullDashboardData } from "../services/dashboardService.js";
 import { downloadFile, PROOF_BUCKET } from "../services/documentStorageService.js";
 import Member from "../models/Member.js";
+import { getManualPaymentAccounts } from "../configs/paymentConfig.js";
 
 const created = (res, payment) =>
   res.status(201).json({
@@ -49,9 +51,7 @@ export const submitManualPayment = async (req, res, next) => {
 export const recordManualPayment = async (req, res, next) => {
   try {
     const memberId = req.body?.memberId;
-    if (typeof memberId !== "string" || !mongoose.isValidObjectId(memberId)) {
-      throw httpError(400, "Choose a member");
-    }
+    if (!isObjectIdString(memberId)) throw httpError(400, "Choose a member");
     const payment = await createManualPayment({
       memberId,
       actor: { clerkUserId: req.clerkUserId, role: "admin" },
@@ -80,13 +80,14 @@ export const getMemberBreakdownForAdmin = async (req, res, next) => {
 // POST /api/payments/manual/preview — admin: what a selection would clear.
 export const previewManualPayment = async (req, res, next) => {
   try {
-    const { memberId, selectedMonthlyIds = [], selectedExtraIds = [], advanceAmount = 0 } = req.body ?? {};
-    if (typeof memberId !== "string" || !mongoose.isValidObjectId(memberId)) {
-      throw httpError(400, "Choose a member");
-    }
+    const body = req.body ?? {};
+    if (!isObjectIdString(body.memberId)) throw httpError(400, "Choose a member");
+    const member = await Member.findById(body.memberId).select("_id status").lean();
+    if (!member || member.status !== "active") throw httpError(404, "Member not found");
+    const selection = parseSelection(body);
     let result;
     try {
-      result = await validatePaymentSelection({ memberId, selectedMonthlyIds, selectedExtraIds, advanceAmount });
+      result = await validatePaymentSelection({ memberId: member._id, ...selection });
     } catch (error) {
       throw httpError(400, error.message);
     }
@@ -110,7 +111,8 @@ export const getAwaitingVerification = async (req, res, next) => {
   try {
     const page = Number.parseInt(req.query.page, 10);
     const result = await listAwaitingVerification({ page: Number.isSafeInteger(page) ? page : 1 });
-    return res.status(200).json({ success: true, ...result });
+    // The society's receiving accounts, for the checker's statement lookup.
+    return res.status(200).json({ success: true, ...result, accounts: getManualPaymentAccounts() });
   } catch (error) {
     return next(error);
   }

@@ -160,6 +160,11 @@ export const getMemberDueBreakdown = async (memberId) => {
 // ─── getMemberPaymentHistory ──────────────────────────────────────────────
 // UNCHANGED.
 
+// Fields a member never needs to see in their own history: the private
+// storage key of a proof file, and staff Clerk ids.
+export const MEMBER_HIDDEN_PAYMENT_FIELDS =
+  "-proofFile.path -recordedBy -confirmedBy -rejectedBy -gatewayValidationId";
+
 export const getMemberPaymentHistory = async (memberId, limit = 50) => {
   const memberObjectId = new mongoose.Types.ObjectId(memberId);
 
@@ -170,6 +175,7 @@ export const getMemberPaymentHistory = async (memberId, limit = 50) => {
     })
     .sort({ createdAt: -1 })
     .limit(limit)
+    .select(MEMBER_HIDDEN_PAYMENT_FIELDS)
     .lean();
 
   return payments;

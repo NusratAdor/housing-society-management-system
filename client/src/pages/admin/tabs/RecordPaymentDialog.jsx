@@ -15,6 +15,8 @@ import { Button } from "@/components/ui/button";
 import { useAppContext } from "../../../context/AppContext";
 import { formatAmount } from "../../../utils/formatMoney";
 import { getDhakaDateInputValue } from "../../../utils/formatDate";
+import { getApiErrorMessage } from "../../../utils/apiError";
+import { prepareImageUpload, validateImageFile } from "../../../utils/prepareImageUpload";
 
 const MONTHS = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MFS = [
@@ -25,13 +27,12 @@ const MFS = [
 ];
 const PROOF_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 const MAX_PROOF_BYTES = 5 * 1024 * 1024;
+const UPLOAD_TIMEOUT_MS = 60_000;
 
 const inputClass =
   "w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white " +
   "focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-400";
 const labelClass = "block text-xs font-medium text-gray-600 mb-1";
-
-const errorMessage = (e, fallback) => e?.response?.data?.message || fallback;
 
 export default function RecordPaymentDialog({ open, onClose, onRecorded }) {
   const { axios, getToken } = useAppContext();
@@ -125,7 +126,7 @@ export default function RecordPaymentDialog({ open, onClose, onRecorded }) {
       });
       if (data.success) setBreakdown(data.breakdown);
     } catch (e) {
-      toast.error(errorMessage(e, "Failed to load the member's dues"));
+      toast.error(getApiErrorMessage(e, "Failed to load the member's dues"));
       setMember(null);
     } finally {
       setLoadingBreakdown(false);
@@ -169,21 +170,28 @@ export default function RecordPaymentDialog({ open, onClose, onRecorded }) {
       );
       if (data.success) setPreview({ ...data, selection: sel });
     } catch (e) {
-      setPreviewError(errorMessage(e, "Could not calculate this selection"));
+      setPreviewError(getApiErrorMessage(e, "Could not calculate this selection"));
     } finally {
       setPreviewing(false);
     }
   };
 
-  const pickFile = (event) => {
-    const picked = event.target.files?.[0] ?? null;
+  // Same as the member form: shrink screenshots, send PDFs as they are.
+  const pickFile = async (event) => {
+    const input = event.target;
+    const picked = input.files?.[0] ?? null;
     if (!picked) return;
-    if (!PROOF_TYPES.includes(picked.type) || picked.size > MAX_PROOF_BYTES) {
+    const refuse = () => {
       toast.error("Proof must be JPG, PNG, WEBP or PDF, up to 5 MB");
-      event.target.value = "";
-      return;
-    }
-    setFile(picked);
+      input.value = "";
+    };
+    if (!PROOF_TYPES.includes(picked.type)) return refuse();
+    const ready =
+      picked.type === "application/pdf" || validateImageFile(picked)
+        ? picked
+        : await prepareImageUpload(picked);
+    if (ready.size > MAX_PROOF_BYTES) return refuse();
+    setFile(ready);
   };
 
   const submit = async (event) => {
@@ -212,6 +220,7 @@ export default function RecordPaymentDialog({ open, onClose, onRecorded }) {
 
       const { data } = await axios.post("/api/payments/manual/record", form, {
         headers: await authHeaders(),
+        timeout: UPLOAD_TIMEOUT_MS,
       });
       if (data.success) {
         toast.success("Recorded. Approve it in the list after checking.");
@@ -219,7 +228,7 @@ export default function RecordPaymentDialog({ open, onClose, onRecorded }) {
         onClose();
       }
     } catch (e) {
-      toast.error(errorMessage(e, "Could not record this payment"));
+      toast.error(getApiErrorMessage(e, "Could not record this payment"));
     } finally {
       setSaving(false);
     }

@@ -19,7 +19,13 @@
   },
   "pending": {
     "title": "Payment in progress",
-    "body": "You have a pending payment of ৳{{amount}}. If you completed payment on the gateway, please wait a few minutes and refresh."
+    "body": "You have a pending payment of ৳{{amount}}. If you completed payment on the gateway, please wait a few minutes and refresh.",
+    "cancel": "Cancel this online payment",
+    "cancelConfirm": "Cancel only if you did NOT finish paying on the payment page. If money was taken, do not cancel — it will be confirmed automatically.",
+    "cancelYes": "Yes, cancel it",
+    "cancelNo": "Keep it",
+    "cancelled": "Online payment cancelled. You can pay again or report an offline payment.",
+    "cancelFailed": "Could not cancel. Please refresh and try again."
   },
   "history12": "12-month history",
   "monthly": {
@@ -121,7 +127,6 @@
   },
   "report": {
     "open": "Report payment",
-    "alreadyPaid": "Paid by bKash / bank? Report it",
     "onlinePaused": "Online card payment is not available right now. Send the money by mobile banking or bank deposit, then report it here.",
     "noChannels": "Online payment is not available right now. Please contact the society office to pay.",
     "title": "Report a payment you sent",
@@ -173,6 +178,16 @@
   "reportRejected": {
     "title": "Your reported payment of ৳{{amount}} was not accepted",
     "reason": "Reason: {{reason}}",
-    "next": "If you believe this is a mistake, please contact the society office."
+    "next": "Check the details in your SMS or slip and report again, or contact the society office."
+  },
+  "offline": {
+    "divider": "or pay offline",
+    "title": "Paid by {{channels}}?",
+    "body": "Send the money to the society's account, then report it here. Your dues update after the office checks it.",
+    "button": "Report offline payment"
+  },
+  "channel": {
+    "online": "Online",
+    "cash": "Cash (office)"
   }
 }

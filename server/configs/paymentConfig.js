@@ -1,3 +1,5 @@
+import { normalizeBdMobile } from "../utils/phoneUtils.js";
+
 // Max months of fees a member may hold as prepaid credit at once.
 export const MAX_PREPAY_MONTHS = 12;
 // ─── Payment channels ───────────────────────────────────────────────────────
@@ -18,25 +20,54 @@ export const PAYMENT_METHODS = [
 export const MFS_PROVIDERS = ["bkash", "nagad", "rocket", "upay"];
 
 // The society's OWN receiving accounts, from env (never from the client).
-// A provider without an account configured is not offered to members.
+// A provider without a VALID account configured is not offered to members,
+// so a typo in the env can never show members a wrong number.
 //   PAYMENT_ACCOUNT_BKASH=01XXXXXXXXX  (also _NAGAD, _ROCKET, _UPAY)
 //   PAYMENT_BANK_NAME, PAYMENT_BANK_ACCOUNT_NAME, PAYMENT_BANK_ACCOUNT_NO,
 //   PAYMENT_BANK_BRANCH
+const BANK_ACCOUNT_NO = /^[0-9][0-9 -]{5,28}[0-9]$/;
+const warned = new Set();
+const warnOnce = (key, message) => {
+  if (warned.has(key)) return;
+  warned.add(key);
+  console.warn(`[PaymentConfig] ${message}`);
+};
+
 export const getManualPaymentAccounts = () => {
   const env = (key) => String(process.env[key] ?? "").trim();
-  const mfs = MFS_PROVIDERS.map((provider) => ({
-    provider,
-    number: env(`PAYMENT_ACCOUNT_${provider.toUpperCase()}`),
-  })).filter((account) => account.number);
 
-  const bank = env("PAYMENT_BANK_ACCOUNT_NO")
-    ? {
-        bankName: env("PAYMENT_BANK_NAME"),
-        accountName: env("PAYMENT_BANK_ACCOUNT_NAME"),
-        accountNo: env("PAYMENT_BANK_ACCOUNT_NO"),
-        branch: env("PAYMENT_BANK_BRANCH"),
-      }
-    : null;
+  const mfs = [];
+  for (const provider of MFS_PROVIDERS) {
+    const key = `PAYMENT_ACCOUNT_${provider.toUpperCase()}`;
+    if (!env(key)) continue;
+    const e164 = normalizeBdMobile(env(key));
+    if (!e164) {
+      warnOnce(key, `${key} is not a valid Bangladeshi mobile number — ${provider} is hidden`);
+      continue;
+    }
+    mfs.push({ provider, number: `0${e164.slice(4)}` }); // "+8801711…" → "01711…"
+  }
+
+  let bank = null;
+  if (env("PAYMENT_BANK_ACCOUNT_NO")) {
+    const accountNo = env("PAYMENT_BANK_ACCOUNT_NO");
+    const bankName = env("PAYMENT_BANK_NAME");
+    if (!BANK_ACCOUNT_NO.test(accountNo) || bankName.length < 2) {
+      warnOnce("bank", "PAYMENT_BANK_NAME / PAYMENT_BANK_ACCOUNT_NO invalid — bank deposit is hidden");
+    } else {
+      bank = {
+        bankName: bankName.slice(0, 60),
+        accountName: env("PAYMENT_BANK_ACCOUNT_NAME").slice(0, 80),
+        accountNo,
+        branch: env("PAYMENT_BANK_BRANCH").slice(0, 80),
+      };
+    }
+  }
 
   return { mfs, bank };
 };
+
+// Bank names are stored lower-case with single spaces, so "Sonali  Bank"
+// and "sonali bank" are one provider for the duplicate-reference index.
+export const normalizeBankName = (value) =>
+  String(value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
