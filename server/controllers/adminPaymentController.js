@@ -109,8 +109,27 @@ export const getVerifiedPayments = async (req, res) => {
 
 export const approvePayment = async (req, res) => {
   try {
+    // SSLCommerz flagged the transaction as risky (risk_level = 1): the
+    // gateway asks merchants to hold it and verify the customer first. The
+    // admin must tick "I have checked" (riskChecked: true) to confirm.
+    const target = await Payment.findById(req.params.id).select("riskLevel").lean();
+    if (target?.riskLevel === 1 && req.body?.riskChecked !== true) {
+      return res.status(409).json({
+        success: false,
+        code: "RISK_CHECK_REQUIRED",
+        message:
+          "SSLCommerz flagged this payment as risky. Check it with the member/SSLCommerz, " +
+          "then confirm again with \"I have checked\" ticked.",
+      });
+    }
+
+    // Claimable: gateway payments the gateway verified, and manual payments
+    // awaiting the admin's verification. Same atomic claim for both.
     const claimed = await Payment.findOneAndUpdate(
-      { _id: req.params.id, status: "verified" },
+      {
+        _id: req.params.id,
+        $or: [{ status: "verified" }, { status: "pending", gateway: "manual" }],
+      },
       { $set: { status: "processing", processingAt: new Date() } },
       { new: true },
     );
@@ -146,7 +165,9 @@ export const approvePayment = async (req, res) => {
 
       return res.status(400).json({
         success: false,
-        message: `Cannot confirm a payment with status "${existing.status}" — only gateway-verified payments can be confirmed`,
+        message:
+          `Cannot confirm a payment with status "${existing.status}". Only gateway-verified ` +
+          "payments and manual payments awaiting verification can be confirmed.",
       });
     }
 
@@ -174,9 +195,13 @@ export const approvePayment = async (req, res) => {
         claimed.advanceAmount = result.advanceAmount;
       }
     } catch (allocationError) {
+      // Release the claim to where it came from.
       await Payment.updateOne(
         { _id: claimed._id, status: "processing" },
-        { $set: { status: "verified" }, $unset: { processingAt: "" } },
+        {
+          $set: { status: claimed.gateway === "manual" ? "pending" : "verified" },
+          $unset: { processingAt: "" },
+        },
       );
       throw allocationError;
     }

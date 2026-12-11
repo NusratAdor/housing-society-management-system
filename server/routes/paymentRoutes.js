@@ -21,6 +21,17 @@ import {
   approvePayment,
   rejectPayment,
 } from "../controllers/adminPaymentController.js";
+import {
+  submitManualPayment,
+  recordManualPayment,
+  getMemberBreakdownForAdmin,
+  previewManualPayment,
+  getAwaitingVerification,
+  getProofAsAdmin,
+  getOwnProof,
+} from "../controllers/manualPaymentController.js";
+import { uploadProof, setDetectedProofType } from "../middleware/proofUploadMiddleware.js";
+import { verifyUploadedFiles } from "../middleware/verifyUpload.js";
 
 const router = express.Router();
 
@@ -37,6 +48,19 @@ const createPaymentLimiter = rateLimit({
 });
 
 // ── PUBLIC — IPN callback from SSLCommerz ─────────────────────────────────────
+// Manual payment reports: 5 per hour per signed-in member (typos included).
+const manualSubmitLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `manual:${req.clerkUserId}`,
+  message: {
+    success: false,
+    message: "Too many payment reports. Please try again in an hour or contact the office.",
+  },
+});
+
 router.post("/callback", paymentCallback);
 
 // ── MEMBER — active members only ─────────────────────────────────────────────
@@ -49,6 +73,20 @@ router.get("/:id/allocations", protect, requireActiveMember, validateObjectId(),
 // ── ADMIN — deliberately unrestricted by requireActiveMember: an admin
 // must still be able to confirm/reject a payment that was made before
 // a member was removed, to keep the financial record accurate ────────
+// ── Manual payments (member) ──
+router.post("/manual", protect, requireActiveMember, manualSubmitLimiter,
+  uploadProof, verifyUploadedFiles, setDetectedProofType, submitManualPayment);
+router.get("/me/manual/:id/proof", protect, requireActiveMember, validateObjectId(), getOwnProof);
+
+// ── Manual payments (admin) ── (static paths before "/:id/..." routes)
+router.get("/manual/pending", protect, isAdmin, getAwaitingVerification);
+router.post("/manual/record", protect, isAdmin,
+  uploadProof, verifyUploadedFiles, setDetectedProofType, recordManualPayment);
+router.post("/manual/preview", protect, isAdmin, previewManualPayment);
+router.get("/manual/member/:memberId/breakdown", protect, isAdmin,
+  validateObjectId("memberId"), getMemberBreakdownForAdmin);
+router.get("/manual/:id/proof", protect, isAdmin, validateObjectId(), getProofAsAdmin);
+
 router.get("/pending",      protect, isAdmin, getPendingPayments);
 router.get("/verified",     protect, isAdmin, getVerifiedPayments);
 router.put("/:id/confirm",  protect, isAdmin, validateObjectId(), approvePayment);

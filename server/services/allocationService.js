@@ -262,6 +262,13 @@ export const allocatePayment = async ({
         advanceAmount: payment.advanceAmount,
         chargesPortion: payment.amount - payment.advanceAmount,
         directAllocationCount: allocationDocs.length,
+        // Channel + maker/checker (one audit format for every channel).
+        source: payment.gateway ?? "sslcommerz",
+        method: payment.method ?? null,
+        provider: payment.provider ?? null,
+        externalRef: payment.externalRef ?? null,
+        recordedBy: payment.recordedBy ?? null,
+        selfApproved: Boolean(payment.recordedBy && payment.recordedBy === confirmedBy),
         ...(convertedToCredit.length > 0 ? { convertedToCredit } : {}),
       },
 
