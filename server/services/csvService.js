@@ -3,6 +3,7 @@
 // spreadsheet are always correct. Text cells are protected against formula injection.
 
 import { Parser as Json2csvParser } from "json2csv";
+import { paymentChannelLabel } from "../utils/paymentChannel.js";
 
 const fmtDate = (d) =>
   d ? new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }) : "";  // "2026-12-01"
@@ -44,7 +45,7 @@ export const generateMemberCsv = ({ payments = [] }) => {
   const fields = [
     "Payment Date", "Receipt No", "Transaction ID", "Payment Received (BDT)",
     "Applied to Monthly Dues (BDT)", "Applied to Extra Charges (BDT)",
-    "Added to Advance Credit (BDT)", "Covers",
+    "Added to Advance Credit (BDT)", "Covers", "Paid By",
   ];
   const rows = payments.map((p) => ({
     "Payment Date": fmtDate(p.paidAt),
@@ -55,6 +56,7 @@ export const generateMemberCsv = ({ payments = [] }) => {
     "Applied to Extra Charges (BDT)": p.extraApplied || 0,
     "Added to Advance Credit (BDT)": p.advanceAmount || 0,
     Covers: safeText(p.covers),
+    "Paid By": paymentChannelLabel(p),
   }));
   return toCsv(fields, rows);
 };
@@ -65,7 +67,9 @@ export const generateAdminCsv = ({ payments = [] }) => {
   const fields = [
     "Payment Date", "Paid At (Dhaka time)", "Receipt No", "Transaction ID", "Membership No", "Member Name",
     "Payment Received (BDT)", "Applied to Monthly Dues (BDT)",
-    "Applied to Extra Charges (BDT)", "Added to Advance Credit (BDT)", "Method",
+    "Applied to Extra Charges (BDT)", "Added to Advance Credit (BDT)",
+    "Source", "Method", "Provider", "Reference", "Sender / Account", "Money Received On",
+    "Recorded By", "Approved By", "Channel",
   ];
   const rows = payments.map((p) => ({
     "Payment Date": fmtDate(p.paidAt),
@@ -78,7 +82,17 @@ export const generateAdminCsv = ({ payments = [] }) => {
     "Applied to Monthly Dues (BDT)": p.monthlyApplied || 0,
     "Applied to Extra Charges (BDT)": p.extraApplied || 0,
     "Added to Advance Credit (BDT)": p.advanceAmount || 0,
-    Method: p.gateway || "sslcommerz",
+    // One row per payment; channel columns let the office pivot totals per
+    // source / method / provider for reconciliation.
+    Source: p.gateway === "manual" ? "manual" : "online",
+    Method: p.method || "",
+    Provider: safeText(p.provider),
+    Reference: safeText(p.externalRef),
+    "Sender / Account": phoneText(p.payerAccount),
+    "Money Received On": fmtDate(p.receivedAt),
+    "Recorded By": safeText(p.recordedByName),
+    "Approved By": safeText(p.approvedByName),
+    Channel: paymentChannelLabel(p),
   }));
   return toCsv(fields, rows);
 };

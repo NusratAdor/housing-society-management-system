@@ -25,6 +25,7 @@ import { getMemberDueBreakdown, getMemberDueSummary } from "./paymentService.js"
 import { getMemberCreditBalance, getCreditBalanceMap } from "./creditService.js";
 import { getDirectAllocations, buildAdvanceItem } from "../utils/paymentBreakdown.js";
 import { getStartOfDhakaMonth } from "../utils/dateTime.js";
+import { channelLabel } from "../utils/paymentChannel.js";
 
 const MONTH_NAMES = [
   "", "January", "February", "March", "April", "May", "June",
@@ -331,9 +332,40 @@ export const getAdminReportData = async ({ startDate, endDate }) => {
 
   const memberRows = [...memberTotals.values()].sort((a, b) => b.totalPaid - a.totalPaid);
 
+  // Reconciliation: totals per channel, to match the cash book, each MFS
+  // statement, the bank statement and the SSLCommerz settlement report.
+  // Cash received only — credit applied later is never counted here.
+  const byChannelMap = new Map();
+  for (const payment of payments) {
+    const source = payment.gateway === "manual" ? "manual" : "online";
+    const method = payment.method ?? "unknown";
+    const provider = payment.provider ?? "";
+    const key = `${source}|${method}|${provider}`;
+    const row = byChannelMap.get(key) ?? {
+      source, method, provider, label: channelLabel(source, method, provider), count: 0, amount: 0,
+    };
+    row.count += 1;
+    row.amount += payment.amount;
+    byChannelMap.set(key, row);
+  }
+  const byChannel = [...byChannelMap.values()].sort((a, b) => b.amount - a.amount);
+
+  // Approver/recorder names (admins are members): one batched lookup.
+  const staffIds = [...new Set(payments.flatMap((p) => [p.confirmedBy, p.recordedBy]).filter(Boolean))];
+  const staff = staffIds.length
+    ? await Member.find({ clerkUserId: { $in: staffIds } }).select("clerkUserId name").lean()
+    : [];
+  const nameByClerkId = new Map(staff.map((s) => [s.clerkUserId, s.name]));
+  for (const payment of payments) {
+    payment.approvedByName = nameByClerkId.get(payment.confirmedBy) ?? "";
+    payment.recordedByName =
+      payment.recordedByRole === "member" ? "Member" : nameByClerkId.get(payment.recordedBy) ?? "";
+  }
+
   return {
     payments,
     memberRows,
+    byChannel,
     summary: {
       totalCollection,
       totalMonthly,

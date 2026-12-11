@@ -573,7 +573,7 @@ export const drawMemberReport = async ({
 
 // ─── Collection & Payments ────────────────────────────────────────────────────
 
-export const drawAdminReport = async ({ payments, summary }) => {
+export const drawAdminReport = async ({ payments, summary, byChannel = [] }) => {
   const doc = createDoc();
   const bufferPromise = pdfToBuffer(doc);
 
@@ -596,6 +596,28 @@ export const drawAdminReport = async ({ payments, summary }) => {
     { label: "Number of payments", value: String(summary.totalPayments) },
     { label: "Members who paid", value: String(summary.membersWhoPaid) },
   ]);
+
+  // Reconciliation: match each line with the cash book, MFS/bank statement
+  // or the SSLCommerz settlement report.
+  if (byChannel.length > 0) {
+    drawSection(doc, "Collected by channel");
+    drawTable(
+      doc,
+      [
+        { label: "CHANNEL", width: 345 },
+        { label: "PAYMENTS", width: 70, align: "right" },
+        { label: "AMOUNT", width: 80, align: "right" },
+      ],
+      [
+        ...byChannel.map((c) => ({ cells: [c.label, String(c.count), num(c.amount)] })),
+        {
+          cells: ["Total", String(summary.totalPayments), num(summary.totalCollection)],
+          bold: true,
+          shade: true,
+        },
+      ],
+    );
+  }
 
   drawSection(doc, "Payments");
 

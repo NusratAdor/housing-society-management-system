@@ -36,6 +36,7 @@ import {
   generateStatementCsv,
 } from "../services/csvService.js";
 import { parseDateString, getDhakaDayBounds, getDhakaDateParts } from "../utils/dateTime.js";
+import { paymentChannelLabel } from "../utils/paymentChannel.js";
 
 
 
@@ -257,6 +258,7 @@ const REPORTS = {
     filename: (d, range) => `collection-report-${range.rangeLabel}`,
     json: (d) => ({
       summary: d.summary,
+      byChannel: d.byChannel,
       truncated: d.payments.length > JSON_ROW_LIMIT,
       payments: d.payments.slice(0, JSON_ROW_LIMIT).map((p) => ({
         _id: p._id,
@@ -266,6 +268,8 @@ const REPORTS = {
         advanceAmount: p.advanceAmount,
         monthlyApplied: p.monthlyApplied,
         extraApplied: p.extraApplied,
+        channel: paymentChannelLabel(p),
+        externalRef: p.externalRef ?? null,
         member: { name: p.member?.name, membershipNo: p.member?.membershipNo },
       })),
     }),
