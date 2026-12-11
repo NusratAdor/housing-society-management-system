@@ -75,7 +75,9 @@ export const triggerMonthlyDue = async (req, res) => {
 
 export const getPendingPayments = async (req, res) => {
   try {
-    const payments = await Payment.find({ status: "pending" })
+    // Open/abandoned GATEWAY sessions only; manual submissions have their
+    // own "awaiting verification" list.
+    const payments = await Payment.find({ status: "pending", gateway: { $ne: "manual" } })
       .populate("member", "name email membershipNo phone")
       .sort({ createdAt: -1 })
       .lean();

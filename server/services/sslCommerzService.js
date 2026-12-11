@@ -158,6 +158,49 @@ export const verifySSLCommerzPayment = async ({ valId, tranId, expectedAmount })
 //
 // Returns { result, httpStatus }. Throws only on unexpected DB errors.
 
+// Channel details for the ledger, taken ONLY from the validation API response
+// (never from the browser or the IPN body). SSLCommerz card_brand is one of
+// VISA, MASTER, AMEX, IB or MOBILE BANKING; card_type is "<CODE>-<name>",
+// e.g. "BKASH-BKash", "VISA-Brac bank". Unknown values stay null.
+const MFS_CODES = { bkash: "bkash", nagad: "nagad", upay: "upay", rocket: "rocket" };
+const CARD_BRANDS = { VISA: "visa", MASTER: "mastercard", MASTERCARD: "mastercard", AMEX: "amex" };
+
+export const mapGatewayDetails = (data = {}) => {
+  const brand = String(data.card_brand ?? "").trim().toUpperCase().replace(/\s+/g, "");
+  const cardType = String(data.card_type ?? "").trim().slice(0, 80);
+  const code = cardType.split("-")[0].trim().toLowerCase();
+
+  let method = null;
+  let provider = null;
+  if (brand === "MOBILEBANKING") {
+    method = "mobile_banking";
+    provider = MFS_CODES[code] ?? (code.startsWith("dbbl") ? "rocket" : code || null);
+  } else if (brand === "IB") {
+    method = "internet_banking";
+    provider = code || null;
+  } else if (CARD_BRANDS[brand]) {
+    method = "card";
+    provider = CARD_BRANDS[brand];
+  }
+
+  // tran_date is Dhaka local time "YYYY-MM-DD HH:mm:ss".
+  const tranDate = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(String(data.tran_date ?? ""))
+    ? new Date(`${data.tran_date.replace(" ", "T")}+06:00`)
+    : null;
+
+  const risk = Number.parseInt(data.risk_level, 10);
+  const bankTranId = typeof data.bank_tran_id === "string" ? data.bank_tran_id.trim().slice(0, 80) : "";
+
+  return {
+    method,
+    provider,
+    externalRef: bankTranId || null,
+    gatewayCardType: cardType || null,
+    riskLevel: Number.isInteger(risk) ? risk : null,
+    receivedAt: tranDate && !Number.isNaN(tranDate.getTime()) ? tranDate : null,
+  };
+};
+
 export const recordGatewayConfirmation = async ({
   tranId,
   status,
@@ -171,7 +214,9 @@ export const recordGatewayConfirmation = async ({
     return { result: "MISSING_TRAN_ID", httpStatus: 400 };
   }
 
-  const payment = await Payment.findOne({ transactionId: tranId });
+  // Manual payments are never touched by the gateway path, even if someone
+  // posts their transactionId to the IPN endpoint.
+  const payment = await Payment.findOne({ transactionId: tranId, gateway: { $ne: "manual" } });
 
   if (!payment) {
     console.error(`${tag} No payment found for tran_id: ${tranId}`);
@@ -215,6 +260,16 @@ export const recordGatewayConfirmation = async ({
     return { result: "VALIDATION_FAILED", httpStatus: 200 };
   }
 
+  // Null fields are left out so nothing is overwritten with "unknown".
+  const gatewayDetails = Object.fromEntries(
+    Object.entries(mapGatewayDetails(verificationResult.validationData)).filter(
+      ([, value]) => value !== null,
+    ),
+  );
+  if (gatewayDetails.riskLevel === 1) {
+    console.warn(`${tag} Payment ${tranId} flagged RISKY by SSLCommerz — admin must check before confirming`);
+  }
+
   let verified;
   try {
     verified = await Payment.findOneAndUpdate(
@@ -224,6 +279,7 @@ export const recordGatewayConfirmation = async ({
           gatewayValidationId: valId,
           status: "verified",
           verifiedAt: new Date(),
+          ...gatewayDetails,
         },
       },
       { new: true },
@@ -238,7 +294,7 @@ export const recordGatewayConfirmation = async ({
     // instead of it living only in a server log.
     await Payment.updateOne(
       { _id: payment._id, status: "failed" },
-      { $set: { gatewayValidationId: valId, verifiedAt: new Date() } },
+      { $set: { gatewayValidationId: valId, verifiedAt: new Date(), ...gatewayDetails } },
     );
     console.error(
       `${tag} MANUAL RECONCILIATION NEEDED: gateway confirmed ${tranId} ` +

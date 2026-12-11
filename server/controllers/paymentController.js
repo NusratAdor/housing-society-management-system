@@ -36,6 +36,7 @@ import {
   getMemberFullDashboardData,
   getMemberTransactionHistory,
 } from "../services/dashboardService.js";
+import { isOnlinePaymentEnabled } from "../configs/paymentConfig.js";
 
 // ─── GET /api/payments/me/breakdown ───────────────────────────────────────────
 
@@ -211,6 +212,18 @@ export const createPaymentSession = async (req, res) => {
   let gatewayUrl = null; // haven't received payment pages link yet
 
   try {
+    // Online payment is OFF until the SSLCommerz merchant account is live.
+    // Enforced here, not only by hiding the button.
+    if (!isOnlinePaymentEnabled()) {
+      return res.status(503).json({
+        success: false,
+        code: "ONLINE_PAYMENT_DISABLED",
+        message:
+          "Online payment is not available yet. Please pay by bKash, Nagad, Rocket, Upay, " +
+          "bank deposit or cash at the office, then report the payment here.",
+      });
+    }
+
     const {
       selectedMonthlyIds = [],
       selectedExtraIds = [],

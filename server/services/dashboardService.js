@@ -16,7 +16,11 @@ import Payment from "../models/Payment.js";
 import PaymentAllocation from "../models/PaymentAllocation.js";
 import { getCurrentFee, getPrepayPlan } from "./feeService.js";
 import { getMemberCreditBalance } from "./creditService.js";
-import { MAX_PREPAY_MONTHS } from "../configs/paymentConfig.js";
+import {
+  MAX_PREPAY_MONTHS,
+  isOnlinePaymentEnabled,
+  getManualPaymentAccounts,
+} from "../configs/paymentConfig.js";
 import { getSeatPaidThrough } from "./memberSeatService.js";
 import {
   getDirectAllocations,
@@ -105,7 +109,7 @@ export const getMemberFullDashboardData = async (memberId) => {
 
     getCurrentFee(),
 
-    Payment.findOne({ member: memberObjectId, status: "pending" })
+    Payment.findOne({ member: memberObjectId, status: "pending", gateway: { $ne: "manual" } })
       .sort({ createdAt: -1 })
       .select("_id amount createdAt transactionId")
       .lean(),
@@ -229,6 +233,12 @@ export const getMemberFullDashboardData = async (memberId) => {
       coveredThrough: plan.coveredThrough,
     },
     upcomingFeeChange,
+
+    // Channels the member can use right now (B3). `online` = SSLCommerz.
+    paymentChannels: {
+      online: isOnlinePaymentEnabled(),
+      ...getManualPaymentAccounts(),
+    },
 
     unpaidMonthlyCharges,
     unpaidExtraCharges,

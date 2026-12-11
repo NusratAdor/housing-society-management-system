@@ -1024,31 +1024,26 @@ export const ensureConfirmationEmails = async () => {
 export const recoverStaleProcessingPayments = async () => {
   const cutoff = new Date(Date.now() - STALE_PROCESSING_MINUTES * 60 * 1000);
 
-  const result = await Payment.updateMany(
-    {
-      status: "processing",
-      processingAt: {
-        $lt: cutoff,
-      },
-    },
-    {
-      $set: {
-        status: "verified",
-      },
-      $unset: {
-        processingAt: "",
-      },
-    },
+  // A stale lock goes back to where the claim came from: gateway payments to
+  // "verified" (the gateway already confirmed the money), manual ones to
+  // "pending" (still awaiting the admin's verification).
+  const gatewayResult = await Payment.updateMany(
+    { status: "processing", gateway: { $ne: "manual" }, processingAt: { $lt: cutoff } },
+    { $set: { status: "verified" }, $unset: { processingAt: "" } },
+  );
+  const manualResult = await Payment.updateMany(
+    { status: "processing", gateway: "manual", processingAt: { $lt: cutoff } },
+    { $set: { status: "pending" }, $unset: { processingAt: "" } },
   );
 
-  if (result.modifiedCount > 0) {
+  const released = (gatewayResult.modifiedCount || 0) + (manualResult.modifiedCount || 0);
+  if (released > 0) {
     console.warn(
-      `[Payments] Released ${result.modifiedCount} stale ` +
-        `"processing" payment(s) back to "verified"`,
+      `[Payments] Released ${released} stale "processing" payment(s) ` +
+        "(gateway → verified, manual → pending)",
     );
   }
-
-  return result.modifiedCount;
+  return released;
 };
 
 
@@ -1056,7 +1051,9 @@ export const expireStalePendingPayments = async () => {
   const cutoff = new Date(Date.now() - STALE_PENDING_MINUTES * 60 * 1000);
 
   const result = await Payment.updateMany(
-    { status: "pending", createdAt: { $lt: cutoff } },
+    // Only abandoned GATEWAY sessions expire. A manual submission stays
+    // "pending" until an admin verifies or rejects it.
+    { status: "pending", gateway: { $ne: "manual" }, createdAt: { $lt: cutoff } },
     { $set: { status: "failed" } },
   );
 
