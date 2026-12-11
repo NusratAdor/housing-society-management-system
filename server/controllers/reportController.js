@@ -269,7 +269,7 @@ const REPORTS = {
         monthlyApplied: p.monthlyApplied,
         extraApplied: p.extraApplied,
         channel: paymentChannelLabel(p),
-        externalRef: p.externalRef ?? null,
+        externalRef: p.externalRef ?? p.receiptBookNo ?? null,
         member: { name: p.member?.name, membershipNo: p.member?.membershipNo },
       })),
     }),

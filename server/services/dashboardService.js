@@ -172,7 +172,7 @@ export const getMemberFullDashboardData = async (memberId) => {
       status: { $in: ["pending", "processing"] },
     })
       .sort({ createdAt: -1 })
-      .select("_id amount method provider externalRef receivedAt createdAt proofFile.mimeType")
+      .select("_id amount method provider externalRef receiptBookNo receivedAt createdAt proofFile.mimeType")
       .lean(),
 
     // Why a report was not accepted, until the member resolves it.
@@ -282,7 +282,7 @@ export const getMemberFullDashboardData = async (memberId) => {
           amount: manualSubmission.amount,
           method: manualSubmission.method,
           provider: manualSubmission.provider,
-          externalRef: manualSubmission.externalRef ?? null,
+          externalRef: manualSubmission.externalRef ?? manualSubmission.receiptBookNo ?? null,
           receivedAt: manualSubmission.receivedAt ?? null,
           createdAt: manualSubmission.createdAt,
           hasProof: !!manualSubmission.proofFile?.mimeType,

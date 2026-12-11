@@ -87,7 +87,7 @@ export const generateAdminCsv = ({ payments = [] }) => {
     Source: p.gateway === "manual" ? "manual" : "online",
     Method: p.method || "",
     Provider: safeText(p.provider),
-    Reference: safeText(p.externalRef),
+    Reference: safeText(p.externalRef ?? p.receiptBookNo),
     "Sender / Account": phoneText(p.payerAccount),
     "Money Received On": fmtDate(p.receivedAt),
     "Recorded By": safeText(p.recordedByName),

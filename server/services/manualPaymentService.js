@@ -120,7 +120,6 @@ export const parseReceivedDate = (value) => {
 
 const MFS_TRX_ID = /^[A-Z0-9]{6,20}$/;
 const BANK_REF = /^[A-Z0-9][A-Z0-9\-/ ]{2,39}$/;
-const RECEIPT_BOOK_NO = /^[A-Z0-9][A-Z0-9\-/]{0,29}$/;
 const BANK_PAYER = /^[\p{L}\p{N} .,\-/]{2,40}$/u;
 
 // Channel fields, validated per method. Returns ONLY the fields to store
@@ -179,10 +178,10 @@ export const parseChannel = (body, { role }) => {
     return { method, provider, externalRef, ...(payerAccount ? { payerAccount } : {}), receivedAt };
   }
 
-  // cash (admin only): optional office receipt-book number.
-  const ref = text(body.externalRef, 30, "Receipt book number is too long").toUpperCase();
-  if (ref && !RECEIPT_BOOK_NO.test(ref)) throw httpError(400, "Invalid receipt book number");
-  return { method, provider: "cash", ...(ref ? { externalRef: ref } : {}), receivedAt };
+  // cash (admin only): optional receipt-book number, kept as written.
+  // Plain text, not unique, no format rule (see Payment.receiptBookNo).
+  const receiptBookNo = text(body.receiptBookNo, 30, "Receipt book number is too long (max 30 characters)");
+  return { method, provider: "cash", ...(receiptBookNo ? { receiptBookNo } : {}), receivedAt };
 };
 
 // One payment in flight per member (the DB index is the real guarantee).
@@ -296,6 +295,7 @@ export const createManualPayment = async ({ memberId, actor, body, file }) => {
           `${role === "admin" ? "Admin recorded" : "Member reported"} a ${channel.method.replace("_", " ")} ` +
           `payment of ৳${created.amount} for #${member.membershipNo}` +
           (channel.externalRef ? ` (ref ${channel.externalRef})` : "") +
+          (channel.receiptBookNo ? ` (receipt book ${channel.receiptBookNo})` : "") +
           " — awaiting verification",
         after: { status: "pending", amount: created.amount },
         metadata: {
@@ -303,6 +303,7 @@ export const createManualPayment = async ({ memberId, actor, body, file }) => {
           method: channel.method,
           provider: channel.provider,
           externalRef: channel.externalRef ?? null,
+          receiptBookNo: channel.receiptBookNo ?? null,
           receivedAt: channel.receivedAt,
           hasProof: Boolean(proofFile),
           advanceAmount: created.advanceAmount,
@@ -362,7 +363,7 @@ export const listAwaitingVerification = async ({ page = 1 }) => {
     .skip((safePage - 1) * VERIFY_PAGE_SIZE)
     .limit(VERIFY_PAGE_SIZE)
     .select(
-      "member amount advanceAmount method provider externalRef payerAccount receivedAt " +
+      "member amount advanceAmount method provider externalRef receiptBookNo payerAccount receivedAt " +
         "proofFile.mimeType proofFile.size recordedByRole createdAt pendingMonthlyIds pendingExtraIds",
     )
     .populate("member", "name membershipNo phone")

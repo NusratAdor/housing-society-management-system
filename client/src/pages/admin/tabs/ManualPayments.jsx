@@ -76,8 +76,8 @@ const checklistFor = (p, accounts) => {
   if (p.method === "cash") {
     return [
       `${amount} cash has been received and counted`,
-      p.externalRef
-        ? `Receipt-book entry ${p.externalRef} is written for ${amount}`
+      p.receiptBookNo
+        ? `Receipt-book entry ${p.receiptBookNo} is written for ${amount}`
         : `A receipt-book entry is written for ${amount}`,
       `The cash was received on ${day}`,
     ];
@@ -311,9 +311,10 @@ export default function ManualPayments({ onCountChange }) {
                 </p>
                 <p className="text-xs text-gray-600">{contentsText(p)}</p>
                 <p className="text-xs text-gray-500 break-all">
-                  {p.externalRef && (
+                  {(p.externalRef || p.receiptBookNo) && (
                     <>
-                      Ref <span className="font-mono text-gray-700">{p.externalRef}</span>
+                      {p.receiptBookNo ? "Receipt book" : "Ref"}{" "}
+                      <span className="font-mono text-gray-700">{p.externalRef ?? p.receiptBookNo}</span>
                     </>
                   )}
                   {p.payerAccount && <> · from {localMobile(p.payerAccount)}</>}

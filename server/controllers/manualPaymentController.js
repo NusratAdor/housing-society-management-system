@@ -27,6 +27,7 @@ const created = (res, payment) =>
       method: payment.method,
       provider: payment.provider,
       externalRef: payment.externalRef ?? null,
+      receiptBookNo: payment.receiptBookNo ?? null,
       receivedAt: payment.receivedAt,
       createdAt: payment.createdAt,
     },

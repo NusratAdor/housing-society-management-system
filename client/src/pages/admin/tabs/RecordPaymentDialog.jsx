@@ -214,7 +214,12 @@ export default function RecordPaymentDialog({ open, onClose, onRecorded }) {
         form.append("provider", bankName.trim());
         if (payerAccount.trim()) form.append("payerAccount", payerAccount.trim());
       }
-      form.append("externalRef", externalRef.trim().toUpperCase());
+      // Cash: the office's receipt-book number, kept as typed (optional).
+      if (method === "cash") {
+        if (externalRef.trim()) form.append("receiptBookNo", externalRef.trim());
+      } else {
+        form.append("externalRef", externalRef.trim().toUpperCase());
+      }
       form.append("receivedAt", receivedAt);
       if (file) form.append("proof", file);
 
@@ -499,7 +504,7 @@ export default function RecordPaymentDialog({ open, onClose, onRecorded }) {
                         {method === "cash" ? "Receipt book no. (optional)" : method === "bank_transfer" ? "Slip / reference" : "TrxID"}
                       </label>
                       <input id="rec-ref" type="text" autoComplete="off" maxLength={method === "bank_transfer" ? 40 : 30}
-                        value={externalRef} onChange={(e) => setExternalRef(e.target.value)} className={`${inputClass} uppercase`} />
+                        value={externalRef} onChange={(e) => setExternalRef(e.target.value)} className={`${inputClass} ${method === "cash" ? "" : "uppercase"}`} />
                     </div>
                     <div>
                       <label htmlFor="rec-date" className={labelClass}>Date received</label>

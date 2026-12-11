@@ -267,6 +267,7 @@ export const allocatePayment = async ({
         method: payment.method ?? null,
         provider: payment.provider ?? null,
         externalRef: payment.externalRef ?? null,
+        receiptBookNo: payment.receiptBookNo ?? null,
         recordedBy: payment.recordedBy ?? null,
         selfApproved: Boolean(payment.recordedBy && payment.recordedBy === confirmedBy),
         ...(convertedToCredit.length > 0 ? { convertedToCredit } : {}),

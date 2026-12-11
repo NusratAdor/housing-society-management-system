@@ -189,8 +189,13 @@ const paymentSchema = new mongoose.Schema(
     },
     // bkash | nagad | rocket | upay | visa | mastercard | amex | bank name …
     provider: { type: String, trim: true, lowercase: true, maxlength: 60 },
-    // MFS TrxID / bank reference / SSLCommerz bank_tran_id / cash receipt-book no.
+    // MFS TrxID / bank reference / SSLCommerz bank_tran_id. UNIQUE per channel
+    // (index below): one real money reference can be recorded only once.
     externalRef: { type: String, trim: true, maxlength: 80 },
+    // Cash only: the office's own receipt-book number, free text, optional.
+    // Deliberately NOT unique — how the office numbers its books is unknown
+    // (books may restart each year), so it is a note for people, not a key.
+    receiptBookNo: { type: String, trim: true, maxlength: 30 },
     // Sender MFS number or account hint (manual only).
     payerAccount: { type: String, trim: true, maxlength: 40 },
     // When the money actually moved (may differ from when it was entered).
