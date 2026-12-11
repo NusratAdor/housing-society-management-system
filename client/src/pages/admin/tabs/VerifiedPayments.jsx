@@ -32,8 +32,9 @@ import { formatAmount } from "../../../utils/formatMoney";
 
 import { formatDate, DATE_TIME } from "../../../utils/formatDate";
 import { describePaymentContents } from "../../../utils/paymentSummary";
+import ReconcilePayments from "./ReconcilePayments";
 
-export default function VerifiedPayments({ onCountChange }) {
+export default function VerifiedPayments({ onCountChange, onAttentionChange }) {
   const { axios, getToken } = useAppContext();
 
   const [payments, setPayments] = useState([]);
@@ -197,6 +198,11 @@ export default function VerifiedPayments({ onCountChange }) {
           Refresh
         </Button>
       </div>
+
+      <ReconcilePayments
+        onMoved={() => fetchVerified(true)}
+        onCountChange={onAttentionChange}
+      />
 
       <div
         className="flex items-start gap-3 p-4 bg-emerald-50 border border-emerald-200

@@ -101,6 +101,80 @@ export const getVerifiedPayments = async (req, res) => {
   }
 };
 
+// ─── Gateway money received after its session was closed ──────────────────
+// A session that expired (60 min) or that the member cancelled is "failed".
+// If SSLCommerz later confirms REAL money for it while the member already has
+// another payment in progress (e.g. a reported bKash payment), it cannot be
+// "verified" at that moment (one active payment per member). It then stays
+// "failed" WITH gatewayValidationId — that combination means "money received,
+// not in the ledger yet". These lists come from the payment itself, not from
+// the activity feed, so they cannot be cleared or scrolled away.
+const NEEDS_RECONCILE = {
+  status: "failed",
+  gateway: { $ne: "manual" },
+  gatewayValidationId: { $exists: true },
+};
+
+// GET /api/payments/reconcile
+export const getPaymentsToReconcile = async (req, res) => {
+  try {
+    const payments = await Payment.find(NEEDS_RECONCILE)
+      .populate("member", "name membershipNo")
+      .select("member amount advanceAmount transactionId method provider externalRef verifiedAt createdAt riskLevel")
+      .sort({ verifiedAt: 1 })
+      .lean();
+    return res.status(200).json({ success: true, payments });
+  } catch (error) {
+    console.error("getPaymentsToReconcile error:", error.message);
+    return res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+// PUT /api/payments/:id/reconcile — failed (money received) → verified.
+// After this it is an ordinary verified payment: Confirm gives receipt,
+// email and allocation (months already paid become credit, F37); Reject
+// with a reason if it was refunded. Nothing is allocated here.
+export const moveToVerified = async (req, res) => {
+  try {
+    let payment;
+    try {
+      payment = await Payment.findOneAndUpdate(
+        { _id: req.params.id, ...NEEDS_RECONCILE },
+        { $set: { status: "verified" } },
+        { new: true },
+      );
+    } catch (error) {
+      if (error?.code !== 11000) throw error;
+      return res.status(409).json({
+        success: false,
+        message:
+          "This member still has another payment in progress. Approve or reject that one first, then try again.",
+      });
+    }
+
+    if (!payment) {
+      return res.status(404).json({ success: false, message: "Nothing to reconcile for this payment" });
+    }
+
+    await writeAuditLog({
+      action: "PAYMENT_RECONCILED",
+      performedBy: req.clerkUserId,
+      targetId: payment._id,
+      description:
+        `Gateway payment ৳${payment.amount} (${payment.transactionId}) received after its session ` +
+        "was closed — moved to Verified for confirmation",
+      before: { status: "failed" },
+      after: { status: "verified" },
+      metadata: { memberId: String(payment.member), transactionId: payment.transactionId },
+    });
+
+    return res.status(200).json({ success: true, message: "Moved to Verified Payments. Confirm or reject it there." });
+  } catch (error) {
+    console.error("moveToVerified error:", error.message);
+    return res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
 // ─── PUT /api/payments/:id/confirm ─────────────────────────────────────────
 // verified -> processing is a real atomic claim: only one concurrent
 // request can win it. If allocation throws, the claim is released

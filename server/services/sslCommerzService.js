@@ -309,9 +309,9 @@ export const recordGatewayConfirmation = async ({
         clerkUserId: null,
         eventKey: `GATEWAY_RECONCILE:${payment._id}`,
         content:
-          `Action needed: the gateway confirmed ৳${payment.amount} (transaction ${tranId}) ` +
-          "after the session had expired, while the member had another payment in progress. " +
-          "The money is received but not yet in the ledger. Check this member's payments.",
+          `Action needed: SSLCommerz confirmed ৳${payment.amount} (transaction ${tranId}) after the ` +
+          "online session was closed, while the member had another payment in progress. The money is " +
+          "received but not in the ledger yet. Open Manage Payments → Verified Payments → Needs attention.",
       });
     } catch (notifyError) {
       if (notifyError?.code !== 11000) {

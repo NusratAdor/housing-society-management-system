@@ -19,6 +19,8 @@ import {
 import {
   getPendingPayments,
   getVerifiedPayments,
+  getPaymentsToReconcile,
+  moveToVerified,
   approvePayment,
   rejectPayment,
 } from "../controllers/adminPaymentController.js";
@@ -94,6 +96,8 @@ router.get("/manual/:id/proof", protect, isAdmin, validateObjectId(), getProofAs
 
 router.get("/pending",      protect, isAdmin, getPendingPayments);
 router.get("/verified",     protect, isAdmin, getVerifiedPayments);
+router.get("/reconcile",    protect, isAdmin, getPaymentsToReconcile);
+router.put("/:id/reconcile", protect, isAdmin, validateObjectId(), moveToVerified);
 router.put("/:id/confirm",  protect, isAdmin, validateObjectId(), approvePayment);
 router.put("/:id/reject",   protect, isAdmin, validateObjectId(), rejectPayment);
 

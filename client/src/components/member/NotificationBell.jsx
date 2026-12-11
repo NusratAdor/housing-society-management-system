@@ -28,6 +28,7 @@ const ACTION_LINKS = {
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const SMALL_SCREEN = 640; // Tailwind "sm
 
 const relativeDay = (value, t) => {
   const day = getDhakaDateInputValue(new Date(value));
@@ -51,7 +52,9 @@ const NotificationBell = ({
   // Ids marked read in this session, shown immediately; the server is the
   // source of truth on the next fetch.
   const [readNow, setReadNow] = useState(() => new Set());
-  const [panelPos, setPanelPos] = useState({ top: 56, right: 16 });
+  // Fixed-position panel coordinates. Phones (< 640 px) always get a panel
+  // centred with equal 12 px margins; wider screens align it under the bell.
+  const [panelPos, setPanelPos] = useState(null);
   const btnRef = useRef(null);
   const panelRef = useRef(null);
 
@@ -113,23 +116,38 @@ const NotificationBell = ({
     );
   };
 
+  // Why: anchoring a 320–384 px panel to the bell's right edge pushed it off
+  // the LEFT side of phones (the bell is not the last icon in the bar).
+  const computePanelPos = useCallback(() => {
+    if (!btnRef.current) return null;
+    const rect = btnRef.current.getBoundingClientRect();
+    const top = Math.round(rect.bottom + 8);
+    if (window.innerWidth < SMALL_SCREEN) return { top, left: 12, right: 12 };
+    if (!useFixedPanel) return null; // desktop, in-flow dropdown
+    return { top, right: Math.max(Math.round(window.innerWidth - rect.right) - 8, 12) };
+  }, [useFixedPanel]);
+
+  // Keep it in place on rotate / resize while open.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onResize = () => setPanelPos(computePanelPos());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [open, computePanelPos]);
+
   const handleToggle = () => {
     const next = !open;
-    if (next && useFixedPanel && btnRef.current) {
-      const rect = btnRef.current.getBoundingClientRect();
-      const right = window.innerWidth - rect.right;
-      setPanelPos({ top: 56, right: Math.max(right - 8, 8) });
-    }
+    if (next) setPanelPos(computePanelPos());
     setOpen(next);
     onOpenChange?.(next);
   };
 
-  const panelStyle = useFixedPanel
-    ? { position: "fixed", top: panelPos.top, right: panelPos.right }
-    : {};
+  const panelStyle = panelPos ? { position: "fixed", ...panelPos } : {};
 
-  const panelBaseClass = useFixedPanel
-    ? "w-[calc(100vw-32px)] max-w-sm sm:max-w-md"
+  const panelBaseClass = panelPos
+    ? panelPos.left !== undefined
+      ? "" // phone: width comes from left/right margins
+      : "w-[28rem] max-w-[calc(100vw-24px)]"
     : "absolute right-0 mt-2 w-80 sm:w-96";
 
   return (
@@ -166,7 +184,7 @@ const NotificationBell = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.97 }}
             transition={{ duration: 0.15 }}
-            className={`${panelBaseClass} max-h-[28rem] bg-white border
+            className={`${panelBaseClass} max-h-[min(28rem,calc(100dvh-5rem))] bg-white border
               border-gray-200 rounded-lg shadow-xl overflow-hidden z-50
               flex flex-col`}
           >
