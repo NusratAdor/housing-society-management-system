@@ -62,7 +62,7 @@ export default function NoticesSection() {
     if (!silent) setLoading(true);
     setError(false);
     try {
-      const { data } = await axios.get("/api/notices");
+      const { data } = await axios.get("/api/notices", { params: { limit: 6 } });
       if (data.success) setNotices(data.notices.slice(0, 6));
     } catch {
       setError(true);

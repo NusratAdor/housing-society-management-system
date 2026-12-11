@@ -26,15 +26,15 @@
 //     pattern — content concept only, not a copy of any reference
 //     design's visual style).
 //
-// List rendering below (date chip / divider / title / arrow) is
-// UNCHANGED from your previous version — only now driven by
-// filteredNotices instead of notices directly.
+// List: "Recent" (last 90 days) + "Archive" (older notices by year, 20 per
+// page). Archiving is display-only: notices are never moved or deleted.
+// Search and the date range now run on the server over ALL notices.
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import {
-  ArrowRight, ChevronRight, Search, Calendar,
+  ArrowRight, ArrowLeft, Archive, ChevronRight, Search, Calendar,
 } from "lucide-react";
 import { useAppContext } from "../context/AppContext";
 import usePageTitle from "../hooks/usePageTitle";
@@ -60,14 +60,87 @@ const formatDisplayDate = (isoDateStr) => {
   });
 };
 
+// One notice row (date chip · title · summary). `compact` = archive rows.
+const NoticeList = ({ notices, onOpen, empty, compact = false }) => (
+  <div className="border-t border-b border-gray-100 divide-y divide-gray-100">
+    {notices.map((notice, i) => {
+      const d = new Date(notice.date || notice.createdAt);
+      const day = d.getDate();
+      const month = d.toLocaleDateString(undefined, { month: "short" }).toUpperCase();
+      return (
+        <motion.button
+          key={notice._id}
+          type="button"
+          custom={i}
+          initial="hidden"
+          animate="visible"
+          variants={rowVariant}
+          onClick={() => onOpen(notice._id)}
+          className={`w-full flex items-center gap-4 sm:gap-5 ${compact ? "py-4" : "py-6"} px-3 -mx-3
+                     text-left rounded-lg group hover:bg-gray-50 transition-colors duration-200`}
+        >
+          <div className="flex-shrink-0 w-12 sm:w-14 text-center">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-600">
+              {month}
+            </p>
+            <p className={`${compact ? "text-2xl" : "text-3xl"} font-semibold text-gray-800 leading-tight`}>
+              {day}
+            </p>
+          </div>
+          <div className="flex-shrink-0 w-px h-12 bg-gray-200" />
+          <div className="flex-1 min-w-0">
+            <h3 className={`text-gray-900 font-bold ${compact ? "text-base" : "text-lg"}
+                           truncate group-hover:text-emerald-600 transition-colors duration-200`}>
+              {notice.title}
+            </h3>
+            <p className="text-gray-500 text-sm sm:text-base truncate mt-1">{notice.summary}</p>
+          </div>
+          <ArrowRight size={20} strokeWidth={2}
+            className="flex-shrink-0 text-gray-300 group-hover:text-emerald-500
+                       group-hover:translate-x-1 transition-all duration-200" />
+        </motion.button>
+      );
+    })}
+    {notices.length === 0 && (
+      <p className="text-gray-400 font-outfit py-10 text-center">{empty}</p>
+    )}
+  </div>
+);
+
+const Pager = ({ page, totalPages, onChange, t }) =>
+  totalPages <= 1 ? null : (
+    <div className="flex items-center justify-between gap-3 mt-4 text-sm">
+      <button type="button" onClick={() => onChange(page - 1)} disabled={page <= 1}
+        className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-gray-200
+                   text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
+        <ArrowLeft size={16} strokeWidth={2} aria-hidden="true" /> {t("board.previous")}
+      </button>
+      <span className="text-gray-500">{t("board.page", { page, total: totalPages })}</span>
+      <button type="button" onClick={() => onChange(page + 1)} disabled={page >= totalPages}
+        className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-gray-200
+                   text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
+        {t("board.next")} <ArrowRight size={16} strokeWidth={2} aria-hidden="true" />
+      </button>
+    </div>
+  );
+
 const Notices = () => {
   const { axios, navigate } = useAppContext();
   const { t } = useTranslation("notices");
   const { t: tc } = useTranslation("common");
   usePageTitle(t("title"));
 
-  const [notices, setNotices] = useState([]);
+  // Recent (last 90 days) + archive (older, by year): see noticeController.
+  // A search or date filter switches to server-side search over ALL notices.
+  const [recent, setRecent] = useState([]);
+  const [recentDays, setRecentDays] = useState(90);
+  const [archive, setArchive] = useState({ years: [], year: null, notices: [], page: 1, totalPages: 1 });
+  const [archiveYear, setArchiveYear] = useState(null);
+  const [archivePage, setArchivePage] = useState(1);
+  const [results, setResults] = useState({ notices: [], page: 1, totalPages: 1, total: 0 });
+  const [searchPage, setSearchPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   // ── Search / date-range filter state ────────────────────────────────────
   const [search,   setSearch]   = useState("");
@@ -97,44 +170,70 @@ const Notices = () => {
     ref.current?.focus();
   };
 
-  const fetchNotices = useCallback(async () => {
-    try {
-      setLoading(true);
-      const { data } = await axios.get("/api/notices");
-      if (data.success) {
-        setNotices(data.notices);
+  const hasActiveFilters = Boolean(search.trim() || fromDate || toDate);
+
+  // Recent list: once.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data } = await axios.get("/api/notices", { params: { scope: "recent" } });
+        if (!cancelled && data.success) {
+          setRecent(data.notices);
+          setRecentDays(data.recentDays ?? 90);
+        }
+      } catch {
+        if (!cancelled) setLoadError(true);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-    } catch {
-      setNotices([]);
-    } finally {
-      setLoading(false);
-    }
+    })();
+    return () => { cancelled = true; };
   }, [axios]);
 
+  // Archive: per year and page.
   useEffect(() => {
-    fetchNotices();
-  }, [fetchNotices]);
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data } = await axios.get("/api/notices", {
+          params: { scope: "archive", year: archiveYear ?? undefined, page: archivePage },
+        });
+        if (!cancelled && data.success) setArchive(data);
+      } catch {
+        if (!cancelled) setLoadError(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [axios, archiveYear, archivePage]);
 
-  // ── Apply filters ────────────────────────────────────────────────────────
-  const filteredNotices = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const from  = fromDate ? new Date(fromDate)                 : null;
-    const to    = toDate   ? new Date(`${toDate}T23:59:59.999`) : null;
+  // Search: server-side, debounced, over every notice (recent + archive).
+  useEffect(() => {
+    if (!hasActiveFilters) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const { data } = await axios.get("/api/notices", {
+          params: {
+            scope: "search",
+            q: search.trim() || undefined,
+            from: fromDate || undefined,
+            to: toDate || undefined,
+            page: searchPage,
+          },
+        });
+        if (!cancelled && data.success) setResults(data);
+      } catch {
+        if (!cancelled) setLoadError(true);
+      }
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [axios, hasActiveFilters, search, fromDate, toDate, searchPage]);
 
-    return notices.filter((notice) => {
-      const matchesSearch = !query
-        || notice.title?.toLowerCase().includes(query)
-        || notice.summary?.toLowerCase().includes(query);
+  // A new search starts at page 1.
+  useEffect(() => { setSearchPage(1); }, [search, fromDate, toDate]);
 
-      const noticeDate  = new Date(notice.date || notice.createdAt);
-      const matchesFrom = !from || noticeDate >= from;
-      const matchesTo   = !to   || noticeDate <= to;
-
-      return matchesSearch && matchesFrom && matchesTo;
-    });
-  }, [notices, search, fromDate, toDate]);
-
-  const hasActiveFilters = search || fromDate || toDate;
+  const openNotice = (id) => navigate(`/notices/${id}`);
 
   const clearFilters = () => {
     setSearch("");
@@ -304,78 +403,79 @@ const Notices = () => {
             <div className="animate-spin h-8 w-8 border-2 border-gray-200
                             border-t-emerald-500 rounded-full" />
           </div>
+        ) : loadError && recent.length === 0 && archive.notices.length === 0 ? (
+          <p className="text-gray-500 py-14 text-center">{t("board.loadFailed")}</p>
+        ) : hasActiveFilters ? (
+          <section aria-label={t("searchPlaceholder")}>
+            <p className="text-sm text-gray-400 font-outfit mb-4">
+              {t("board.results", { count: results.total })}
+            </p>
+            <NoticeList notices={results.notices} onOpen={openNotice}
+              empty={t("board.noResults")} />
+            <Pager page={results.page} totalPages={results.totalPages}
+              onChange={setSearchPage} t={t} />
+          </section>
         ) : (
           <>
-            {hasActiveFilters && (
-              <p className="text-sm text-gray-400 font-outfit mb-4">
-                {filteredNotices.length} result{filteredNotices.length !== 1 ? "s" : ""}
-              </p>
-            )}
-
-            <div className="border-t border-b border-gray-100 divide-y divide-gray-100">
-              {filteredNotices.map((notice, i) => {
-                const d     = new Date(notice.date || notice.createdAt);
-                const day   = d.getDate();
-                const month = d.toLocaleDateString(undefined, { month: "short" }).toUpperCase();
-
-                return (
-                  <motion.button
-                    key={notice._id}
-                    custom={i}
-                    initial="hidden"
-                    animate="visible"
-                    variants={rowVariant}
-                    onClick={() => navigate(`/notices/${notice._id}`)}
-                    className="w-full flex items-center gap-5 py-6 px-3 -mx-3
-                               text-left rounded-lg group
-                               hover:bg-gray-50 transition-colors duration-200"
-                  >
-                    {/* Date chip */}
-                    <div className="flex-shrink-0 w-14 text-center">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide
-                                    text-emerald-600">
-                        {month}
-                      </p>
-                      <p className="text-3xl font-semibold text-gray-800 leading-tight">
-                        {day}
-                      </p>
-                    </div>
-
-                    {/* Divider */}
-                    <div className="flex-shrink-0 w-px h-12 bg-gray-200" />
-
-                    {/* Content */}
-                    <div className="flex-1 min-w-0">
-                      <h3 className="text-gray-900 font-bold text-lg
-                                    truncate group-hover:text-emerald-600
-                                    transition-colors duration-200">
-                        {notice.title}
-                      </h3>
-                      <p className="text-gray-500 text-base truncate mt-1">
-                        {notice.summary}
-                      </p>
-                    </div>
-
-                    <ArrowRight
-                      size={20}
-                      strokeWidth={2}
-                      className="flex-shrink-0 text-gray-300
-                                 group-hover:text-emerald-500
-                                 group-hover:translate-x-1
-                                 transition-all duration-200"
-                    />
-                  </motion.button>
-                );
-              })}
-
-              {filteredNotices.length === 0 && (
-                <p className="text-gray-400 font-outfit py-14 text-center">
-                  {hasActiveFilters
-                    ? "No notices match your search."
-                    : "No notices available."}
+            {/* ── Recent ── */}
+            <section aria-labelledby="recent-notices">
+              <div className="mb-3">
+                <h2 id="recent-notices" className="text-xl font-bold text-gray-900">
+                  {t("board.recentTitle")}
+                </h2>
+                <p className="text-sm text-gray-500">
+                  {t("board.recentHint", { days: recentDays })}
                 </p>
+              </div>
+              <NoticeList notices={recent} onOpen={openNotice}
+                empty={t("board.recentEmpty", { days: recentDays })} />
+            </section>
+
+            {/* ── Archive: older notices, by year ── */}
+            <section aria-labelledby="archive-notices" className="mt-12">
+              <div className="mb-3 flex items-center gap-2">
+                <Archive className="h-5 w-5 text-gray-400" strokeWidth={2} aria-hidden="true" />
+                <div>
+                  <h2 id="archive-notices" className="text-xl font-bold text-gray-900">
+                    {t("board.archiveTitle")}
+                  </h2>
+                  <p className="text-sm text-gray-500">{t("board.archiveHint")}</p>
+                </div>
+              </div>
+
+              {archive.years.length === 0 ? (
+                <p className="text-gray-400 font-outfit py-8 text-center">
+                  {t("board.archiveEmpty")}
+                </p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-2 mb-4" role="tablist">
+                    {archive.years.map(({ year, count }) => {
+                      const active = year === archive.year;
+                      return (
+                        <button
+                          key={year}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => { setArchiveYear(year); setArchivePage(1); }}
+                          className={`px-3 py-1.5 rounded-lg text-sm font-medium border
+                            transition-colors ${active
+                              ? "bg-emerald-50 border-emerald-500 text-emerald-700"
+                              : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"}`}
+                        >
+                          {year} <span className="text-xs opacity-70">({count})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <NoticeList notices={archive.notices} onOpen={openNotice}
+                    empty={t("board.archiveEmpty")} compact />
+                  <Pager page={archive.page} totalPages={archive.totalPages}
+                    onChange={setArchivePage} t={t} />
+                </>
               )}
-            </div>
+            </section>
           </>
         )}
       </div>

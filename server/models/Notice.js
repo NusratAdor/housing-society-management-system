@@ -58,4 +58,8 @@ const noticeSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Serves every notice list: recent (date ≥ cutoff), archive (date range per
+// year, newest first) and the admin list sorted by date.
+noticeSchema.index({ date: -1 });
+
 export default mongoose.model("Notice", noticeSchema);

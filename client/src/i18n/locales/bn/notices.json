@@ -31,5 +31,20 @@
     "startDate": "শুরুর তারিখ",
     "endDate": "শেষের তারিখ",
     "clear": "মুছুন"
+  },
+  "board": {
+    "recentTitle": "সাম্প্রতিক নোটিস",
+    "recentHint": "গত {{days}} দিনে প্রকাশিত",
+    "recentEmpty": "গত {{days}} দিনে নতুন কোনো নোটিস নেই।",
+    "archiveTitle": "আর্কাইভ",
+    "archiveHint": "পুরনো নোটিস, সাল অনুযায়ী",
+    "archiveEmpty": "এখনো কোনো আর্কাইভ নোটিস নেই।",
+    "results_one": "{{count}}টি ফলাফল",
+    "results_other": "{{count}}টি ফলাফল",
+    "noResults": "আপনার খোঁজের সাথে কোনো নোটিস মেলেনি।",
+    "page": "পৃষ্ঠা {{page}} / {{total}}",
+    "previous": "আগের",
+    "next": "পরের",
+    "loadFailed": "নোটিস লোড করা যায়নি। আবার চেষ্টা করুন।"
   }
 }

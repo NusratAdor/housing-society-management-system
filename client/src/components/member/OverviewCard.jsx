@@ -181,7 +181,7 @@ export default function OverviewCard({
 
   const fetchNotices = useCallback(async () => {
     try {
-      const { data } = await axios.get("/api/notices");
+      const { data } = await axios.get("/api/notices", { params: { limit: 3 } });
       if (data.success) setNotices((data.notices ?? []).slice(0, 3));
     } catch { /* empty state */ }
     finally { setLoadingNotices(false); }
