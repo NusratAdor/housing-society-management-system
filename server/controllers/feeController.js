@@ -20,6 +20,7 @@ import { writeAuditLog } from "../services/auditService.js";
 import { notifyFeeChanged } from "../services/paymentNotificationService.js";
 import { runInTransactionWithRetry } from "../utils/transactionRetry.js";
 import { httpError } from "../utils/httpError.js";
+import { isWholeTaka } from "../utils/money.js";
 import { getDhakaDateParts } from "../utils/dateTime.js";
 import MonthlyCharge from "../models/MonthlyCharge.js";
 
@@ -88,10 +89,10 @@ export const updateMonthlyFee = async (req, res) => {
 //   "effectFrom": "next"
 // }
 
-    if (!Number.isFinite(newAmount) || newAmount < 1 || newAmount > MAX_MONTHLY_FEE) {
+    if (!isWholeTaka(newAmount) || newAmount < 1 || newAmount > MAX_MONTHLY_FEE) {
       return res.status(400).json({
         success: false,
-        message: "Amount must be a positive number",
+        message: "Amount must be a whole number of taka (no decimals)",
       });
     }
 

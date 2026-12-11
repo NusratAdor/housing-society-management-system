@@ -15,6 +15,7 @@ import {
 } from "../services/extraChargeService.js";
 import Member      from "../models/Member.js";
 import ExtraCharge from "../models/ExtraCharge.js";
+import { isWholeTaka } from "../utils/money.js";
 
 const OBJECT_ID = /^[a-f\d]{24}$/i;
 const MAX_LABEL = 100;
@@ -62,10 +63,10 @@ export const createCharge = async (req, res) => {
     }
 
     const numericAmount = Number(amount);
-    if (!Number.isFinite(numericAmount) || numericAmount < 1 || numericAmount > MAX_AMOUNT) {
+    if (!isWholeTaka(numericAmount) || numericAmount < 1 || numericAmount > MAX_AMOUNT) {
       return res.status(400).json({
         success: false,
-        message: "amount must be a positive number",
+        message: "Amount must be a whole number of taka (no decimals)",
       });
     }
 

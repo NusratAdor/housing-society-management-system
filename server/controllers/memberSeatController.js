@@ -26,6 +26,7 @@ import { getDhakaDateParts } from "../utils/dateTime.js";
 import { writeAuditLog } from "../services/auditService.js";
 import { runInTransactionWithRetry } from "../utils/transactionRetry.js";
 import { httpError } from "../utils/httpError.js";
+import { getEarliestPaidThroughMonth } from "../services/feeService.js";
 
 const PAID_THROUGH_PATTERN =
   /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -192,6 +193,18 @@ export const getAllSeats = async (req, res) => {
 //   ]
 // }
 
+// paidThroughMonth must not be earlier than the fee history allows.
+const checkEarliestPaidThrough = async (paidThroughMonth) => {
+  const earliest = await getEarliestPaidThroughMonth();
+  if (earliest && paidThroughMonth < earliest) {
+    return (
+      `paidThroughMonth cannot be before ${earliest}: the fee history starts the month after. ` +
+      "Add the older fee to the fee history first."
+    );
+  }
+  return null;
+};
+
 // ─── POST /api/admin/seats ─────────────────────────────────────────────────
 
 const sendSeatError = (res, label, error, fallback) => {
@@ -241,6 +254,7 @@ const parseSeatInput = ({ membershipNo, phone, paidThroughMonth }) => {
 export const createSeat = async (req, res) => {
   try {
     const input = parseSeatInput(req.body ?? {});
+    if (!input.error) input.error = await checkEarliestPaidThrough(input.paidThroughMonth);
 
 //     {
 //   "membershipNo": "1025",
@@ -308,6 +322,7 @@ export const createSeat = async (req, res) => {
 export const updateSeat = async (req, res) => {
   try {
     const input = parseSeatInput(req.body ?? {});
+    if (!input.error) input.error = await checkEarliestPaidThrough(input.paidThroughMonth);
     if (input.error) return res.status(400).json({ success: false, message: input.error });
 
     const seat = await runInTransactionWithRetry(async (session) => {

@@ -24,6 +24,7 @@
 //   any re-derivation or ambiguity about what was actually paid for.
 
 import mongoose from "mongoose";
+import { wholeTakaValidator } from "../utils/money.js";
 
 const paymentSchema = new mongoose.Schema(
   {
@@ -38,6 +39,7 @@ const paymentSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: [1, "Payment amount must be at least 1 BDT"],
+      validate: wholeTakaValidator,
     },
 
     // Unique transaction ID — from SSLCommerz for gateway payments,
@@ -160,14 +162,17 @@ const paymentSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       min: [0, "Advance amount cannot be negative"],
-      validate: {
-        validator: function (value) {
-          // 'this' is the document being validated — amount must already
-          // be set (it always is, both are set together at creation).
-          return value <= this.amount;
+      validate: [
+        wholeTakaValidator,
+        {
+          validator: function (value) {
+            // 'this' is the document being validated — amount must already
+            // be set (it always is, both are set together at creation).
+            return value <= this.amount;
+          },
+          message: "Advance amount cannot exceed the total payment amount",
         },
-        message: "Advance amount cannot exceed the total payment amount",
-      },
+      ],
     },
 
     processingAt: {

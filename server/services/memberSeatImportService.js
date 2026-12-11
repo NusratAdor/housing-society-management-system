@@ -34,6 +34,7 @@ import {
   isValidPhone,
 } from "../utils/phoneUtils.js";
 import { getDhakaDateParts } from "../utils/dateTime.js";
+import { getEarliestPaidThroughMonth } from "./feeService.js";
 
 const PAID_THROUGH_MONTH_REGEX =
   /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -77,7 +78,7 @@ const normalizeRowKeys = (row) => {
   return normalized;
 };
 
-const validateRow = (row, line) => {
+const validateRow = (row, line, earliestPaidThrough = null) => {
   const errors = [];
 
   const membershipNo = normalizeMembershipNo(
@@ -127,6 +128,10 @@ const validateRow = (row, line) => {
     errors.push(
       "paidThroughMonth cannot be in the future",
     );
+  } else if (earliestPaidThrough && paidThroughMonth < earliestPaidThrough) {
+    errors.push(
+      `paidThroughMonth cannot be before ${earliestPaidThrough} (fee history starts the month after)`,
+    );
   }
 
   return {
@@ -171,6 +176,7 @@ export const importMemberSeats = async ({
 
   const normalizedRows = [];
   const errors = [];
+  const earliestPaidThrough = await getEarliestPaidThroughMonth(session);
 
   for (let index = 0; index < rows.length; index += 1) {
     const line = index + 2; // row 1 is the header
@@ -180,6 +186,7 @@ export const importMemberSeats = async ({
     const result = validateRow(
       normalizedInput,
       line,
+      earliestPaidThrough,
     );
 
     if (result.errors.length > 0) {

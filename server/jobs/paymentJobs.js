@@ -96,6 +96,7 @@ import {
   reconcileMemberCredit,
   getMemberCreditBalance,
 } from "../services/creditService.js";
+import { keepStorageActive } from "../services/documentStorageService.js";
 
 
 
@@ -1141,6 +1142,21 @@ const runDailyJobs = () => {
 
   // Server start: catch up immediately (covers downtime across 00:05).
   runBillingCycle({ withCreditSweep: true });
+
+  // 03:30 (Dhaka) daily: keep the Supabase Free project active (see
+  // keepStorageActive). A failure is only logged; Supabase also emails the
+  // owners a week before pausing.
+  cron.schedule(
+    "30 3 * * *",
+    async () => {
+      try {
+        await keepStorageActive();
+      } catch (error) {
+        console.error("[Cron] Supabase keep-alive failed:", error.message);
+      }
+    },
+    { timezone: TIMEZONE },
+  );
 
   // 09:00 (Dhaka): reminder queue, daytime on purpose. Members who owe on the
   // reminder day (last day − 9) get one reminder; later days only catch up.

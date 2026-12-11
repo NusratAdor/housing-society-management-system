@@ -28,6 +28,7 @@ import { MAX_PREPAY_MONTHS } from "../configs/paymentConfig.js";
 import { getPrepayPlan } from "./feeService.js";
 import { getMemberCreditBalance, reconcileMemberCredit } from "./creditService.js";
 import { getSeatPaidThrough } from "./memberSeatService.js";
+import { isWholeTaka } from "../utils/money.js";
 
 const MONTH_NAMES = [
   "",
@@ -74,10 +75,10 @@ export const validatePaymentSelection = async ({
     throw new Error("Advance amount cannot be negative");
   }
 
-    // The gateway is charged .toFixed(2); more decimals here would make the
-  // recorded amount and the charged amount disagree.
-  if (Math.abs(advanceAmt * 100 - Math.round(advanceAmt * 100)) > 1e-6) {
-    throw new Error("Advance amount can have at most 2 decimal places");
+  // Dues are whole taka; a decimal advance would leave credit that can never
+  // exactly clear a month.
+  if (!isWholeTaka(advanceAmt)) {
+    throw new Error("Advance amount must be a whole number of taka (no decimals)");
   }
 
   // Credit is needed for the prepay capacity check (advance) and for the

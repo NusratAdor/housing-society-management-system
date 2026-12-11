@@ -84,6 +84,23 @@ export const getFeesForMonths = async (periods, session = null) => {
 // ─── getCurrentFee ────────────────────────────────────────────────────────────
 // Fee of the current Dhaka business month.
 
+// Earliest seat paidThroughMonth the system can bill from ("YYYY-MM"), or null
+// when no fee exists yet. The first billed month is paidThrough + 1 and must
+// have a fee in FeeHistory, so paidThrough may be at most one month before
+// the first fee. Checked when seats are created/edited/imported, so a bad
+// value fails there with a clear message instead of blocking the member's
+// registration later.
+export const getEarliestPaidThroughMonth = async (session = null) => {
+  const query = FeeHistory.findOne().sort({ effectiveFrom: 1 }).select("effectiveFrom");
+  if (session) query.session(session);
+  const first = await query.lean();
+  if (!first) return null;
+
+  const d = new Date(first.effectiveFrom);
+  const before = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1));
+  return `${before.getUTCFullYear()}-${String(before.getUTCMonth() + 1).padStart(2, "0")}`;
+};
+
 export const getCurrentFee = async () => {
   const { month, year } = getDhakaDateParts();
   return getFeeForMonth(month, year);

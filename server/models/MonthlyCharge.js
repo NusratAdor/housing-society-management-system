@@ -21,6 +21,7 @@
 // with a clear reason — never by silently marking this charge partial.
 
 import mongoose from "mongoose";
+import { wholeTakaValidator } from "../utils/money.js";
 
 const monthlyChargeSchema = new mongoose.Schema(
   {
@@ -48,6 +49,7 @@ const monthlyChargeSchema = new mongoose.Schema(
       type:     Number,
       required: true,
       min:      [1, "Charge amount must be at least 1 BDT"],
+      validate: wholeTakaValidator,
     },
 
     status: {
@@ -73,7 +75,8 @@ const monthlyChargeSchema = new mongoose.Schema(
 
 
 monthlyChargeSchema.index({ member: 1, status: 1 });
-monthlyChargeSchema.index({ member: 1, year: -1, month: -1 });
+// {member, year:-1, month:-1} removed: the unique {member, year, month}
+// index below serves the same queries read backwards.
 
 monthlyChargeSchema.index(
   { member: 1, year: 1, month: 1 },

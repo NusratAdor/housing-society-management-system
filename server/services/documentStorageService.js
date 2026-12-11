@@ -42,6 +42,16 @@ export const downloadPdf = async ({ bucket, path }) => {
 
 // Best-effort: logs and never throws (an orphan file is harmless; a failed
 // request after the DB already changed is not).
+// Supabase pauses a Free-plan project after a week without database
+// activity. This project uses Supabase only for files, so a quiet week (no
+// upload, no private download) could pause it and every PDF link would stop
+// working. Listing one object is a real Storage API call (it reads the
+// storage tables in Supabase's database). Runs once a day from the jobs.
+export const keepStorageActive = async () => {
+  const { error } = await supabase.storage.from(PRIVATE_BUCKET).list("", { limit: 1 });
+  if (error) throw error;
+};
+
 export const removeFile = async ({ bucket, path }) => {
   if (!path) return;
   try {

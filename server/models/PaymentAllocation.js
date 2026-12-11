@@ -17,6 +17,7 @@
 // They are permanent financial records.
 
 import mongoose from "mongoose";
+import { wholeTakaValidator } from "../utils/money.js";
 
 const paymentAllocationSchema = new mongoose.Schema(
   {
@@ -58,6 +59,7 @@ const paymentAllocationSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: [1, "Allocation amount must be at least 1 BDT"],
+      validate: wholeTakaValidator,
     },
 
     allocatedAt: {
@@ -72,7 +74,8 @@ const paymentAllocationSchema = new mongoose.Schema(
 );
 
 // Look up all allocations for a payment — used for receipt generation
-paymentAllocationSchema.index({ payment: 1 });
+// {payment:1} removed: it is the prefix of the unique
+// {payment, chargeType, chargeId} index below, which serves the same queries.
 
 // Look up all allocations for a member — used for transaction history
 paymentAllocationSchema.index({ member: 1, allocatedAt: -1 });
