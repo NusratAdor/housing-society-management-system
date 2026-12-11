@@ -734,6 +734,14 @@ export default function PaymentSection({ onPaymentSuccess }) {
                   <p className="text-xs text-gray-500 mt-1 max-w-xs leading-relaxed">
                     {dueDescription}
                   </p>
+                  {shortfall && (
+                    <p className="text-xs font-semibold text-indigo-700 mt-1 max-w-xs leading-relaxed">
+                      {t("summary.netAfterCredit", {
+                        credit: formatAmount(creditBalance),
+                        net: formatAmount(Math.max(0, totalDue - creditBalance)),
+                      })}
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="text-right flex-shrink-0">
@@ -839,7 +847,13 @@ export default function PaymentSection({ onPaymentSuccess }) {
               </span>
             </p>
             <p className="text-gray-500 text-xs mt-0.5">
-              {t("credit.autoApplied")}
+              {shortfall
+                ? t("credit.waitingForShortfall", {
+                    month: monthName(shortfall.month),
+                    year: shortfall.year,
+                    amount: formatAmount(shortfall.amount),
+                  })
+                : t("credit.autoApplied")}
             </p>
           </div>
         </div>
@@ -848,7 +862,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
       {/* ── Credit top-up ──────────────────────────────────────────── */}
       {!loadingData && shortfall && (
         <div
-          className="flex items-center justify-between gap-4 p-4
+          className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 p-4
           bg-indigo-50 border border-indigo-200 rounded-xl"
         >
           <div className="text-sm">
@@ -869,9 +883,9 @@ export default function PaymentSection({ onPaymentSuccess }) {
           <button
             onClick={handleTopUp}
             disabled={paying || paymentInFlight}
-            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 text-white
               text-xs font-semibold rounded-lg hover:bg-indigo-700
-              disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0"
+              disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0 self-start sm:self-auto"
           >
             {paying ? (
               <Loader2 className="animate-spin h-3.5 w-3.5" />
@@ -1014,18 +1028,26 @@ export default function PaymentSection({ onPaymentSuccess }) {
               <div className="flex flex-wrap gap-2 mb-4">
                 {realMonths.map((m, idx) => {
                   const isSelected = selectedMonthlyIds.includes(m.id);
+                  // While credit is short of the oldest month, that month is
+                  // settled only by the top-up above (credit is used first);
+                  // the backend enforces the same rule.
+                  const lockedByShortfall = !!shortfall;
                   return (
                     <button
                       key={m.id}
+                      type="button"
                       onClick={() => handleRealMonthClick(idx)}
+                      disabled={lockedByShortfall}
                       title={`${monthName(m.month)} ${m.year} — ৳${formatAmount(m.amount)}`}
                       className={`relative flex flex-col items-center px-4 py-2
                   rounded-xl text-xs font-semibold border
                   transition-all duration-150
                   ${
-                    isSelected
-                      ? "bg-[var(--color-primary)] border-[var(--color-primary)] text-white shadow-sm scale-105"
-                      : "bg-white border-gray-200 text-gray-600 hover:border-blue-300 hover:bg-blue-50"
+                    lockedByShortfall
+                      ? "bg-gray-50 border-gray-200 text-gray-400 cursor-not-allowed"
+                      : isSelected
+                        ? "bg-[var(--color-primary)] border-[var(--color-primary)] text-white shadow-sm scale-105"
+                        : "bg-white border-gray-200 text-gray-600 hover:border-blue-300 hover:bg-blue-50"
                   }`}
                     >
                       <span>
@@ -1039,6 +1061,13 @@ export default function PaymentSection({ onPaymentSuccess }) {
                       >
                         ৳{formatAmount(m.amount)}
                       </span>
+                      {lockedByShortfall && idx === 0 && (
+                        <span className="text-[10px] mt-0.5 font-medium text-indigo-600">
+                          {t("monthly.shortfallChip", {
+                            credit: formatAmount(shortfall.creditBalance),
+                          })}
+                        </span>
+                      )}
                       {isSelected && (
                         <span
                           className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5
@@ -1053,6 +1082,16 @@ export default function PaymentSection({ onPaymentSuccess }) {
                   );
                 })}
               </div>
+
+              {shortfall && (
+                <p className="text-xs text-indigo-700 mb-4">
+                  {t("monthly.shortfallLocked", {
+                    amount: formatAmount(shortfall.amount),
+                    month: monthName(shortfall.month),
+                    year: shortfall.year,
+                  })}
+                </p>
+              )}
 
               {selectedMonthlyIds.length > 0 && (
                 <p className="text-xs text-gray-500 mb-4">
@@ -1101,6 +1140,20 @@ export default function PaymentSection({ onPaymentSuccess }) {
                 ))}
               </select>
             </div>
+
+            {creditBalance > 0 &&
+              prepay.options.length > 0 &&
+              prepay.options[0].cost < prepay.options[0].fee && (
+                <p className="text-[11px] text-gray-500 mt-2">
+                  {t("prepay.creditFirst", {
+                    credit: formatAmount(prepay.options[0].fee - prepay.options[0].cost),
+                    month: monthName(prepay.options[0].month),
+                    year: prepay.options[0].year,
+                    fee: formatAmount(prepay.options[0].fee),
+                    amount: formatAmount(prepay.options[0].cost),
+                  })}
+                </p>
+              )}
 
             {prepay.coveredThrough && (
               <p className="text-[11px] text-gray-400 mt-2">

@@ -17,6 +17,7 @@ import PaymentAllocation from "../models/PaymentAllocation.js";
 import { getCurrentFee, getPrepayPlan } from "./feeService.js";
 import { getMemberCreditBalance } from "./creditService.js";
 import { MAX_PREPAY_MONTHS } from "../configs/paymentConfig.js";
+import { getSeatPaidThrough } from "./memberSeatService.js";
 import {
   getDirectAllocations,
   buildAdvanceItem,
@@ -38,17 +39,24 @@ const MONTH_NAMES = [
   "December",
 ];
 
-// Dues are current through the newest month on record when it is "Paid".
-const computePaidThroughMonth = (last12MonthsDescending) => {
-  if (last12MonthsDescending.length === 0) return null;
+// Dues are current through the newest month on record when it is "Paid", or
+// through the seat's paidThroughMonth when that is later (a member who joined
+// paid through the current month has no charge for it yet). FIX F34.
+const computePaidThroughMonth = (last12MonthsDescending, seatPaidThrough = null) => {
+  const newest = last12MonthsDescending[0] ?? null;
+  if (newest && newest.status !== "Paid") return null;
 
-  const newest = last12MonthsDescending[0];
-  if (newest.status !== "Paid") return null;
+  const candidates = [newest, seatPaidThrough].filter(Boolean);
+  if (candidates.length === 0) return null;
+
+  const latest = candidates.reduce((a, b) =>
+    b.year * 12 + b.month > a.year * 12 + a.month ? b : a,
+  );
 
   return {
-    month: newest.month,
-    year: newest.year,
-    label: `${MONTH_NAMES[newest.month]} ${newest.year}`,
+    month: latest.month,
+    year: latest.year,
+    label: `${MONTH_NAMES[latest.month]} ${latest.year}`,
   };
 };
 
@@ -66,6 +74,7 @@ export const getMemberFullDashboardData = async (memberId) => {
     pendingPayment,
     awaitingConfirmationPayment,
     creditBalance,
+    seatPaidThrough,
   ] = await Promise.all([
     MonthlyCharge.find({
       member: memberObjectId,
@@ -110,6 +119,8 @@ export const getMemberFullDashboardData = async (memberId) => {
       .lean(),
 
     getMemberCreditBalance(memberId),
+
+    getSeatPaidThrough(memberId),
   ]);
 
   const totalMonthlyDue = unpaidMonthlyCharges.reduce(
@@ -133,12 +144,13 @@ export const getMemberFullDashboardData = async (memberId) => {
         }
       : null;
 
-  const paidThroughMonth = computePaidThroughMonth(last12Months);
+  const paidThroughMonth = computePaidThroughMonth(last12Months, seatPaidThrough);
 
   // ── Prepay options: priced per month from FeeHistory, computed here ──
   const plan = await getPrepayPlan({
     newestCharge: last12Months[0] ?? null,
     creditBalance,
+    paidThrough: seatPaidThrough,
   });
 
   const changed = plan.fees.find((f) => f.amount !== currentFee);

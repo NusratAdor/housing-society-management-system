@@ -14,7 +14,8 @@
     "descMonthly_one": "Total for {{count}} unpaid month of maintenance fees.",
     "descMonthly_other": "Total for {{count}} unpaid months of maintenance fees.",
     "descExtra_one": "Total for {{count}} unpaid extra charge.",
-    "descExtra_other": "Total for {{count}} unpaid extra charges."
+    "descExtra_other": "Total for {{count}} unpaid extra charges.",
+    "netAfterCredit": "Your ৳{{credit}} credit is counted first — you pay ৳{{net}}."
   },
   "pending": {
     "title": "Payment in progress",
@@ -27,7 +28,9 @@
     "allPaid": "All monthly dues cleared — you're up to date!",
     "selectHint": "Select months to pay. Each selection includes all earlier unpaid months automatically.",
     "selectedSummary_one": "{{count}} month selected · ৳{{amount}}",
-    "selectedSummary_other": "{{count}} months selected · ৳{{amount}}"
+    "selectedSummary_other": "{{count}} months selected · ৳{{amount}}",
+    "shortfallChip": "−৳{{credit}} credit",
+    "shortfallLocked": "Use “Pay ৳{{amount}}” above: your credit pays the rest of {{month}} {{year}}. Later months unlock after that."
   },
   "extra": {
     "title": "Additional charges",
@@ -88,7 +91,8 @@
   "paidThroughLabel": "Paid Through",
   "credit": {
     "available": "Available credit:",
-    "autoApplied": "Used automatically when your next monthly fee is billed"
+    "autoApplied": "Used automatically when your next monthly fee is billed",
+    "waitingForShortfall": "Not enough for {{month}} {{year}} yet — pay the ৳{{amount}} difference below to use it."
   },
   "topUp": {
     "title": "Complete {{month}} {{year}} payment — ৳{{amount}} remaining",
@@ -105,11 +109,12 @@
     "label": "Prepay ahead",
     "hint": "(optional, priced at each month's fee)",
     "none": "None",
-    "option": "Through {{month}} {{year}} — ৳{{amount}}",
+    "option": "Through {{month}} {{year}} — pay ৳{{amount}}",
     "covered": "Your credit already covers dues through {{month}} {{year}}.",
     "feeChange": "The monthly fee is ৳{{fee}} from {{month}} {{year}}.",
     "maxReached": "You have already prepaid the maximum of {{count}} months.",
     "locked": "Clear current dues to unlock prepay",
-    "willAdd": "৳{{amount}} will be added to your credit balance."
+    "willAdd": "৳{{amount}} will be added to your credit balance.",
+    "creditFirst": "Your ৳{{credit}} credit is counted first: {{month}} {{year}} fee ৳{{fee}} − ৳{{credit}} = ৳{{amount}}."
   }
 }

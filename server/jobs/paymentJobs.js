@@ -82,7 +82,12 @@ import {
 
 import { notifyDueReminder } from "../services/paymentNotificationService.js";
 
-import { getDhakaDateParts, getStartOfDhakaMonth } from "../utils/dateTime.js";
+import {
+  getDhakaDateParts,
+  getDhakaHour,
+  getStartOfDhakaMonth,
+  toMonthKey,
+} from "../utils/dateTime.js";
 import Counter from "../models/Counter.js";
 
 import MonthlyCharge from "../models/MonthlyCharge.js";
@@ -148,6 +153,13 @@ const CONFIRMATION_TYPES = ["payment_confirmation", "advance_confirmation"];
 // If the application is later scaled to multiple instances, this should
 // be replaced with distributed coordination rather than relying on this flag.
 let emailDispatchRunning = false;
+
+const QUIET_HOURS_START = 21; // 9 PM Dhaka
+const QUIET_HOURS_END = 8; // 8 AM Dhaka
+export const isQuietHour = (date = new Date()) => {
+  const hour = getDhakaHour(date);
+  return hour >= QUIET_HOURS_START || hour < QUIET_HOURS_END;
+};
 
 const getLastDayOfMonth = (year, month) => {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -775,6 +787,15 @@ export const runEmailDispatchCycle = async () => {
     // 1b. CREDIT-APPLIED NOTICES (own daily cap, below confirmations)
     // ------------------------------------------------------------------------
 
+    // Quiet hours (Dhaka 21:00–08:00): payment confirmations go out at any
+    // hour (the member just paid and is waiting for the receipt), but
+    // "action required" credit notices and reminders wait for the morning.
+    // Nothing is lost: they stay pending and go out from 08:00. Also keeps
+    // the 00:05 billing run from emailing members at midnight.
+    if (isQuietHour()) {
+      return { sent, failed };
+    }
+
      const creditSentToday =
       (await getSentTodayCountByType("credit_applied")) +
       (await getSentTodayCountByType("credit_shortfall")); 
@@ -923,41 +944,89 @@ export const expireStalePendingPayments = async () => {
 // CRON REGISTRATION
 // ============================================================================
 
+// ─── Monthly billing run ─────────────────────────────────────────────────────
+// WHEN (professional billing practice): the month's charges are created right
+// after the billing period starts — 00:05 Asia/Dhaka on the 1st. Five minutes
+// past midnight keeps clear of the exact boundary and of other midnight jobs.
+// Before this change the run was at 09:00, so for nine hours every member saw
+// the new month as "nothing due" and could prepay a month that was about to
+// be billed.
+//
+// CATCH-UP: the same check runs every hour at :05 and once at server start.
+// A per-month marker (Counter "monthly_charges_run:YYYY-MM", written only
+// after a successful run) makes those later runs a single cheap lookup.
+// So if the server or MongoDB is down at 00:05 on the 1st, billing happens at
+// the first hour it is back, not a day later. The run itself is idempotent
+// (unique {member, year, month} + upsert), so two instances during a deploy
+// cannot double-bill.
+const billingRunMarkerId = (monthKey) => `monthly_charges_run:${monthKey}`;
+let billingRunInProgress = false;
+
+export const runBillingCatchUp = async () => {
+  if (billingRunInProgress) return { skipped: "already running" };
+  billingRunInProgress = true;
+  try {
+    const { year, month } = getDhakaDateParts();
+    const markerId = billingRunMarkerId(toMonthKey({ month, year }));
+
+    if (await Counter.exists({ _id: markerId })) {
+      return { alreadyDone: true };
+    }
+
+    const result = await runMonthlyChargeJob(month, year);
+
+    await Counter.updateOne(
+      { _id: markerId },
+      { $setOnInsert: { seq: result.created } },
+      { upsert: true },
+    );
+    return result;
+  } finally {
+    billingRunInProgress = false;
+  }
+};
+
+const runBillingCycle = async ({ withCreditSweep }) => {
+  try {
+    await runBillingCatchUp();
+  } catch (error) {
+    console.error("[Cron] Monthly charge run failed (retries next hour):", error.message);
+  }
+
+  if (!withCreditSweep) return;
+  try {
+    await runCreditSweep();
+  } catch (error) {
+    console.error("[Cron] Credit sweep failed:", error.message);
+  }
+};
+
 const runDailyJobs = () => {
+  // Hourly at :05 (Dhaka). 00:05 on the 1st is the real monthly run; every
+  // other hour is a one-lookup catch-up. The credit sweep (safety net for a
+  // credit application that failed after an approval) runs once a day.
+  cron.schedule(
+    "5 * * * *",
+    () => runBillingCycle({ withCreditSweep: getDhakaHour() === 0 }),
+    { timezone: TIMEZONE },
+  );
 
+  // Server start: catch up immediately (covers downtime across 00:05).
+  runBillingCycle({ withCreditSweep: true });
 
+  // 09:00 (Dhaka): reminder queue, daytime on purpose. Members who owe on the
+  // reminder day (last day − 9) get one reminder; later days only catch up.
   cron.schedule(
     "0 9 * * *",
     async () => {
       const { year, month, day } = getDhakaDateParts();
-
       const lastDayOfMonth = getLastDayOfMonth(year, month);
+      const reminderDay = lastDayOfMonth - 9;
 
       console.info(
-        `[Cron] Daily payment job — ` +
-          `${String(day).padStart(2, "0")}/` +
-          `${String(month).padStart(2, "0")}/` +
-          `${year}`,
+        `[Cron] Daily reminder check — ` +
+          `${String(day).padStart(2, "0")}/${String(month).padStart(2, "0")}/${year}`,
       );
-
-      // ----------------------------------------------------------------------
-      // Monthly charge creation / catch-up
-      // ----------------------------------------------------------------------
-
-      try {
-        await runMonthlyChargeJob(month, year);
-      } catch (error) {
-        console.error("[Cron] Monthly charge job failed:", error.message);
-      }
-
-      try {
-        await runCreditSweep();
-      } catch (error) {
-        console.error("[Cron] Credit sweep failed:", error.message);
-      }
-
-
-      const reminderDay = lastDayOfMonth - 9;
 
       // FIX-E06: queue ONCE per month. On later days this is only a catch-up
       // (runMonthlyReminderQueue does nothing once the month is done).
@@ -973,8 +1042,6 @@ const runDailyJobs = () => {
       timezone: TIMEZONE,
     },
   );
-
-
 
   cron.schedule(
     "*/5 * * * *",

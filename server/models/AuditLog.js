@@ -32,6 +32,7 @@ const auditLogSchema = new mongoose.Schema(
         "MEMBER_REMOVED",
         "MEMBER_ROLE_CHANGED",
         "MONTHLY_DUES_ADDED",
+        "MONTHLY_CHARGE_VOIDED",
         "STAFF_INVITED",
         "STAFF_ROLE_CHANGED",
         "STAFF_REVOKED",

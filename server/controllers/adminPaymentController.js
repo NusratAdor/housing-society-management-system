@@ -165,6 +165,12 @@ export const approvePayment = async (req, res) => {
       allocations = result.allocations;
       paidAt = result.paidAt;
       creditBefore = result.creditBefore;
+      // F37: part of the payment may have become credit during allocation.
+      // Keep the in-memory copy in step so the credit reconcile and the
+      // statement below read the committed numbers.
+      if (typeof result.advanceAmount === "number") {
+        claimed.advanceAmount = result.advanceAmount;
+      }
     } catch (allocationError) {
       await Payment.updateOne(
         { _id: claimed._id, status: "processing" },
@@ -273,15 +279,6 @@ export const approvePayment = async (req, res) => {
     });
   } catch (error) {
     console.error("approvePayment error:", error.message);
-
-    if (/already processed/i.test(error.message)) {
-      return res.status(409).json({
-        success: false,
-        message:
-          "One or more charges in this payment were already cleared by another payment — this appears to be a duplicate. Please use Reject instead of Confirm for this transaction.",
-        isDuplicate: true,
-      });
-    }
 
     return res.status(500).json({ success: false, message: "Server error" });
   }

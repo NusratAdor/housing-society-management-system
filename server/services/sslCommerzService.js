@@ -28,6 +28,7 @@
 
 import axiosLib from "axios";
 import Payment from "../models/Payment.js";
+import Notification from "../models/Notification.js";
 
 const AMOUNT_TOLERANCE = 0.01; // BDT — accounts for string/float formatting only
 
@@ -243,6 +244,24 @@ export const recordGatewayConfirmation = async ({
       `${tag} MANUAL RECONCILIATION NEEDED: gateway confirmed ${tranId} ` +
         `(val_id ${valId}) but the member has another active payment.`,
     );
+    // FIX F39: a server log is lost on restart and nobody reads it. Money
+    // was received, so tell the admins in the app (once per payment).
+    try {
+      await Notification.create({
+        type: "Payment",
+        adminOnly: true,
+        clerkUserId: null,
+        eventKey: `GATEWAY_RECONCILE:${payment._id}`,
+        content:
+          `Action needed: the gateway confirmed ৳${payment.amount} (transaction ${tranId}) ` +
+          "after the session had expired, while the member had another payment in progress. " +
+          "The money is received but not yet in the ledger. Check this member's payments.",
+      });
+    } catch (notifyError) {
+      if (notifyError?.code !== 11000) {
+        console.error(`${tag} Reconciliation alert not saved:`, notifyError.message);
+      }
+    }
     return { result: "MANUAL_RECONCILIATION_REQUIRED", httpStatus: 200 };
   }
 

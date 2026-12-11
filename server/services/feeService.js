@@ -129,7 +129,11 @@ const shiftMonth = ({ month, year }, n) => {
 // shiftMonth({12,2026}, 1) -> { month: 1, year: 2027 }
 // shiftMonth({9,2026}, 3) ->{ month: 12, year: 2026 }
 
-export const getPrepayPlan = async ({ newestCharge = null, creditBalance = 0 }) => {
+export const getPrepayPlan = async ({
+  newestCharge = null,
+  creditBalance = 0,
+  paidThrough = null, // seat paidThroughMonth { month, year } (FIX F34)
+}) => {
   const { year, month } = getDhakaDateParts();
   const current = { month, year };  // { month: 11, year: 2026 }
 
@@ -137,7 +141,13 @@ export const getPrepayPlan = async ({ newestCharge = null, creditBalance = 0 }) 
 
   // First month not billed yet: the month after the newest charge, never
   // earlier than the current Dhaka month.
-  const afterNewest = newestCharge ? shiftMonth(newestCharge, 1) : current;  
+  // The seat's paidThroughMonth counts as "billed and paid" too: a member who
+  // joined paid through the current month has no charge for it, and must not
+  // be offered that month again (FIX F34).
+  const latestKnown = [newestCharge, paidThrough]
+    .filter(Boolean)
+    .reduce((a, b) => (a && monthIndex(a) >= monthIndex(b) ? a : b), null);
+  const afterNewest = latestKnown ? shiftMonth(latestKnown, 1) : current;
   
   //newestCharge = { month: 9, year: 2026 }
   // → shiftMonth(..., 1) → October -2026

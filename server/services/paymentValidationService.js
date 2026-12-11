@@ -27,6 +27,7 @@ import { getCurrentFee } from "./feeService.js";
 import { MAX_PREPAY_MONTHS } from "../configs/paymentConfig.js";
 import { getPrepayPlan } from "./feeService.js";
 import { getMemberCreditBalance, reconcileMemberCredit } from "./creditService.js";
+import { getSeatPaidThrough } from "./memberSeatService.js";
 
 const MONTH_NAMES = [
   "",
@@ -79,31 +80,28 @@ export const validatePaymentSelection = async ({
     throw new Error("Advance amount can have at most 2 decimal places");
   }
 
+  // Credit is needed for the prepay capacity check (advance) and for the
+  // "credit is used first" rule (monthly selection). FIX F36.
   let existingCredit = 0;
+  if (advanceAmt > 0 || selectedMonthlyIds.length > 0) {
+    existingCredit = await getMemberCreditBalance(memberId);
+  }
+
   if (advanceAmt > 0) {
-    let newestCharge;
-    [newestCharge, existingCredit] = await Promise.all([
+    const [newestCharge, paidThrough] = await Promise.all([
       MonthlyCharge.findOne({ member: memberId })
         .sort({ year: -1, month: -1 })
         .select("month year")
         .lean(),
-      getMemberCreditBalance(memberId),
+      getSeatPaidThrough(memberId),
     ]);
-
-    // let's say existingCredit = 800
-    // let's say newestCharge = { month: 10, year: 2026 }
 
     const { capacity } = await getPrepayPlan({
       newestCharge,
       creditBalance: existingCredit,
+      paidThrough,
     });
 
-
-    // { newestCharge: { month: 10, year: 2026 }, creditBalance: 2800 }
-
-    // capacity = 3000
-
-// if advanceAmt = 500 then 2800 + 500 = 3300 > 3000 then throw error
     if (existingCredit + advanceAmt > capacity) {
       throw new Error(
         `Prepaid credit cannot exceed ${MAX_PREPAY_MONTHS} months of fees`,
@@ -252,6 +250,39 @@ export const validatePaymentSelection = async ({
   // advanceAmt = 200
 
   const selectedMonthlySet = new Set(selectedMonthly.map((c) => String(c._id)));
+
+  // ── Credit is used first (FIX F36) ───────────────────────────────────────
+  // Credit only ever clears the OLDEST unpaid month, all-or-nothing. If the
+  // member holds credit and selects that month at full price, they would pay
+  // it twice over (cash now, credit left waiting, a new shortfall next month).
+  // The only way to settle that month is to top up the difference.
+  const oldestUnpaid = allUnpaidMonthly[0] ?? null;
+  if (
+    oldestUnpaid &&
+    existingCredit > 0 &&
+    selectedMonthlySet.has(String(oldestUnpaid._id))
+  ) {
+    const label = `${MONTH_NAMES[oldestUnpaid.month]} ${oldestUnpaid.year}`;
+
+    if (existingCredit >= oldestUnpaid.amount) {
+      try {
+        await reconcileMemberCredit(memberId);
+      } catch (error) {
+        console.error("[Validation] Immediate credit reconcile failed:", error.message);
+      }
+      throw new Error(
+        `Your credit already covers ${label} and is being applied. ` +
+          "Please refresh the page and try again.",
+      );
+    }
+
+    const remaining = oldestUnpaid.amount - existingCredit;
+    throw new Error(
+      `Your ৳${existingCredit.toLocaleString()} credit is used first for ${label}. ` +
+        `Pay only the remaining ৳${remaining.toLocaleString()} to complete it; ` +
+        "later months unlock after that.",
+    );
+  }
 
   // Set(2) { "m_aug", "m_sep" }
 

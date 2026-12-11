@@ -65,3 +65,12 @@ export const getDhakaDayBounds = ({ year, month, day }) => {
   const startMs = Date.UTC(year, month - 1, day) - DHAKA_OFFSET_MS;
   return { start: new Date(startMs), end: new Date(startMs + DAY_MS - 1) };
 };
+// Hour of the day (0-23) in Dhaka. Used for scheduling decisions such as
+// email quiet hours; never for money.
+export const getDhakaHour = (date = new Date()) =>
+  new Date(date.getTime() + DHAKA_OFFSET_MS).getUTCHours();
+
+// { month: 12, year: 2026 } → "2026-12". Same shape as MemberSeat.paidThroughMonth,
+// so two keys compare correctly as plain strings ("2026-09" < "2026-12").
+export const toMonthKey = ({ month, year }) =>
+  `${year}-${String(month).padStart(2, "0")}`;

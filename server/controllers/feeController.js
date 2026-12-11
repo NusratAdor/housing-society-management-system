@@ -19,6 +19,9 @@ import {
 import { writeAuditLog } from "../services/auditService.js";
 import { notifyFeeChanged } from "../services/paymentNotificationService.js";
 import { runInTransactionWithRetry } from "../utils/transactionRetry.js";
+import { httpError } from "../utils/httpError.js";
+import { getDhakaDateParts } from "../utils/dateTime.js";
+import MonthlyCharge from "../models/MonthlyCharge.js";
 
 const MAX_MONTHLY_FEE = 10_000; // typo guard, not a business rule
 
@@ -112,6 +115,21 @@ export const updateMonthlyFee = async (req, res) => {
     let record;
     try {
       record = await runInTransactionWithRetry(async (session) => {
+        // FIX F35: once this month has been billed, its fee is history.
+        // Changing it now would leave the same month at two prices (charges
+        // already created keep the old fee, later ones get the new fee).
+        if (effectFrom === "current") {
+          const { month, year } = getDhakaDateParts();
+          const billed = await MonthlyCharge.exists({ month, year }).session(session);
+          if (billed) {
+            throw httpError(
+              409,
+              "This month's charges are already created, so its fee can no longer change. " +
+                "Set the new fee from next month.",
+            );
+          }
+        }
+
         const created = await createFeeRecord({
           amount: newAmount,
           reason: cleanReason,
@@ -137,6 +155,9 @@ export const updateMonthlyFee = async (req, res) => {
         return created;
       });
     } catch (createError) {
+      if (createError.statusCode === 409) {
+        return res.status(409).json({ success: false, message: createError.message });
+      }
       const isDuplicateKey       = createError.code === 11000;
       const isAppendOnlyConflict = createError.message?.includes("already recorded");
 
