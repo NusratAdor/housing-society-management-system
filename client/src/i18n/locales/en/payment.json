@@ -116,5 +116,61 @@
     "locked": "Clear current dues to unlock prepay",
     "willAdd": "৳{{amount}} will be added to your credit balance.",
     "creditFirst": "Your ৳{{credit}} credit is counted first: {{month}} {{year}} fee ৳{{fee}} − ৳{{credit}} = ৳{{amount}}."
+  },
+  "report": {
+    "open": "Report payment",
+    "alreadyPaid": "Paid by bKash / bank? Report it",
+    "onlinePaused": "Online card payment is not available right now. Send the money by mobile banking or bank deposit, then report it here.",
+    "noChannels": "Online payment is not available right now. Please contact the society office to pay.",
+    "title": "Report a payment you sent",
+    "amountLine": "Amount: ৳{{amount}} (the dues you selected)",
+    "close": "Close",
+    "method": {
+      "mobile": "Mobile banking",
+      "bank": "Bank deposit"
+    },
+    "sendTo": "Send to the society's {{provider}} number",
+    "depositTo": "Deposit to the society's account",
+    "copy": "Copy",
+    "fields": {
+      "provider": "Which service did you use?",
+      "trx": "Transaction ID (TrxID)",
+      "bankRef": "Deposit slip / transfer reference",
+      "sender": "Mobile number you sent from",
+      "date": "Date you sent the money",
+      "proof": "Screenshot or slip"
+    },
+    "optional": "(optional)",
+    "chooseFile": "Choose file",
+    "changeFile": "Change file",
+    "removeFile": "Remove file",
+    "fileHint": "JPG, PNG, WEBP or PDF, up to 5 MB. Only the office can see it.",
+    "note": "Your dues stay unpaid until the office checks this payment. You will get a receipt once it is approved.",
+    "cancel": "Cancel",
+    "submit": "Report ৳{{amount}}",
+    "submitting": "Sending…",
+    "errors": {
+      "provider": "Choose the service you used.",
+      "trx": "TrxID should be 6–20 letters or numbers, as shown in your SMS.",
+      "bankRef": "Enter the reference number from your slip or transfer.",
+      "mobile": "Enter a valid Bangladeshi mobile number (01XXXXXXXXX).",
+      "date": "Choose a date that is not in the future.",
+      "fileType": "Only JPG, PNG, WEBP or PDF files are allowed.",
+      "fileSize": "The file is larger than 5 MB."
+    },
+    "toast": {
+      "submitted": "Payment reported. The office will check it soon.",
+      "failed": "Could not send your report. Please try again."
+    }
+  },
+  "reported": {
+    "title": "Payment reported — waiting for verification",
+    "body": "The office is checking your payment of ৳{{amount}}. Your dues will update once it is approved.",
+    "ref": "Reference: {{ref}}"
+  },
+  "reportRejected": {
+    "title": "Your reported payment of ৳{{amount}} was not accepted",
+    "reason": "Reason: {{reason}}",
+    "next": "If you believe this is a mistake, please contact the society office."
   }
 }

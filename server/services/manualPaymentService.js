@@ -121,6 +121,9 @@ export const parseChannel = (body, { role }) => {
   }
 
   if (method === "bank_transfer") {
+    if (role !== "admin" && !getManualPaymentAccounts().bank) {
+      throw httpError(400, "The society does not receive bank deposits yet");
+    }
     const provider = asString(body.provider, 60).toLowerCase();
     if (provider.length < 2) throw httpError(400, "Enter the bank name");
     const externalRef = asString(body.externalRef, 40).toUpperCase();

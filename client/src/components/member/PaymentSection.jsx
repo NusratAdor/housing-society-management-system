@@ -62,6 +62,8 @@ import {
   FileText,
   Sheet,
   CalendarRange,
+  Smartphone,
+  XCircle,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
@@ -76,6 +78,7 @@ import { downloadBlob, filenameFromResponse } from "../../utils/downLoadFile";
 import { API_BASE_URL } from "../../utils/axiosInstance";
 import { getApiErrorMessage } from "../../utils/apiError";
 import { getLocale } from "../../utils/locale";
+import ReportPaymentModal from "./ReportPaymentModal";
 
 // Month name in the UI language (not the phone's locale). Built in UTC so
 // the device timezone can never shift it to the previous month.
@@ -368,6 +371,8 @@ export default function PaymentSection({ onPaymentSuccess }) {
   const [expandedPayment, setExpandedPayment] = useState(null);
   const [loadError, setLoadError] = useState(false);
   const [downloadingReceipt, setDownloadingReceipt] = useState(null);
+  // B6: null = closed; otherwise what the report covers.
+  const [reportTarget, setReportTarget] = useState(null);
 
   const fetchBreakdown = useCallback(async () => {
     try {
@@ -597,8 +602,17 @@ export default function PaymentSection({ onPaymentSuccess }) {
   const nextDueMonth = breakdown?.nextDueMonth ?? null;
   const paidThroughMonth = breakdown?.paidThroughMonth ?? null;
   const pendingPayment = breakdown?.pendingPayment ?? null;
+  const manualSubmission = breakdown?.manualSubmission ?? null;
+  const lastRejectedManual = breakdown?.lastRejectedManual ?? null;
   const paymentInFlight =
-    !!pendingPayment || !!breakdown?.awaitingConfirmationPayment;
+    !!pendingPayment ||
+    !!breakdown?.awaitingConfirmationPayment ||
+    !!manualSubmission;
+
+  // B6: which ways to pay are open right now (server decides).
+  const channels = breakdown?.paymentChannels ?? null;
+  const onlineEnabled = channels?.online ?? true;
+  const canReport = (channels?.mfs?.length ?? 0) > 0 || !!channels?.bank;
   const creditBalance = breakdown?.creditBalance ?? 0;
   const unpaidMonthCount = realMonthCount;
   const remainingAfterSelection = totalDue - chargesSelectedTotal;
@@ -609,8 +623,35 @@ export default function PaymentSection({ onPaymentSuccess }) {
   const shortfall = breakdown?.shortfall ?? null;
   const advanceLock = breakdown?.advanceLock ?? { locked: false, reason: null };
 
+  const openReportForSelection = () => {
+    if (!hasSelection) {
+      toast.error(t("toast.selectSomething"));
+      return;
+    }
+    setReportTarget({
+      amount: selectedTotal,
+      selection: {
+        selectedMonthlyIds,
+        selectedExtraIds,
+        advanceAmount: totalAdvanceAmount,
+      },
+    });
+  };
+
   const handleTopUp = async () => {
     if (creditShortfall <= 0) return;
+    if (!onlineEnabled) {
+      if (!canReport) return;
+      setReportTarget({
+        amount: creditShortfall,
+        selection: {
+          selectedMonthlyIds: [],
+          selectedExtraIds: [],
+          advanceAmount: creditShortfall,
+        },
+      });
+      return;
+    }
     setPaying(true);
     try {
       const token = await getToken();
@@ -882,7 +923,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
           </div>
           <button
             onClick={handleTopUp}
-            disabled={paying || paymentInFlight}
+            disabled={paying || paymentInFlight || (!onlineEnabled && !canReport)}
             className="flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 text-white
               text-xs font-semibold rounded-lg hover:bg-indigo-700
               disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0 self-start sm:self-auto"
@@ -909,6 +950,54 @@ export default function PaymentSection({ onPaymentSuccess }) {
               {t("pending.body", {
                 amount: formatAmount(pendingPayment.amount),
               })}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* ── B6: reported payment waiting for the office ───────────────── */}
+      {!loadingData && manualSubmission && (
+        <div
+          className="flex items-start gap-3 p-4 bg-blue-50 border
+          border-blue-200 rounded-xl"
+        >
+          <Clock className="h-4 w-4 text-blue-600 flex-shrink-0 mt-0.5" />
+          <div className="text-sm min-w-0">
+            <p className="font-semibold text-blue-800">
+              {t("reported.title")}
+            </p>
+            <p className="text-blue-700 text-xs mt-0.5">
+              {t("reported.body", {
+                amount: formatAmount(manualSubmission.amount),
+              })}
+            </p>
+            {manualSubmission.externalRef && (
+              <p className="text-blue-600 text-xs mt-1 break-all">
+                {t("reported.ref", { ref: manualSubmission.externalRef })}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── B6: last report the office could not accept ────────────────── */}
+      {!loadingData && lastRejectedManual && (
+        <div
+          className="flex items-start gap-3 p-4 bg-red-50 border
+          border-red-200 rounded-xl"
+        >
+          <XCircle className="h-4 w-4 text-red-600 flex-shrink-0 mt-0.5" />
+          <div className="text-sm min-w-0">
+            <p className="font-semibold text-red-800">
+              {t("reportRejected.title", {
+                amount: formatAmount(lastRejectedManual.amount),
+              })}
+            </p>
+            <p className="text-red-700 text-xs mt-0.5 break-words">
+              {t("reportRejected.reason", { reason: lastRejectedManual.reason })}
+            </p>
+            <p className="text-red-600 text-xs mt-1">
+              {t("reportRejected.next")}
             </p>
           </div>
         </div>
@@ -1330,27 +1419,62 @@ export default function PaymentSection({ onPaymentSuccess }) {
               )}
             </div>
 
-            <button
-              onClick={handlePay}
-              disabled={!hasSelection || paying || paymentInFlight}
-              className="flex items-center gap-2 px-6 py-3
-                bg-[var(--color-primary)] text-white text-sm font-semibold
-                rounded-xl shadow-sm hover:bg-blue-700 active:scale-95
-                transition-all disabled:opacity-40 disabled:cursor-not-allowed
-                disabled:active:scale-100 flex-shrink-0"
-            >
-              {paying ? (
-                <>
-                  <Loader2 className="animate-spin h-4 w-4" />{" "}
-                  {t("pay.processing")}
-                </>
+            <div className="flex flex-col items-end gap-2 flex-shrink-0">
+              {onlineEnabled ? (
+                <button
+                  onClick={handlePay}
+                  disabled={!hasSelection || paying || paymentInFlight}
+                  className="flex items-center gap-2 px-6 py-3
+                    bg-[var(--color-primary)] text-white text-sm font-semibold
+                    rounded-xl shadow-sm hover:bg-blue-700 active:scale-95
+                    transition-all disabled:opacity-40 disabled:cursor-not-allowed
+                    disabled:active:scale-100"
+                >
+                  {paying ? (
+                    <>
+                      <Loader2 className="animate-spin h-4 w-4" />{" "}
+                      {t("pay.processing")}
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard className="h-4 w-4" /> {t("pay.payNow")}
+                    </>
+                  )}
+                </button>
               ) : (
-                <>
-                  <CreditCard className="h-4 w-4" /> {t("pay.payNow")}
-                </>
+                <button
+                  onClick={openReportForSelection}
+                  disabled={!hasSelection || paymentInFlight || !canReport}
+                  className="flex items-center gap-2 px-5 py-3
+                    bg-[var(--color-primary)] text-white text-sm font-semibold
+                    rounded-xl shadow-sm hover:bg-blue-700 active:scale-95
+                    transition-all disabled:opacity-40 disabled:cursor-not-allowed
+                    disabled:active:scale-100"
+                >
+                  <Smartphone className="h-4 w-4" /> {t("report.open")}
+                </button>
               )}
-            </button>
+
+              {onlineEnabled && canReport && (
+                <button
+                  type="button"
+                  onClick={openReportForSelection}
+                  disabled={!hasSelection || paying || paymentInFlight}
+                  className="text-xs font-medium text-blue-700 underline-offset-2
+                    hover:underline disabled:text-gray-300 disabled:no-underline
+                    disabled:cursor-not-allowed text-right"
+                >
+                  {t("report.alreadyPaid")}
+                </button>
+              )}
+            </div>
           </div>
+
+          {!onlineEnabled && (
+            <p className="text-xs text-gray-500 mt-3">
+              {canReport ? t("report.onlinePaused") : t("report.noChannels")}
+            </p>
+          )}
         </motion.div>
       )}
 
@@ -1546,6 +1670,15 @@ export default function PaymentSection({ onPaymentSuccess }) {
           )}
         </AnimatePresence>
       </div>
+
+      <ReportPaymentModal
+        open={!!reportTarget}
+        onClose={() => setReportTarget(null)}
+        amount={reportTarget?.amount ?? 0}
+        selection={reportTarget?.selection ?? {}}
+        channels={channels}
+        onSubmitted={fetchBreakdown}
+      />
     </div>
   );
 }

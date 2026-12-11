@@ -66,6 +66,9 @@ const computePaidThroughMonth = (last12MonthsDescending, seatPaidThrough = null)
 
 // ─── getMemberFullDashboardData ───────────────────────────────────────────
 
+// How long a rejected manual report stays visible on the member dashboard.
+const REJECTED_NOTICE_DAYS = 14;
+
 export const getMemberFullDashboardData = async (memberId) => {
   const memberObjectId = new mongoose.Types.ObjectId(memberId);
 
@@ -79,6 +82,8 @@ export const getMemberFullDashboardData = async (memberId) => {
     awaitingConfirmationPayment,
     creditBalance,
     seatPaidThrough,
+    manualSubmission,
+    lastRejectedManual,
   ] = await Promise.all([
     MonthlyCharge.find({
       member: memberObjectId,
@@ -117,6 +122,7 @@ export const getMemberFullDashboardData = async (memberId) => {
     Payment.findOne({
       member: memberObjectId,
       status: { $in: ["verified", "processing"] },
+      gateway: { $ne: "manual" },
     })
       .sort({ verifiedAt: -1 })
       .select("_id amount verifiedAt transactionId")
@@ -125,6 +131,27 @@ export const getMemberFullDashboardData = async (memberId) => {
     getMemberCreditBalance(memberId),
 
     getSeatPaidThrough(memberId),
+
+    // B6: a reported (manual) payment waiting for the office to check it.
+    Payment.findOne({
+      member: memberObjectId,
+      gateway: "manual",
+      status: { $in: ["pending", "processing"] },
+    })
+      .sort({ createdAt: -1 })
+      .select("_id amount method provider externalRef receivedAt createdAt proofFile.mimeType")
+      .lean(),
+
+    // B6: show the member why a recent report was not accepted.
+    Payment.findOne({
+      member: memberObjectId,
+      gateway: "manual",
+      status: "rejected",
+      rejectedAt: { $gte: new Date(Date.now() - REJECTED_NOTICE_DAYS * 86400000) },
+    })
+      .sort({ rejectedAt: -1 })
+      .select("_id amount provider externalRef rejectedReason rejectedAt")
+      .lean(),
   ]);
 
   const totalMonthlyDue = unpaidMonthlyCharges.reduce(
@@ -223,6 +250,32 @@ export const getMemberFullDashboardData = async (memberId) => {
           verifiedAt: awaitingConfirmationPayment.verifiedAt,
         }
       : null,
+
+    manualSubmission: manualSubmission
+      ? {
+          paymentId: String(manualSubmission._id),
+          amount: manualSubmission.amount,
+          method: manualSubmission.method,
+          provider: manualSubmission.provider,
+          externalRef: manualSubmission.externalRef ?? null,
+          receivedAt: manualSubmission.receivedAt ?? null,
+          createdAt: manualSubmission.createdAt,
+          hasProof: !!manualSubmission.proofFile?.mimeType,
+        }
+      : null,
+
+    // Hidden once a newer report is waiting (the new one replaces the story).
+    lastRejectedManual:
+      lastRejectedManual && !manualSubmission
+        ? {
+            paymentId: String(lastRejectedManual._id),
+            amount: lastRejectedManual.amount,
+            provider: lastRejectedManual.provider,
+            externalRef: lastRejectedManual.externalRef ?? null,
+            reason: lastRejectedManual.rejectedReason,
+            rejectedAt: lastRejectedManual.rejectedAt,
+          }
+        : null,
 
     creditBalance,
     creditShortfall: shortfallAmount,
