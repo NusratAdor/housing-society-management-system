@@ -25,6 +25,7 @@ import { writeAuditLog } from "./auditService.js";
 import { runInTransactionWithRetry } from "../utils/transactionRetry.js";
 import { httpError } from "../utils/httpError.js";
 import { normalizeBdMobile } from "../utils/phoneUtils.js";
+import { attachCoverage } from "./paymentService.js";
 import { getDhakaDateParts } from "../utils/dateTime.js";
 import {
   MFS_PROVIDERS,
@@ -369,8 +370,9 @@ export const listAwaitingVerification = async ({ page = 1 }) => {
     .populate("member", "name membershipNo phone")
     .lean();
 
+  const withCoverage = await attachCoverage(payments);
   return {
-    payments: payments.map(({ proofFile, pendingMonthlyIds, pendingExtraIds, ...p }) => ({
+    payments: withCoverage.map(({ proofFile, pendingMonthlyIds, pendingExtraIds, ...p }) => ({
       ...p,
       hasProof: Boolean(proofFile?.mimeType),
       proofMimeType: proofFile?.mimeType ?? null,

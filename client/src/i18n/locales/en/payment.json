@@ -18,14 +18,17 @@
     "netAfterCredit": "Your ৳{{credit}} credit is counted first — you pay ৳{{net}}."
   },
   "pending": {
-    "title": "Payment in progress",
-    "body": "You have a pending payment of ৳{{amount}}. If you completed payment on the gateway, please wait a few minutes and refresh.",
-    "cancel": "Cancel this online payment",
-    "cancelConfirm": "Cancel only if you did NOT finish paying on the payment page. If money was taken, do not cancel — it will be confirmed automatically.",
-    "cancelYes": "Yes, cancel it",
+    "title": "Online payment in progress",
+    "body": "You started a payment of ৳{{amount}}. If you completed it, this page will update within a few minutes.",
+    "cancel": "Didn't complete it? Cancel this payment",
+    "cancelConfirm": "We'll check with the payment gateway first. If money was taken, the payment won't be cancelled — it will go to the office for approval.",
+    "cancelYes": "Cancel payment",
     "cancelNo": "Keep it",
-    "cancelled": "Online payment cancelled. You can pay again or report an offline payment.",
-    "cancelFailed": "Could not cancel. Please refresh and try again."
+    "cancelled": "Payment cancelled. You can pay again now.",
+    "cancelFailed": "Couldn't cancel the payment. Refresh the page and try again.",
+    "checking": "Checking…",
+    "foundPaid": "We found your payment. It's now waiting for office approval.",
+    "unavailable": "We couldn't reach the payment gateway. Please try again in a few minutes."
   },
   "history12": "12-month history",
   "monthly": {
@@ -108,8 +111,8 @@
     "reportButton": "Report ৳{{amount}} payment"
   },
   "awaiting": {
-    "title": "Payment received — awaiting confirmation",
-    "body": "We've received your payment of ৳{{amount}}. It will be reflected in your dues once confirmed by the admin."
+    "title": "Payment received — waiting for approval",
+    "body": "We received your payment of ৳{{amount}}. Your dues will update once the office approves it."
   },
   "historyStripTitle": "Payment History",
   "monthlySubtitle": "Pay through a selected month",
@@ -172,18 +175,18 @@
   },
   "reported": {
     "title": "Payment reported — waiting for verification",
-    "body": "The office is checking your payment of ৳{{amount}}. Your dues will update once it is approved.",
+    "body": "The office is verifying your payment of ৳{{amount}}. Your dues will update once it's approved.",
     "ref": "Reference: {{ref}}"
   },
   "reportRejected": {
-    "title": "Your reported payment of ৳{{amount}} was not accepted",
+    "title": "Your payment of ৳{{amount}} was not accepted",
     "reason": "Reason: {{reason}}",
-    "next": "Check the details in your SMS or slip and report again, or contact the society office."
+    "next": "Check the details in your SMS or deposit slip and report it again, or contact the society office."
   },
   "offline": {
     "divider": "or pay offline",
     "title": "Paid by {{channels}}?",
-    "body": "Send the money to the society's account, then report it here. Your dues update after the office checks it.",
+    "body": "Send the money to the society's account, then report it here. Your dues update after the office verifies it.",
     "button": "Report offline payment"
   },
   "channel": {

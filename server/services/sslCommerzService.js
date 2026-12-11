@@ -29,6 +29,7 @@
 import axiosLib from "axios";
 import Payment from "../models/Payment.js";
 import Notification from "../models/Notification.js";
+import Member from "../models/Member.js";
 
 const AMOUNT_TOLERANCE = 0.01; // BDT — accounts for string/float formatting only
 
@@ -201,6 +202,81 @@ export const mapGatewayDetails = (data = {}) => {
   };
 };
 
+// ─── Ask SSLCommerz: was this tran_id paid? ──────────────────────────────────
+// Transaction Query API (by tran_id). Used BEFORE we give up on an open
+// online session (member cancels it, or it is 60 min old), so a session
+// that was really paid is never closed as "failed".
+// Returns { state: "PAID", status, valId } | { state: "WAITING" } | { state: "NOT_PAID" }.
+// Throws when SSLCommerz can't be reached or the store is not accepted —
+// the caller must then leave the session open ("can't check now").
+export const queryGatewayTransaction = async (tranId) => {
+  const storeId = process.env.SSLCOMMERZ_STORE_ID?.trim();
+  const storePass = process.env.SSLCOMMERZ_STORE_PASS?.trim();
+  if (!storeId || !storePass) throw new Error("SSLCommerz credentials are not configured");
+
+  const url =
+    process.env.SSLCOMMERZ_IS_LIVE === "true"
+      ? "https://securepay.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php"
+      : "https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php";
+
+  const { data } = await axiosLib.get(url, {
+    params: { tran_id: tranId, store_id: storeId, store_passwd: storePass, format: "json" },
+    timeout: 10000,
+  });
+
+  // APIConnect: DONE = answered. INVALID_REQUEST / FAILED / INACTIVE = we
+  // got no real answer, so we must not conclude "not paid".
+  if (data?.APIConnect !== "DONE") {
+    throw new Error(`SSLCommerz query not answered (APIConnect: ${data?.APIConnect ?? "none"})`);
+  }
+
+  const attempts = Array.isArray(data.element) ? data.element : [];
+  const paid = attempts.find(
+    (a) => ["VALID", "VALIDATED"].includes(a?.status) && typeof a?.val_id === "string" && a.val_id,
+  );
+  if (paid) return { state: "PAID", status: paid.status, valId: paid.val_id };
+  if (attempts.some((a) => a?.status === "PENDING")) return { state: "WAITING" };
+  return { state: "NOT_PAID" }; // none found, or only FAILED / CANCELLED attempts
+};
+
+// ─── Close an open online session safely ─────────────────────────────────────
+// Asks the gateway first, then:
+//   PAID     → recorded exactly like an IPN (validated, amount-checked) → "verified"
+//   NOT_PAID → pending → failed (the lock is released)
+//   anything else (waiting, gateway down, validation error) → left as it is
+// Returns "PAID" | "CANCELLED" | "UNKNOWN".
+export const settleOpenSession = async (payment, { source }) => {
+  let answer;
+  try {
+    answer = await queryGatewayTransaction(payment.transactionId);
+  } catch (error) {
+    console.warn(`[${source}] Gateway check failed for ${payment.transactionId}: ${error.message}`);
+    return "UNKNOWN";
+  }
+
+  if (answer.state === "PAID") {
+    const out = await recordGatewayConfirmation({
+      tranId: payment.transactionId,
+      status: answer.status,
+      valId: answer.valId,
+      source,
+    });
+    return ["OK", "MANUAL_RECONCILIATION_REQUIRED"].includes(out.result) ? "PAID" : "UNKNOWN";
+  }
+  if (answer.state === "WAITING") return "UNKNOWN";
+
+  const closed = await Payment.updateOne(
+    { _id: payment._id, status: "pending" },
+    { $set: { status: "failed" } },
+  );
+  if (closed.modifiedCount === 1) return "CANCELLED";
+
+  // Something moved it meanwhile (e.g. the IPN arrived a moment ago).
+  const now = await Payment.findById(payment._id).select("status").lean();
+  if (["verified", "processing", "completed"].includes(now?.status)) return "PAID";
+  return now?.status === "failed" ? "CANCELLED" : "UNKNOWN";
+};
+
 export const recordGatewayConfirmation = async ({
   tranId,
   status,
@@ -303,15 +379,16 @@ export const recordGatewayConfirmation = async ({
     // FIX F39: a server log is lost on restart and nobody reads it. Money
     // was received, so tell the admins in the app (once per payment).
     try {
+      const member = await Member.findById(payment.member).select("name membershipNo").lean();
+      const who = member ? `${member.name} (#${member.membershipNo})` : "a member";
       await Notification.create({
         type: "Payment",
         adminOnly: true,
         clerkUserId: null,
         eventKey: `GATEWAY_RECONCILE:${payment._id}`,
         content:
-          `Action needed: SSLCommerz confirmed ৳${payment.amount} (transaction ${tranId}) after the ` +
-          "online session was closed, while the member had another payment in progress. The money is " +
-          "received but not in the ledger yet. Open Manage Payments → Verified Payments → Needs attention.",
+          `Late online payment of ৳${payment.amount} from ${who}. ` +
+          "Review it in Manage Payments → Verified Payments.",
       });
     } catch (notifyError) {
       if (notifyError?.code !== 11000) {

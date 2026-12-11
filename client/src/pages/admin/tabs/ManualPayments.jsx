@@ -36,9 +36,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useAppContext } from "../../../context/AppContext";
-import { formatAmount, formatTaka } from "../../../utils/formatMoney";
+import { formatAmount } from "../../../utils/formatMoney";
 import { formatDate, DATE_TIME } from "../../../utils/formatDate";
 import { getApiErrorMessage } from "../../../utils/apiError";
+import { describePaymentContents } from "../../../utils/paymentSummary";
 import ProofViewerDialog from "./ProofViewerDialog";
 import RecordPaymentDialog from "./RecordPaymentDialog";
 
@@ -54,13 +55,6 @@ const channelText = (p) => {
   return PROVIDER_LABELS[p.provider] ?? p.provider ?? "Mobile banking";
 };
 
-const contentsText = (p) => {
-  const parts = [];
-  if (p.monthCount) parts.push(`${p.monthCount} monthly due${p.monthCount > 1 ? "s" : ""}`);
-  if (p.extraCount) parts.push(`${p.extraCount} extra charge${p.extraCount > 1 ? "s" : ""}`);
-  if (p.advanceAmount) parts.push(`${formatTaka(p.advanceAmount)} to credit`);
-  return parts.join(" · ") || "—";
-};
 
 // What the checker confirms before approving, per channel. These are the
 // standard reconciliation checks (who paid, how much, when, which reference,
@@ -275,9 +269,9 @@ export default function ManualPayments({ onCountChange }) {
       <div className="flex items-start gap-3 p-4 bg-blue-50 border border-blue-200 rounded-xl mb-4 text-sm text-blue-800">
         <Info className="h-4 w-4 flex-shrink-0 mt-0.5 text-blue-600" />
         <p>
-          Check each payment in the real bKash / bank statement or cash book before approving.
-          Approving marks the dues paid, issues a receipt and notifies the member. Reject with a
-          clear reason if the TrxID or amount does not match.
+          Check each payment against the bKash, bank or cash records before approving. Approving pays
+          the dues, sends a receipt and notifies the member. If the details don&apos;t match, reject it
+          with a reason.
         </p>
       </div>
 
@@ -309,7 +303,7 @@ export default function ManualPayments({ onCountChange }) {
                   <span className="font-semibold">৳{formatAmount(p.amount)}</span>
                   <span className="text-gray-500"> · {channelText(p)}</span>
                 </p>
-                <p className="text-xs text-gray-600">{contentsText(p)}</p>
+                <p className="text-xs text-gray-600">{describePaymentContents(p)}</p>
                 <p className="text-xs text-gray-500 break-all">
                   {(p.externalRef || p.receiptBookNo) && (
                     <>

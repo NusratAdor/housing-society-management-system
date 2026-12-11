@@ -28,6 +28,7 @@ import { useAppContext } from "../../../context/AppContext";
 import { formatAmount } from "../../../utils/formatMoney";
 import { formatDate, DATE_TIME } from "../../../utils/formatDate";
 import { getApiErrorMessage } from "../../../utils/apiError";
+import { describePaymentContents } from "../../../utils/paymentSummary";
 
 export default function ReconcilePayments({ onMoved, onCountChange }) {
   const { axios, getToken } = useAppContext();
@@ -68,7 +69,7 @@ export default function ReconcilePayments({ onMoved, onCountChange }) {
         {},
         { headers: { Authorization: `Bearer ${token}` } },
       );
-      toast.success(data.message || "Moved to Verified Payments");
+      toast.success(data.message || "Added to Verified Payments");
       setTarget(null);
       onMoved?.();
     } catch (e) {
@@ -87,12 +88,12 @@ export default function ReconcilePayments({ onMoved, onCountChange }) {
         <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
         <div className="text-sm">
           <p className="font-semibold text-amber-900">
-            Needs attention · {payments.length} online payment{payments.length > 1 ? "s" : ""} received late
+            Late online payment{payments.length > 1 ? "s" : ""} · {payments.length}
           </p>
           <p className="text-amber-800 text-xs mt-0.5">
-            The gateway confirmed this money after the online session was closed, while the
-            member had another payment in progress. It is received but not in the ledger yet.
-            First approve or reject the member&apos;s other payment, then move this one to Verified.
+            The gateway confirmed {payments.length > 1 ? "these payments" : "this payment"} after the
+            session had closed, so it is not in the member&apos;s account yet. First approve or reject
+            the member&apos;s other pending payment, then add this one.
           </p>
         </div>
       </div>
@@ -111,14 +112,15 @@ export default function ReconcilePayments({ onMoved, onCountChange }) {
               </p>
               <p className="text-gray-700">
                 <span className="font-semibold">৳{formatAmount(p.amount)}</span>
-                <span className="text-gray-500"> · online · {p.transactionId}</span>
+                <span className="text-gray-500"> · online</span>
               </p>
-              <p className="text-[11px] text-gray-400">
-                Gateway confirmed {formatDate(p.verifiedAt, DATE_TIME)}
+              <p className="text-xs text-gray-600">{describePaymentContents(p)}</p>
+              <p className="text-[11px] text-gray-400 break-all">
+                {p.transactionId} · confirmed {formatDate(p.verifiedAt, DATE_TIME)}
               </p>
             </div>
             <Button size="sm" variant="outline" onClick={() => setTarget(p)} className="gap-1.5 flex-shrink-0">
-              Move to Verified <ArrowRight className="h-3.5 w-3.5" />
+              Add to Verified <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </div>
         ))}
@@ -127,11 +129,10 @@ export default function ReconcilePayments({ onMoved, onCountChange }) {
       <AlertDialog open={!!target} onOpenChange={(open) => !open && !moving && setTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Move ৳{formatAmount(target?.amount)} to Verified?</AlertDialogTitle>
+            <AlertDialogTitle>Add ৳{formatAmount(target?.amount)} to Verified Payments?</AlertDialogTitle>
             <AlertDialogDescription>
-              It will appear in Verified Payments for <strong>{target?.member?.name}</strong>. There,
-              Confirm adds it to the member&apos;s account with a receipt (months already paid become
-              credit), or Reject it with a reason if you refunded it.
+              You can then Confirm it for <strong>{target?.member?.name}</strong> (dues are paid and a
+              receipt is sent; months already paid become credit), or Reject it if the money was refunded.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -145,7 +146,7 @@ export default function ReconcilePayments({ onMoved, onCountChange }) {
               className="gap-1.5"
             >
               {moving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Move to Verified
+              Add to Verified
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

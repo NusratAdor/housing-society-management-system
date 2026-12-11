@@ -64,6 +64,7 @@ import Payment from "../models/Payment.js";
 import EmailQueueItem from "../models/EmailQueueItem.js";
 
 import { createMonthlyChargesForMonth } from "../services/chargeService.js";
+import { settleOpenSession } from "../services/sslCommerzService.js";
 import { getMemberDueBreakdown } from "../services/paymentService.js";
 
 import {
@@ -1047,23 +1048,52 @@ export const recoverStaleProcessingPayments = async () => {
 };
 
 
+// An abandoned online session is closed only after asking SSLCommerz whether
+// it was paid (settleOpenSession): paid → "verified" (goes to the admin),
+// not paid → "failed" (the member can pay again), no answer → try again on
+// the next run. After 24 h without an answer it is closed anyway so a member
+// is never locked forever; a late gateway confirmation is still accepted
+// later (recordGatewayConfirmation / "Needs attention").
+const STALE_SESSION_BATCH = 25; // per 5-minute run; one gateway call each
+const FORCE_CLOSE_AFTER_MS = 24 * 60 * 60 * 1000;
+
 export const expireStalePendingPayments = async () => {
   const cutoff = new Date(Date.now() - STALE_PENDING_MINUTES * 60 * 1000);
 
-  const result = await Payment.updateMany(
-    // Only abandoned GATEWAY sessions expire. A manual submission stays
-    // "pending" until an admin verifies or rejects it.
-    { status: "pending", gateway: { $ne: "manual" }, createdAt: { $lt: cutoff } },
-    { $set: { status: "failed" } },
-  );
+  // Only GATEWAY sessions. A manual (offline) report stays "pending" until
+  // an admin approves or rejects it.
+  const stale = await Payment.find({
+    status: "pending",
+    gateway: { $ne: "manual" },
+    createdAt: { $lt: cutoff },
+  })
+    .sort({ createdAt: 1 })
+    .limit(STALE_SESSION_BATCH)
+    .select("_id transactionId amount createdAt")
+    .lean();
 
-  if (result.modifiedCount > 0) {
-    console.info(
-      `[Payments] Expired ${result.modifiedCount} abandoned pending payment session(s)`,
-    );
+  const counts = { closed: 0, received: 0, waiting: 0, forced: 0 };
+  for (const session of stale) {
+    const outcome = await settleOpenSession(session, { source: "EXPIRY" });
+    if (outcome === "CANCELLED") counts.closed += 1;
+    else if (outcome === "PAID") counts.received += 1;
+    else if (Date.now() - new Date(session.createdAt).getTime() > FORCE_CLOSE_AFTER_MS) {
+      const forced = await Payment.updateOne(
+        { _id: session._id, status: "pending" },
+        { $set: { status: "failed" } },
+      );
+      counts.forced += forced.modifiedCount;
+      console.warn(`[Payments] Closed ${session.transactionId} after 24 h without a gateway answer`);
+    } else counts.waiting += 1;
   }
 
-  return result.modifiedCount;
+  if (stale.length > 0) {
+    console.info(
+      `[Payments] Open online sessions: ${counts.closed} closed (not paid), ${counts.received} received, ` +
+        `${counts.waiting} waiting for the gateway, ${counts.forced} closed after 24 h`,
+    );
+  }
+  return counts.closed + counts.forced;
 };
 
 // ============================================================================

@@ -15,6 +15,7 @@ import Payment from "../models/Payment.js";
 import Member from "../models/Member.js";
 import Notification from "../models/Notification.js";
 import { writeAuditLog } from "../services/auditService.js";
+import { attachCoverage } from "../services/paymentService.js";
 import { createMonthlyChargesForMonth } from "../services/chargeService.js";
 import { allocatePayment } from "../services/allocationService.js";
 import { enqueueEmail } from "../services/emailQueueService.js";
@@ -94,7 +95,7 @@ export const getVerifiedPayments = async (req, res) => {
       .populate("member", "name email membershipNo phone")
       .sort({ verifiedAt: -1 })
       .lean();
-    return res.status(200).json({ success: true, payments });
+    return res.status(200).json({ success: true, payments: await attachCoverage(payments) });
   } catch (error) {
     console.error("getVerifiedPayments error:", error.message);
     return res.status(500).json({ success: false, message: "Server error" });
@@ -120,10 +121,10 @@ export const getPaymentsToReconcile = async (req, res) => {
   try {
     const payments = await Payment.find(NEEDS_RECONCILE)
       .populate("member", "name membershipNo")
-      .select("member amount advanceAmount transactionId method provider externalRef verifiedAt createdAt riskLevel")
+      .select("member amount advanceAmount transactionId method provider externalRef verifiedAt createdAt riskLevel pendingMonthlyIds pendingExtraIds")
       .sort({ verifiedAt: 1 })
       .lean();
-    return res.status(200).json({ success: true, payments });
+    return res.status(200).json({ success: true, payments: await attachCoverage(payments) });
   } catch (error) {
     console.error("getPaymentsToReconcile error:", error.message);
     return res.status(500).json({ success: false, message: "Server error" });
@@ -148,7 +149,7 @@ export const moveToVerified = async (req, res) => {
       return res.status(409).json({
         success: false,
         message:
-          "This member still has another payment in progress. Approve or reject that one first, then try again.",
+          "This member has another payment in progress. Approve or reject it first, then try again.",
       });
     }
 
@@ -168,7 +169,7 @@ export const moveToVerified = async (req, res) => {
       metadata: { memberId: String(payment.member), transactionId: payment.transactionId },
     });
 
-    return res.status(200).json({ success: true, message: "Moved to Verified Payments. Confirm or reject it there." });
+    return res.status(200).json({ success: true, message: "Added to Verified Payments. Confirm or reject it there." });
   } catch (error) {
     console.error("moveToVerified error:", error.message);
     return res.status(500).json({ success: false, message: "Server error" });

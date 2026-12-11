@@ -645,15 +645,18 @@ export default function PaymentSection({ onPaymentSuccess }) {
     setCancelStep("busy");
     try {
       const token = await getToken();
-      await axios.post(
+      // The server asks the payment gateway first (it may timeout ~10 s).
+      const { data } = await axios.post(
         `/api/payments/me/sessions/${pendingPayment.paymentId}/cancel`,
         {},
-        { headers: { Authorization: `Bearer ${token}` } },
+        { headers: { Authorization: `Bearer ${token}` }, timeout: 30_000 },
       );
-      toast.success(t("pending.cancelled"));
+      if (data.result === "PAID") toast.success(t("pending.foundPaid"), { duration: 6000 });
+      else toast.success(t("pending.cancelled"));
       fetchBreakdown();
     } catch (e) {
-      toast.error(getApiErrorMessage(e, t("pending.cancelFailed")));
+      const unavailable = e?.response?.data?.code === "GATEWAY_CHECK_UNAVAILABLE";
+      toast.error(unavailable ? t("pending.unavailable") : t("pending.cancelFailed"), { duration: 6000 });
       fetchBreakdown();
     } finally {
       setCancelStep("idle");
@@ -1010,7 +1013,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                       bg-amber-600 rounded-lg hover:bg-amber-700 disabled:opacity-50"
                   >
                     {cancelStep === "busy" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    {t("pending.cancelYes")}
+                    {cancelStep === "busy" ? t("pending.checking") : t("pending.cancelYes")}
                   </button>
                   <button
                     type="button"

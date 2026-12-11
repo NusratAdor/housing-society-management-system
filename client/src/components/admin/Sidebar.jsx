@@ -31,14 +31,23 @@ const sidebarLinks = [
 
 const Sidebar = () => {
   return (
-    <div className="md:w-72 w-16 border-r h-full text-base border-gray-300 pt-4 flex flex-col transition-all duration-300 bg-white">
+    // Scrolls on its own when the links are taller than the screen (short
+    // phones, landscape, browser bars) — otherwise the last links (e.g.
+    // Reports) could not be reached.
+    <nav
+      aria-label="Admin menu"
+      className="md:w-72 w-16 shrink-0 border-r h-full text-base border-gray-300 pt-4 pb-4 flex flex-col
+        overflow-y-auto overscroll-contain transition-all duration-300 bg-white"
+    >
       {sidebarLinks.map((item, index) => (
         <NavLink
           to={item.path}
           key={index}
           end={item.path === "/admin"}
+          title={item.name}
+          aria-label={item.name}
           className={({ isActive }) =>
-            `flex items-center py-3 px-4 md:px-8 gap-3 transition-colors ${
+            `flex shrink-0 items-center py-3 px-4 md:px-8 gap-3 transition-colors ${
               isActive
                 ? "border-r-4 md:border-r-[6px] bg-emerald-600/10 border-emerald-600 text-emerald-600"
                 : "hover:bg-gray-100/90 hover:text-emerald-600 border-white text-gray-700"
@@ -49,7 +58,7 @@ const Sidebar = () => {
           <p className="md:block hidden text-center text-[15px] whitespace-nowrap shrink-0">{item.name}</p>
         </NavLink>
       ))}
-    </div>
+    </nav>
   );
 };
 

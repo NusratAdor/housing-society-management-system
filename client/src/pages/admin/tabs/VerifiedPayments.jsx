@@ -210,10 +210,8 @@ export default function VerifiedPayments({ onCountChange, onAttentionChange }) {
       >
         <ShieldCheck className="h-4 w-4 flex-shrink-0 mt-0.5 text-emerald-600" />
         <p>
-          The payment gateway has confirmed these transactions. Confirming here
-          marks the selected dues as paid and/or adds money to the member's
-          credit balance, issues a receipt, and notifies them. Nothing is
-          applied to a member's account until you confirm.
+          The gateway has confirmed these payments. Confirming pays the dues (or adds credit),
+          sends a receipt and notifies the member. Nothing changes until you confirm.
         </p>
       </div>
 

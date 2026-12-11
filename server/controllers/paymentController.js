@@ -30,7 +30,7 @@ import {
 } from "../services/paymentService.js";
 import axiosLib from "axios";
 import { validatePaymentSelection } from "../services/paymentValidationService.js";
-import { recordGatewayConfirmation } from "../services/sslCommerzService.js";
+import { recordGatewayConfirmation, settleOpenSession } from "../services/sslCommerzService.js";
 
 import {
   getMemberFullDashboardData,
@@ -144,27 +144,44 @@ export const getMemberHistory = async (req, res) => {
 // }
 
 // ─── POST /api/payments/me/sessions/:id/cancel ───────────────────────────────
-// The member abandons their OWN unfinished online session (closed the gateway
-// page, wants to pay by bKash instead) without waiting the 60-minute expiry.
-// It does exactly what the expiry job does: pending → failed. Safe even if
-// the gateway later confirms real money: recordGatewayConfirmation accepts
-// "failed" sessions, and raises GATEWAY_RECONCILE if another payment is
-// in flight by then. Manual reports can never be cancelled here.
+// The member closes their OWN unfinished online session (left the payment
+// page, wants to pay another way). We never just believe "I didn't pay":
+// SSLCommerz is asked first (settleOpenSession).
+//   PAID      → not cancelled; recorded as received (verified), lock stays
+//   CANCELLED → failed; the member can pay again (online or offline)
+//   UNKNOWN   → nothing changes; try again later (503)
+// Offline reports can never be cancelled here.
 export const cancelOwnPendingSession = async (req, res, next) => {
   try {
-    const payment = await Payment.findOneAndUpdate(
-      {
-        _id: req.params.id,
-        member: req.member._id,
-        status: "pending",
-        gateway: { $ne: "manual" },
-      },
-      { $set: { status: "failed" } },
-      { new: true },
-    );
+    const payment = await Payment.findOne({
+      _id: req.params.id,
+      member: req.member._id,
+      status: "pending",
+      gateway: { $ne: "manual" },
+    })
+      .select("_id amount transactionId")
+      .lean();
 
     if (!payment) {
       return res.status(404).json({ success: false, message: "No unfinished online payment to cancel" });
+    }
+
+    const outcome = await settleOpenSession(payment, { source: "CANCEL" });
+
+    if (outcome === "PAID") {
+      return res.status(200).json({
+        success: true,
+        result: "PAID",
+        message: "Your payment was received. It is waiting for office approval.",
+      });
+    }
+
+    if (outcome === "UNKNOWN") {
+      return res.status(503).json({
+        success: false,
+        code: "GATEWAY_CHECK_UNAVAILABLE",
+        message: "We couldn't confirm this payment with the gateway right now. Please try again in a few minutes.",
+      });
     }
 
     // Not money: the session never reached the ledger. Best-effort audit.
@@ -172,13 +189,17 @@ export const cancelOwnPendingSession = async (req, res, next) => {
       action: "PAYMENT_SESSION_CANCELLED",
       performedBy: req.clerkUserId,
       targetId: payment._id,
-      description: `Member cancelled an unfinished online payment of ৳${payment.amount} (${payment.transactionId})`,
+      description: `Member cancelled an unpaid online payment of ৳${payment.amount} (${payment.transactionId}); gateway confirmed it was not paid`,
       before: { status: "pending" },
       after: { status: "failed" },
       metadata: { memberId: String(req.member._id), transactionId: payment.transactionId },
     });
 
-    return res.status(200).json({ success: true, message: "Online payment cancelled" });
+    return res.status(200).json({
+      success: true,
+      result: "CANCELLED",
+      message: "Online payment cancelled. You can pay again.",
+    });
   } catch (error) {
     return next(error);
   }

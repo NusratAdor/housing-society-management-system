@@ -160,6 +160,42 @@ export const getMemberDueBreakdown = async (memberId) => {
 // ─── getMemberPaymentHistory ──────────────────────────────────────────────
 // UNCHANGED.
 
+// ─── What each waiting payment is for (admin lists) ─────────────────────────
+// Adds `coverage: { months: [{ month, year, amount }], extras: [{ label, amount }] }`
+// to every payment, from its pendingMonthlyIds / pendingExtraIds, so the
+// admin sees "Nov 2026 – Dec 2026 · Gate repair" instead of "3 dues".
+// Two queries for the whole list (no per-payment lookups).
+export const attachCoverage = async (payments) => {
+  const monthlyIds = payments.flatMap((p) => p.pendingMonthlyIds ?? []);
+  const extraIds = payments.flatMap((p) => p.pendingExtraIds ?? []);
+
+  const [charges, extras] = await Promise.all([
+    monthlyIds.length
+      ? MonthlyCharge.find({ _id: { $in: monthlyIds } }).select("month year amount").lean()
+      : [],
+    extraIds.length
+      ? ExtraCharge.find({ _id: { $in: extraIds } }).select("label amount").lean()
+      : [],
+  ]);
+  const chargeById = new Map(charges.map((c) => [String(c._id), c]));
+  const extraById = new Map(extras.map((x) => [String(x._id), x]));
+
+  return payments.map((p) => ({
+    ...p,
+    coverage: {
+      months: (p.pendingMonthlyIds ?? [])
+        .map((id) => chargeById.get(String(id)))
+        .filter(Boolean)
+        .map(({ month, year, amount }) => ({ month, year, amount }))
+        .sort((a, b) => a.year - b.year || a.month - b.month),
+      extras: (p.pendingExtraIds ?? [])
+        .map((id) => extraById.get(String(id)))
+        .filter(Boolean)
+        .map(({ label, amount }) => ({ label, amount })),
+    },
+  }));
+};
+
 // Fields a member never needs to see in their own history: the private
 // storage key of a proof file, and staff Clerk ids.
 export const MEMBER_HIDDEN_PAYMENT_FIELDS =
