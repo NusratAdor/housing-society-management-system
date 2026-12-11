@@ -45,7 +45,11 @@ const PROVIDER_LABELS = { bkash: "bKash", nagad: "Nagad", rocket: "Rocket", upay
 
 const channelText = (p) => {
   if (p.method === "cash") return "Cash";
-  if (p.method === "bank_transfer") return `Bank · ${p.provider ?? ""}`.trim();
+  // The server stores bank names lower-case (so duplicate checks ignore case).
+  if (p.method === "bank_transfer") {
+    const bank = String(p.provider ?? "").replace(/\b\w/g, (c) => c.toUpperCase());
+    return `Bank · ${bank}`.trim();
+  }
   return PROVIDER_LABELS[p.provider] ?? p.provider ?? "Mobile banking";
 };
 

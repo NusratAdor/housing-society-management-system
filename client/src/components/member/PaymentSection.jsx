@@ -931,7 +931,9 @@ export default function PaymentSection({ onPaymentSuccess }) {
             {paying ? (
               <Loader2 className="animate-spin h-3.5 w-3.5" />
             ) : (
-              t("topUp.button", { amount: formatAmount(creditShortfall) })
+              t(onlineEnabled ? "topUp.button" : "topUp.reportButton", {
+                amount: formatAmount(creditShortfall),
+              })
             )}
           </button>
         </div>
@@ -1174,7 +1176,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
 
               {shortfall && (
                 <p className="text-xs text-indigo-700 mb-4">
-                  {t("monthly.shortfallLocked", {
+                  {t(onlineEnabled ? "monthly.shortfallLocked" : "monthly.shortfallLockedReport", {
                     amount: formatAmount(shortfall.amount),
                     month: monthName(shortfall.month),
                     year: shortfall.year,

@@ -271,16 +271,18 @@ export default function RecordPaymentDialog({ open, onClose, onRecorded }) {
                 </button>
               </div>
             ) : (
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Name or membership no."
-                  className={`${inputClass} pl-9`}
-                  autoFocus
-                />
+              <div>
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Name or membership no."
+                    className={`${inputClass} pl-9`}
+                    autoFocus
+                  />
+                </div>
                 {results.length > 0 && (
                   <ul className="mt-1 border border-gray-200 rounded-lg divide-y divide-gray-100 max-h-60 overflow-y-auto">
                     {results.map((m) => (

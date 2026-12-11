@@ -30,7 +30,8 @@
     "selectedSummary_one": "{{count}} month selected · ৳{{amount}}",
     "selectedSummary_other": "{{count}} months selected · ৳{{amount}}",
     "shortfallChip": "−৳{{credit}} credit",
-    "shortfallLocked": "Use “Pay ৳{{amount}}” above: your credit pays the rest of {{month}} {{year}}. Later months unlock after that."
+    "shortfallLocked": "Use “Pay ৳{{amount}}” above: your credit pays the rest of {{month}} {{year}}. Later months unlock after that.",
+    "shortfallLockedReport": "Use “Report ৳{{amount}} payment” above: your credit pays the rest of {{month}} {{year}}. Later months unlock after that."
   },
   "extra": {
     "title": "Additional charges",
@@ -97,7 +98,8 @@
   "topUp": {
     "title": "Complete {{month}} {{year}} payment — ৳{{amount}} remaining",
     "body": "The fee is ৳{{fee}} and your credit is ৳{{credit}}. Pay the remaining amount and the month is settled once an admin confirms it.",
-    "button": "Pay ৳{{amount}}"
+    "button": "Pay ৳{{amount}}",
+    "reportButton": "Report ৳{{amount}} payment"
   },
   "awaiting": {
     "title": "Payment received — awaiting confirmation",
