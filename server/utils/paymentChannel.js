@@ -11,7 +11,11 @@ const METHOD_LABELS = {
   bank_transfer: "Bank deposit", cash: "Cash", unknown: "Not recorded",
 };
 
-const titleCase = (text) => String(text).replace(/\b\w/g, (c) => c.toUpperCase());
+// "sonali bank plc" → "Sonali Bank PLC" (company suffixes stay as written).
+const titleCase = (text) =>
+  String(text)
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .replace(/\bPlc\b/g, "PLC");
 
 // "bkash" → "bKash", "sonali bank" → "Sonali Bank" (bank names are stored lower-case).
 export const providerLabel = (provider) =>
@@ -39,7 +43,9 @@ export const paymentChannelLabel = (payment = {}) =>
 // Member-facing wording, as in the payment history screen and the receipt:
 // "bKash (mobile banking)", "Bank deposit - Sonali Bank", "Cash (office)".
 export const paymentMethodText = (payment = {}) => {
-  if (payment.gateway !== "manual") return "Online (SSLCommerz)";
+  if (payment.gateway !== "manual") {
+    return payment.provider ? `Online (SSLCommerz) - ${providerLabel(payment.provider)}` : "Online (SSLCommerz)";
+  }
   if (payment.method === "cash") return "Cash (office)";
   if (payment.method === "bank_transfer") {
     return payment.provider ? `Bank deposit - ${providerLabel(payment.provider)}` : "Bank deposit";

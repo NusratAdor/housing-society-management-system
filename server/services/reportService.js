@@ -39,7 +39,7 @@ const SHORT_MONTHS = [
 
 const formatPlots = (plots = []) =>
   Array.isArray(plots) && plots.length > 0
-    ? plots.map((p) => `${p.plotNo} (${p.plotSize} Katha)`).join(", ")
+    ? plots.map((p) => `${p.plotNo} (size ${p.plotSize})`).join(", ")
     : "-";
 
 const totalPlotArea = (plots = []) =>
@@ -538,12 +538,12 @@ export const getMemberStatementData = async ({ memberId, startDate, endDate }) =
     events.push({
       at: p.paidAt,
       order: 1,
-      description: ["Payment", p.receiptNumber, `(${paymentChannelShort(p)})`].filter(Boolean).join(" "),
+      description: [`Payment (${paymentChannelShort(p)})`, p.receiptNumber].filter(Boolean).join(" "),
       note:
         toCredit > 0
           ? applied > 0
-            ? `Applied to charges ${applied.toLocaleString("en-US")} | Added to credit ${toCredit.toLocaleString("en-US")}`
-            : `Added to credit balance ${toCredit.toLocaleString("en-US")}`
+            ? `Used for dues ${applied.toLocaleString("en-US")} | Added to credit ${toCredit.toLocaleString("en-US")}`
+            : `Added to credit ${toCredit.toLocaleString("en-US")}`
           : undefined,
       cash: p.amount,
       cashToCredit: toCredit,
@@ -560,8 +560,8 @@ export const getMemberStatementData = async ({ memberId, startDate, endDate }) =
       at: app.at,
       order: 2,
       description: app.month
-        ? `Credit applied — ${MONTH_NAMES[app.month]} ${app.year}`
-        : "Credit applied",
+        ? `${SHORT_MONTHS[app.month]} ${app.year} fee paid from credit`
+        : "Paid from credit",
       creditUsed: app.amount,
       dueDelta: -app.amount,
       creditDelta: -app.amount,

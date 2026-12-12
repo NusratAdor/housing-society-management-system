@@ -113,7 +113,7 @@ export const generateAdminCsv = ({ payments = [] }) => {
 export const generateDirectoryCsv = ({ rows = [] }) => {
   const fields = [
     "Membership No", "Name", "Phone", "Email", "Designation", "Status",
-    "Plots", "Total Area (Katha)", "Plot Details", "Registered",
+    "Plots", "Total Plot Size", "Plot Details", "Registered",
   ];
   return toCsv(
     fields,
@@ -125,7 +125,7 @@ export const generateDirectoryCsv = ({ rows = [] }) => {
       Designation: safeText(r.designation),
       Status: r.status === "removed" ? "Removed" : "Active",
       Plots: r.plotCount,
-      "Total Area (Katha)": r.totalArea,
+      "Total Plot Size": r.totalArea,
       "Plot Details": safeText(r.plotsLabel),
       Registered: fmtDate(r.registeredAt),
     })),
@@ -167,7 +167,7 @@ export const generateStatementCsv = ({ rows = [], summary }) => {
   const ledger = [
     {
       Date: fmtDate(summary.periodStart),
-      Description: "Opening balance",
+      Description: "Balance at start",
       "Charge (BDT)": "", "Cash Received (BDT)": "", "Credit Used (BDT)": "",
       "Due (BDT)": summary.openingDue,
       "Credit Balance (BDT)": summary.openingCredit,
