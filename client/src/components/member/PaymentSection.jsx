@@ -80,6 +80,11 @@ import { getApiErrorMessage } from "../../utils/apiError";
 import { getLocale } from "../../utils/locale";
 import ReportPaymentModal from "./ReportPaymentModal";
 
+// The server waits up to 15 s for the payment gateway, then answers.
+// The browser must wait longer than that, or it gives up first and shows
+// a timeout even when the server is about to reply.
+const CREATE_SESSION_TIMEOUT_MS = 30_000;
+
 const PROVIDER_LABELS = { bkash: "bKash", nagad: "Nagad", rocket: "Rocket", upay: "Upay" };
 
 // How a payment was made, for the history list ("Online", "bKash", "Bank deposit").
@@ -590,7 +595,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
           selectedExtraIds,
           advanceAmount: totalAdvanceAmount,
         },
-        { headers: { Authorization: `Bearer ${token}` } },
+        { headers: { Authorization: `Bearer ${token}` }, timeout: CREATE_SESSION_TIMEOUT_MS },
       );
       if (data.success && data.url && redirectToGateway(data.url)) {
         return; // leaving for the gateway; keep the button disabled
@@ -702,7 +707,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
           selectedExtraIds: [],
           advanceAmount: creditShortfall,
         },
-        { headers: { Authorization: `Bearer ${token}` } },
+        { headers: { Authorization: `Bearer ${token}` }, timeout: CREATE_SESSION_TIMEOUT_MS },
       );
       if (data.success && data.url && redirectToGateway(data.url)) {
         return; // leaving for the gateway; keep the button disabled
