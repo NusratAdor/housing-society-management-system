@@ -25,7 +25,7 @@ import { getMemberDueBreakdown, getMemberDueSummary } from "./paymentService.js"
 import { getMemberCreditBalance, getCreditBalanceMap } from "./creditService.js";
 import { getDirectAllocations, buildAdvanceItem } from "../utils/paymentBreakdown.js";
 import { getStartOfDhakaMonth } from "../utils/dateTime.js";
-import { channelLabel } from "../utils/paymentChannel.js";
+import { channelLabel, paymentChannelShort } from "../utils/paymentChannel.js";
 
 const MONTH_NAMES = [
   "", "January", "February", "March", "April", "May", "June",
@@ -39,7 +39,7 @@ const SHORT_MONTHS = [
 
 const formatPlots = (plots = []) =>
   Array.isArray(plots) && plots.length > 0
-    ? plots.map((p) => `${p.plotNo} (${p.plotSize} )`).join(", ")
+    ? plots.map((p) => `${p.plotNo} (${p.plotSize} Katha)`).join(", ")
     : "-";
 
 const totalPlotArea = (plots = []) =>
@@ -166,7 +166,7 @@ export const getMemberReportData = async ({ memberId, startDate, endDate }) => {
         if (charge) {
           monthlyItems.push({
             type: "monthly",
-            description: `Monthly Maintenance — ${MONTH_NAMES[charge.month]} ${charge.year}`,
+            description: `Monthly fee — ${MONTH_NAMES[charge.month]} ${charge.year}`,
             month: charge.month,
             year: charge.year,
             amount: alloc.amount,
@@ -507,7 +507,7 @@ export const getMemberStatementData = async ({ memberId, startDate, endDate }) =
       .select("label amount createdAt")
       .lean(),
     Payment.find({ member: memberObjectId, status: "completed" })
-      .select("amount advanceAmount receiptNumber paidAt pendingMonthlyIds pendingExtraIds")
+      .select("amount advanceAmount receiptNumber paidAt pendingMonthlyIds pendingExtraIds gateway method provider")
       .lean(),
     PaymentAllocation.find({ member: memberObjectId })
       .select("payment chargeId amount allocatedAt")
@@ -524,7 +524,7 @@ export const getMemberStatementData = async ({ memberId, startDate, endDate }) =
     events.push({
       at: getStartOfDhakaMonth(c.year, c.month),
       order: 0,
-      description: `Monthly fee - ${MONTH_NAMES[c.month]} ${c.year}`,
+      description: `Monthly fee — ${MONTH_NAMES[c.month]} ${c.year}`,
       charge: c.amount,
     });
   }
@@ -538,7 +538,7 @@ export const getMemberStatementData = async ({ memberId, startDate, endDate }) =
     events.push({
       at: p.paidAt,
       order: 1,
-      description: `Payment ${p.receiptNumber || ""}`.trim(),
+      description: ["Payment", p.receiptNumber, `(${paymentChannelShort(p)})`].filter(Boolean).join(" "),
       note:
         toCredit > 0
           ? applied > 0
@@ -560,7 +560,7 @@ export const getMemberStatementData = async ({ memberId, startDate, endDate }) =
       at: app.at,
       order: 2,
       description: app.month
-        ? `Credit applied - ${MONTH_NAMES[app.month]} ${app.year}`
+        ? `Credit applied — ${MONTH_NAMES[app.month]} ${app.year}`
         : "Credit applied",
       creditUsed: app.amount,
       dueDelta: -app.amount,
@@ -700,7 +700,7 @@ export const getSingleReceiptData = async ({ paymentId, memberId }) => {
         return c
           ? {
               type: "monthly",
-              description: `Monthly Maintenance — ${MONTH_NAMES[c.month]} ${c.year}`,
+              description: `Monthly fee — ${MONTH_NAMES[c.month]} ${c.year}`,
               month: c.month,
               year: c.year,
               amount: alloc.amount,

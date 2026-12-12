@@ -13,8 +13,9 @@
 // "BDT" is used instead of the taka sign: built-in Helvetica has no glyph for it.
 
 import PDFDocument from "pdfkit";
+import { paymentMethodText, paymentReference } from "../utils/paymentChannel.js";
 
-const SOCIETY = "Government Officer's Housing Scheme";
+const SOCIETY = "Government Officers' Housing Scheme";
 const A4 = [595.28, 841.89];
 const MARGIN = 50;
 const COL_WIDTH = A4[0] - MARGIN * 2;
@@ -86,50 +87,60 @@ const fmtDateLong = (d) =>
     timeZone: "Asia/Dhaka",
   });
 
-const fmtDateTime = (d) =>
-  new Date(d).toLocaleString("en-GB", { timeZone: "Asia/Dhaka" });
+// "12 Dec 2026, 19:56" — day-month order with a month name, never ambiguous.
+const fmtDateTime = (d) => {
+  const time = new Date(d).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: "Asia/Dhaka",
+  });
+  return `${fmtDate(d)}, ${time}`;
+};
 
-// How the member paid, and the reference THEY can recognise: the TrxID from
-// their bKash SMS, the bank slip number, the office receipt-book number.
-// The internal "MAN-…" id of a manual payment means nothing to a member
-// (the Receipt No already identifies the payment), so it is not printed.
-const MFS_NAMES = { bkash: "bKash", nagad: "Nagad", rocket: "Rocket", upay: "Upay" };
-const titleCase = (text) => String(text).replace(/\b\w/g, (c) => c.toUpperCase());
+// Amount in words, Bangladeshi style (lakh / crore), as printed on money
+// receipts: 1,25,600.50 → "Taka One Lakh Twenty Five Thousand Six Hundred
+// and Fifty Paisa Only".
+const ONES = [
+  "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+  "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen",
+  "Eighteen", "Nineteen",
+];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
 
-const paymentMethodRows = (payment) => {
-  if (payment.gateway !== "manual") {
-    return [
-      ["Method", "Online (SSLCommerz)"],
-      ["Transaction ID", payment.transactionId],
-    ];
-  }
+const belowHundred = (n) =>
+  n < 20 ? ONES[n] : `${TENS[Math.floor(n / 10)]}${n % 10 ? ` ${ONES[n % 10]}` : ""}`;
 
-  if (payment.method === "cash") {
-    return [
-      ["Method", "Cash (office)"],
-      ...(payment.receiptBookNo ? [["Receipt Book No", payment.receiptBookNo]] : []),
-    ];
-  }
+const wholeInWords = (n) => {
+  if (n === 0) return "Zero";
+  const parts = [];
+  const crore = Math.floor(n / 10000000);
+  const lakh = Math.floor((n % 10000000) / 100000);
+  const thousand = Math.floor((n % 100000) / 1000);
+  const hundred = Math.floor((n % 1000) / 100);
+  const rest = n % 100;
+  if (crore) parts.push(`${wholeInWords(crore)} Crore`);
+  if (lakh) parts.push(`${belowHundred(lakh)} Lakh`);
+  if (thousand) parts.push(`${belowHundred(thousand)} Thousand`);
+  if (hundred) parts.push(`${ONES[hundred]} Hundred`);
+  if (rest) parts.push(belowHundred(rest));
+  return parts.join(" ");
+};
 
-  if (payment.method === "mobile_banking") {
-    const name = MFS_NAMES[payment.provider] ?? titleCase(payment.provider ?? "");
-    return [
-      ["Method", `${name} (mobile banking)`.trim()],
-      ["TrxID", payment.externalRef || "-"],
-    ];
-  }
+const amountInWords = (amount) => {
+  const paisaTotal = Math.round(Number(amount || 0) * 100);
+  const taka = Math.floor(paisaTotal / 100);
+  const paisa = paisaTotal % 100;
+  return `Taka ${wholeInWords(taka)}${paisa ? ` and ${belowHundred(paisa)} Paisa` : ""} Only`;
+};
 
-  if (payment.method === "bank_transfer") {
-    return [
-      ["Method", payment.provider ? `Bank deposit - ${titleCase(payment.provider)}` : "Bank deposit"],
-      ["Deposit Reference", payment.externalRef || "-"],
-    ];
-  }
-
-  return [
-    ["Method", "Offline"],
-    ...(payment.externalRef ? [["Reference", payment.externalRef]] : []),
-  ];
+// One line under a payment row: what it covered, how it was paid, the
+// member's own reference. "Sep 2026, Oct 2026 | bKash (mobile banking) | TrxID 8N7A6D5E4F"
+const paymentNote = (p) => {
+  const ref = paymentReference(p);
+  return [p.covers, paymentMethodText(p), ref ? `${ref.label} ${ref.value}` : null]
+    .filter(Boolean)
+    .join("  |  ");
 };
 
 // ── Document plumbing ─────────────────────────────────────────────────────────
@@ -414,11 +425,19 @@ export const drawReceipt = async ({ payment, member, lineItems }) => {
     ["Plot(s)", member.plotsLabel || "-"],
   ]);
 
+  // Offline money reaches the society before the office approves it:
+  // "Paid On" is when it was sent / handed over, "Receipt Date" when the
+  // payment was accepted. Online payments are both at once.
+  const reference = paymentReference(payment);
+  const paidOn =
+    payment.gateway === "manual" && payment.receivedAt ? fmtDateLong(payment.receivedAt) : null;
+
   drawSection(doc, "Payment");
   drawKeyValues(doc, [
-    ["Receipt No", payment.receiptNumber],
-    ["Payment Date", fmtDateLong(payment.paidAt)],
-    ...paymentMethodRows(payment),
+    ["Receipt Date", fmtDateLong(payment.paidAt)],
+    ...(paidOn && paidOn !== fmtDateLong(payment.paidAt) ? [["Paid On", paidOn]] : []),
+    ["Payment Method", paymentMethodText(payment)],
+    ...(reference ? [[reference.label, reference.value]] : []),
   ]);
 
   drawSection(doc, "Payment Breakdown");
@@ -441,35 +460,19 @@ export const drawReceipt = async ({ payment, member, lineItems }) => {
     rows,
   );
 
-  // Signature block
-  ensureSpace(doc, 100);
-  const sigY = doc.y + 56;
+  doc.y += 10;
+  drawKeyValues(doc, [["Amount in Words", amountInWords(payment.amount)]]);
 
-  doc.lineWidth(0.5).strokeColor(BLACK);
-  doc
-    .moveTo(MARGIN, sigY)
-    .lineTo(MARGIN + 150, sigY)
-    .stroke();
-  doc
-    .moveTo(A4[0] - MARGIN - 150, sigY)
-    .lineTo(A4[0] - MARGIN, sigY)
-    .stroke();
-
+  // A computer-generated receipt carries no signature lines: blank lines next
+  // to "valid without a signature" contradict each other.
   doc
     .font("Helvetica")
     .fontSize(8)
     .fillColor(GRAY_TEXT)
-    .text("Authorised Signature", MARGIN, sigY + 5, { lineBreak: false })
-    .text("Member Signature", A4[0] - MARGIN - 150, sigY + 5, {
-      lineBreak: false,
-    });
-
-  doc
-    .fontSize(8)
     .text(
-      "This is a computer-generated receipt and is valid without a physical signature.",
+      "This is a computer-generated receipt and does not require a signature.",
       MARGIN,
-      sigY + 34,
+      doc.y + 24,
       { width: COL_WIDTH, align: "center" },
     );
 
@@ -545,22 +548,22 @@ export const drawMemberReport = async ({
       cells: [
         fmtDate(p.paidAt),
         p.receiptNumber || "-",
-        fmt(p.amount),
-        fmt(p.monthlyApplied),
-        fmt(p.extraApplied),
-        fmt(p.advanceAmount),
+        num(p.amount),
+        dash(p.monthlyApplied),
+        dash(p.extraApplied),
+        dash(p.advanceAmount),
       ],
-      note: p.covers ? `Covers: ${p.covers}` : undefined,
+      note: paymentNote(p) || undefined,
     }));
 
     rows.push({
       cells: [
         "",
         "Total",
-        fmt(summary.totalPaid),
-        fmt(summary.totalMonthly),
-        fmt(summary.totalExtra),
-        fmt(summary.totalAdvance),
+        num(summary.totalPaid),
+        dash(summary.totalMonthly),
+        dash(summary.totalExtra),
+        dash(summary.totalAdvance),
       ],
       bold: true,
       shade: true,
@@ -599,7 +602,7 @@ export const drawMemberReport = async ({
 
   drawNote(
     doc,
-    "Payments received = monthly dues + extra charges + advance credit. " +
+    "Amounts in BDT. Payments received = monthly dues + extra charges + advance credit. " +
       "Credit applied to a month uses money received earlier; it is not new cash.",
   );
 
@@ -680,6 +683,7 @@ export const drawAdminReport = async ({ payments, summary, byChannel = [] }) => 
         dash(p.extraApplied),
         dash(p.advanceAmount),
       ],
+      note: paymentNote({ ...p, covers: null }),
     }));
     rows.push({
       cells: [
@@ -714,7 +718,8 @@ export const drawAdminReport = async ({ payments, summary, byChannel = [] }) => 
     doc,
     "Amounts in BDT. RECEIVED is cash received on the payment date, split into monthly dues, extra charges " +
       "and CREDIT (advance added to the member's credit balance). Credit applied later to a monthly charge " +
-      "is not collected again. Transaction IDs are in the CSV export.",
+      "is not collected again. Under each payment: how it was paid and the member's own reference " +
+      "(TrxID, deposit slip or receipt-book number), to match against the statement or cash book.",
   );
 
   drawFooter(doc);
@@ -732,7 +737,7 @@ const STATUS_LABEL = {
 
 const plotLinesText = (plots = []) =>
   Array.isArray(plots) && plots.length > 0
-    ? plots.map((p) => `${p.plotNo} - ${p.plotSize} `).join("\n")
+    ? plots.map((p) => `${p.plotNo} (${p.plotSize} Katha)`).join("\n")
     : "-";
 
 export const drawMemberDirectory = async ({ rows, summary }) => {
@@ -749,7 +754,7 @@ export const drawMemberDirectory = async ({ rows, summary }) => {
   drawAmountList(doc, [
     { label: "Members", value: String(summary.totalMembers), bold: true },
     { label: "Plots", value: String(summary.totalPlots) },
-    { label: "Total plot area", value: `${summary.totalArea} ` },
+    { label: "Total plot area", value: `${summary.totalArea} Katha` },
   ]);
 
   drawSection(doc, "Members");
@@ -793,7 +798,7 @@ export const drawMemberDirectory = async ({ rows, summary }) => {
         { label: "PHONE", width: 88 },
         { label: "DESIGNATION", width: 66 },
         { label: "PLOT(S)", width: 137 },
-        { label: "AREA", width: 60, align: "right" },
+        { label: "KATHA", width: 60, align: "right" },
       ],
       tableRows,
     );

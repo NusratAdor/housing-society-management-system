@@ -110,7 +110,7 @@ const emailError = (message, { name = "email_error", statusCode = null, transien
       statusCode >= 500);
   return error;
 };
-const SOCIETY = "Government Officer's Housing Scheme";
+const SOCIETY = "Government Officers' Housing Scheme";
 const MONTH_NAMES = [
   "",
   "January",

@@ -3,7 +3,13 @@
 // spreadsheet are always correct. Text cells are protected against formula injection.
 
 import { Parser as Json2csvParser } from "json2csv";
-import { paymentChannelLabel } from "../utils/paymentChannel.js";
+import {
+  paymentChannelLabel,
+  paymentMethodText,
+  paymentReference,
+  methodLabel,
+  providerLabel,
+} from "../utils/paymentChannel.js";
 
 const fmtDate = (d) =>
   d ? new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }) : "";  // "2026-12-01"
@@ -30,33 +36,38 @@ const safeText = (value) => {
   return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
 };
 
-// Phones are validated digits (optionally +), so they cannot carry a formula.
-const phoneText = (value) => {
+// Excel turns digit-only text into a number: "0001" → 1, "+8801712345678"
+// → 8.80171E+12, a 16+ digit reference loses its last digits. Such values
+// are written as ="…" so Excel keeps them as text, exactly as stored.
+// Only pure digits (and a leading +) get this, so it can never carry a formula.
+const textCell = (value) => {
   const s = String(value ?? "");
-  return /^\+?\d{6,15}$/.test(s) ? s : safeText(s);
+  return /^\+?\d+$/.test(s) && (/^[0+]/.test(s) || s.length > 15) ? `="${s}"` : safeText(s);
 };
 
 const toCsv = (fields, rows) =>
   rows.length === 0 ? fields.join(",") : new Json2csvParser({ fields }).parse(rows);
 
-// ─── Member's own payment history (unchanged) ─────────────────────────────────
+// ─── Member's own payment history ─────────────────────────────────────────────
 
+// Reference = what the member can match: bKash TrxID, deposit slip, office
+// receipt-book number, or the gateway transaction ID for online payments.
 export const generateMemberCsv = ({ payments = [] }) => {
   const fields = [
-    "Payment Date", "Receipt No", "Transaction ID", "Payment Received (BDT)",
+    "Payment Date", "Receipt No", "Payment Method", "Reference", "Payment Received (BDT)",
     "Applied to Monthly Dues (BDT)", "Applied to Extra Charges (BDT)",
-    "Added to Advance Credit (BDT)", "Covers", "Paid By",
+    "Added to Advance Credit (BDT)", "Covers",
   ];
   const rows = payments.map((p) => ({
     "Payment Date": fmtDate(p.paidAt),
     "Receipt No": p.receiptNumber || "",
-    "Transaction ID": safeText(p.transactionId),
+    "Payment Method": paymentMethodText(p),
+    Reference: textCell(paymentReference(p)?.value),
     "Payment Received (BDT)": p.amount,
     "Applied to Monthly Dues (BDT)": p.monthlyApplied || 0,
     "Applied to Extra Charges (BDT)": p.extraApplied || 0,
     "Added to Advance Credit (BDT)": p.advanceAmount || 0,
     Covers: safeText(p.covers),
-    "Paid By": paymentChannelLabel(p),
   }));
   return toCsv(fields, rows);
 };
@@ -76,7 +87,7 @@ export const generateAdminCsv = ({ payments = [] }) => {
     "Paid At (Dhaka time)": fmtDateTime(p.paidAt),
     "Receipt No": p.receiptNumber || "",
     "Transaction ID": safeText(p.transactionId),
-    "Membership No": safeText(p.member?.membershipNo),
+    "Membership No": textCell(p.member?.membershipNo),
     "Member Name": safeText(p.member?.name),
     "Payment Received (BDT)": p.amount,
     "Applied to Monthly Dues (BDT)": p.monthlyApplied || 0,
@@ -84,11 +95,11 @@ export const generateAdminCsv = ({ payments = [] }) => {
     "Added to Advance Credit (BDT)": p.advanceAmount || 0,
     // One row per payment; channel columns let the office pivot totals per
     // source / method / provider for reconciliation.
-    Source: p.gateway === "manual" ? "manual" : "online",
-    Method: p.method || "",
-    Provider: safeText(p.provider),
-    Reference: safeText(p.externalRef ?? p.receiptBookNo),
-    "Sender / Account": phoneText(p.payerAccount),
+    Source: p.gateway === "manual" ? "Offline" : "Online",
+    Method: methodLabel(p.method),
+    Provider: safeText(providerLabel(p.provider)),
+    Reference: textCell(p.externalRef ?? p.receiptBookNo),
+    "Sender / Account": textCell(p.payerAccount),
     "Money Received On": fmtDate(p.receivedAt),
     "Recorded By": safeText(p.recordedByName),
     "Approved By": safeText(p.approvedByName),
@@ -102,19 +113,19 @@ export const generateAdminCsv = ({ payments = [] }) => {
 export const generateDirectoryCsv = ({ rows = [] }) => {
   const fields = [
     "Membership No", "Name", "Phone", "Email", "Designation", "Status",
-    "Plots", "Total Area", "Plot Details", "Registered",
+    "Plots", "Total Area (Katha)", "Plot Details", "Registered",
   ];
   return toCsv(
     fields,
     rows.map((r) => ({
-      "Membership No": safeText(r.membershipNo),
+      "Membership No": textCell(r.membershipNo),
       Name: safeText(r.name),
-      Phone: phoneText(r.phone),
+      Phone: textCell(r.phone),
       Email: safeText(r.email),
       Designation: safeText(r.designation),
-      Status: r.status,
+      Status: r.status === "removed" ? "Removed" : "Active",
       Plots: r.plotCount,
-      "Total Area": r.totalArea,
+      "Total Area (Katha)": r.totalArea,
       "Plot Details": safeText(r.plotsLabel),
       Registered: fmtDate(r.registeredAt),
     })),
@@ -133,9 +144,9 @@ export const generateOutstandingCsv = ({ rows = [] }) => {
   return toCsv(
     fields,
     rows.map((r) => ({
-      "Membership No": safeText(r.membershipNo),
+      "Membership No": textCell(r.membershipNo),
       "Member Name": safeText(r.name),
-      Phone: phoneText(r.phone),
+      Phone: textCell(r.phone),
       "Monthly Due (BDT)": r.monthlyDue,
       "Extra Due (BDT)": r.extraDue,
       "Total Due (BDT)": r.totalDue,
