@@ -167,7 +167,11 @@ const CreateProfile = () => {
   const summary = summaryKeys.filter((key) => allErrors[key]);
 
   const onFieldBlur = useCallback(
-    (key) => {
+    (key, event) => {
+      // Leaving the field by pressing Create: let the submit show the
+      // errors. Showing one here would push the button down between
+      // mouse-down and mouse-up, and the click would be lost.
+      if (event?.relatedTarget?.type === "submit") return;
       if (!String(valueOf(form, key)).trim()) return;
       setShownKeys((previous) => (previous.has(key) ? previous : new Set(previous).add(key)));
     },
@@ -177,7 +181,7 @@ const CreateProfile = () => {
   // Props shared by every input: id, blur check, screen-reader links.
   const fieldProps = (key) => ({
     id: fieldId(key),
-    onBlur: () => onFieldBlur(key),
+    onBlur: (event) => onFieldBlur(key, event),
     "aria-invalid": errors[key] ? true : undefined,
     "aria-describedby": errors[key] ? `${fieldId(key)}-error` : undefined,
   });
@@ -640,7 +644,6 @@ const CreateProfile = () => {
                       </label>
                       <select
                         {...fieldProps(`plot.${index}.plotSize`)}
-                        onBlur={() => setShownKeys((previous) => new Set(previous).add(`plot.${index}.plotSize`))}
                         value={plot.plotSize}
                         onChange={(e) => updatePlot(index, "plotSize", e.target.value)}
                         className={controlClass(`plot.${index}.plotSize`)}
