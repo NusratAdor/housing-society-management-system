@@ -13,7 +13,7 @@
   "fields": {
     "name": "Full Name",
     "phone": "Phone Number",
-    "phoneHint": "Use international format when applicable.",
+    "phoneHint": "For example 01712345678. For a number outside Bangladesh, start with + and the country code.",
     "designation": "Designation",
     "membershipNo": "Membership No",
     "permanentAddress": "Permanent Address",
@@ -23,7 +23,8 @@
     "nomineeName": "Nominee Name",
     "nomineePhone": "Nominee Contact No",
     "nomineeEmail": "Nominee Email",
-    "optional": "optional"
+    "optional": "optional",
+    "requiredNote": "Required field"
   },
   "plot": {
     "add": "+ Add Plot",
@@ -52,7 +53,9 @@
     "nomineeNameRequired": "Nominee name is required",
     "nomineePhoneRequired": "Nominee phone number is required",
     "nomineePhoneInvalid": "Enter a valid nominee phone number",
-    "nomineeEmailInvalid": "Enter a valid nominee email"
+    "nomineeEmailInvalid": "Enter a valid nominee email",
+    "summaryTitle_one": "There is 1 problem with this form",
+    "summaryTitle_other": "There are {{count}} problems with this form"
   },
   "toast": {
     "fixFields": "Please correct the highlighted fields",

@@ -1,6 +1,6 @@
 // client/src/pages/CreateProfile.jsx
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-hot-toast";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "@clerk/clerk-react";
@@ -9,7 +9,7 @@ import { normalizePhone, isValidPhone } from "../utils/phoneUtils";
 import { useAppContext } from "../context/AppContext";
 import { useTranslation } from "react-i18next";
 import usePageTitle from "../hooks/usePageTitle";
-import { Trash2 } from "lucide-react";
+import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
 import StaffAccessRevokedScreen from "../components/StaffAccessRevokedScreen";
 import AccountLoadErrorScreen from "../components/AccountLoadErrorScreen";
 import { getApiErrorMessage } from "../utils/apiError";
@@ -85,6 +85,41 @@ const getFormErrors = (form, t) => {
 // "nominee.email" → "cp-nominee-email" (input id); the error text uses "-error".
 const fieldId = (key) => `cp-${key.replace(/\./g, "-")}`;
 
+// Current value of a field by its error key ("plot.0.plotNo" → form.plots[0].plotNo).
+const valueOf = (form, key) => {
+  const plot = key.match(/^plot\.(\d+)\.(\w+)$/);
+  if (plot) return form.plots[Number(plot[1])]?.[plot[2]] ?? "";
+  if (key.startsWith("nominee.")) return form.nominee[key.slice(8)] ?? "";
+  return form[key] ?? "";
+};
+
+// Defined outside the page component: a component created inside it would
+// be a new type on every render, and React would rebuild the inputs and
+// lose the cursor while typing.
+const Label = ({ name, children, optionalText }) => (
+  <label htmlFor={fieldId(name)} className="mb-1.5 block text-sm font-medium text-slate-700">
+    {children}
+    {optionalText ? (
+      <span className="ml-1 font-normal text-slate-400">({optionalText})</span>
+    ) : (
+      <span className="ml-0.5 text-red-500" aria-hidden="true">*</span>
+    )}
+  </label>
+);
+
+const Section = ({ title, hint, action, children }) => (
+  <section className="border-t border-slate-200 pt-6 first-of-type:border-t-0 first-of-type:pt-0">
+    <div className="mb-4 flex items-start justify-between gap-4">
+      <div>
+        <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+        {hint && <p className="mt-0.5 text-sm text-slate-500">{hint}</p>}
+      </div>
+      {action}
+    </div>
+    {children}
+  </section>
+);
+
 const CreateProfile = () => {
   const {
     getToken,
@@ -108,38 +143,69 @@ const CreateProfile = () => {
   const [form, setForm] = useState(INITIAL_FORM);
   const [loading, setLoading] = useState(false);
 
-  // Inline validation, the usual way for forms:
-  //   - a field shows its error once the user leaves it (blur),
-  //   - after that the error updates while typing and disappears as soon
-  //     as the value is valid,
-  //   - pressing Create shows every remaining error and moves to the first.
-  const [touched, setTouched] = useState(() => new Set());
+  // Error timing follows common form guidance (GOV.UK Design System,
+  // Shopify Polaris): "reward early, punish late".
+  //   - Leaving a field you typed in shows its error if the value is wrong
+  //     (e.g. a short phone number). Tabbing past an empty field does not
+  //     shout "required" before the user has had a chance to fill it.
+  //   - Once a field shows an error, it re-checks while typing and the
+  //     error disappears as soon as the value is right.
+  //   - Pressing Create shows every problem: a summary box at the top with
+  //     links to each field, plus the message under each field.
+  const [shownKeys, setShownKeys] = useState(() => new Set());
   const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [summaryKeys, setSummaryKeys] = useState([]);
+  const summaryRef = useRef(null);
 
   const allErrors = useMemo(() => getFormErrors(form, t), [form, t]);
   const errors = useMemo(() => {
     if (submitAttempted) return allErrors;
-    return Object.fromEntries(Object.entries(allErrors).filter(([key]) => touched.has(key)));
-  }, [allErrors, submitAttempted, touched]);
+    return Object.fromEntries(Object.entries(allErrors).filter(([key]) => shownKeys.has(key)));
+  }, [allErrors, submitAttempted, shownKeys]);
 
-  const touch = useCallback((key) => {
-    setTouched((previous) => (previous.has(key) ? previous : new Set(previous).add(key)));
-  }, []);
+  // Summary lists the problems found on the last submit that still exist.
+  const summary = summaryKeys.filter((key) => allErrors[key]);
 
-  // Props shared by every input: id, blur → show error, screen-reader links.
+  const onFieldBlur = useCallback(
+    (key) => {
+      if (!String(valueOf(form, key)).trim()) return;
+      setShownKeys((previous) => (previous.has(key) ? previous : new Set(previous).add(key)));
+    },
+    [form],
+  );
+
+  // Props shared by every input: id, blur check, screen-reader links.
   const fieldProps = (key) => ({
     id: fieldId(key),
-    onBlur: () => touch(key),
+    onBlur: () => onFieldBlur(key),
     "aria-invalid": errors[key] ? true : undefined,
     "aria-describedby": errors[key] ? `${fieldId(key)}-error` : undefined,
   });
 
   const renderError = (name) =>
     errors[name] ? (
-      <p id={`${fieldId(name)}-error`} className="mt-1 text-sm text-red-600">
-        {errors[name]}
+      <p id={`${fieldId(name)}-error`} className="mt-1.5 flex items-start gap-1.5 text-sm text-red-600">
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>{errors[name]}</span>
       </p>
     ) : null;
+
+  // Input look shared by every field (same style as the profile page).
+  const controlClass = (key, extra = "") =>
+    [
+      "w-full rounded-xl border bg-white px-4 py-2.5 text-sm text-slate-800 outline-none transition",
+      "placeholder:text-slate-400",
+      errors[key]
+        ? "border-red-500 focus:border-red-500 focus:ring-4 focus:ring-red-500/10"
+        : "border-slate-200 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10",
+      extra,
+    ].join(" ");
+
+  const focusField = (key) => {
+    const element = document.getElementById(fieldId(key));
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
 
   /*
    * ------------------------------------------------------------
@@ -251,15 +317,18 @@ const CreateProfile = () => {
    * ------------------------------------------------------------
    */
 
-  // Shows every error and moves the cursor to the first wrong field.
+  // On submit: show every error, list them in the summary at the top and
+  // move focus there, so keyboard and screen-reader users hear it too.
   const validateForm = useCallback(() => {
     setSubmitAttempted(true);
-    const firstKey = Object.keys(allErrors)[0];
-    if (!firstKey) return true;
+    const keys = Object.keys(allErrors);
+    setSummaryKeys(keys);
+    if (keys.length === 0) return true;
 
-    const element = document.getElementById(fieldId(firstKey));
-    element?.focus({ preventScroll: true });
-    element?.scrollIntoView({ behavior: "smooth", block: "center" });
+    requestAnimationFrame(() => {
+      summaryRef.current?.focus({ preventScroll: true });
+      summaryRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
     return false;
   }, [allErrors]);
 
@@ -279,10 +348,7 @@ const CreateProfile = () => {
 
       if (loading) return;
 
-      if (!validateForm()) {
-        toast.error(t("toast.fixFields"));
-        return;
-      }
+      if (!validateForm()) return;
 
       setLoading(true);
 
@@ -398,254 +464,191 @@ const CreateProfile = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 px-4 py-10">
-      <form
-        onSubmit={onSubmitHandler}
-        noValidate
-        className="mx-auto w-full max-w-3xl rounded-xl bg-white p-6 shadow-lg sm:p-8"
-      >
-        <h2 className="mb-2 text-center text-2xl font-semibold">
-          {t("title")}
-        </h2>
+    <div className="min-h-screen bg-slate-50 px-4 py-8 sm:py-12">
+      <div className="mx-auto w-full max-w-3xl">
+        <div className="mb-6 text-center">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{t("title")}</h1>
+          <p className="mt-1 text-sm text-slate-500">{t("subtitle")}</p>
+        </div>
 
-        <p className="mb-8 text-center text-sm text-gray-500">
-          {t("subtitle")}
-        </p>
-
-        {/* -------------------------------------------------- */}
-        {/* Personal Information */}
-        {/* -------------------------------------------------- */}
-
-        <section className="mb-8">
-          <h3 className="mb-4 text-lg font-semibold text-gray-800">
-            {t("sections.personal")}
-          </h3>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor={fieldId("name")} className="mb-1 block text-sm text-gray-700">
-                {t("fields.name")} <span className="text-red-500" aria-hidden="true">*</span>
-              </label>
-
-              <input
-                type="text"
-                {...fieldProps("name")}
-                value={form.name}
-                onChange={(e) => updateField("name", e.target.value)}
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors.name
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {renderError("name")}
-            </div>
-
-            <div>
-              <label htmlFor={fieldId("phone")} className="mb-1 block text-sm text-gray-700">
-                {t("fields.phone")} <span className="text-red-500" aria-hidden="true">*</span>
-              </label>
-
-              <input
-                type="tel"
-                {...fieldProps("phone")}
-                value={form.phone}
-                onChange={(e) => updateField("phone", e.target.value)}
-                placeholder="+8801712345678"
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors.phone
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              <p className="mt-1 text-xs text-gray-500">
-                {t("fields.phoneHint")}
-              </p>
-
-              {renderError("phone")}
-            </div>
-
-            <div>
-              <label htmlFor={fieldId("designation")} className="mb-1 block text-sm text-gray-700">
-                {t("fields.designation")} <span className="text-red-500" aria-hidden="true">*</span>
-              </label>
-
-              <input
-                type="text"
-                {...fieldProps("designation")}
-                value={form.designation}
-                onChange={(e) => updateField("designation", e.target.value)}
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors.designation
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {renderError("designation")}
-            </div>
-
-            <div>
-              <label htmlFor={fieldId("membershipNo")} className="mb-1 block text-sm text-gray-700">
-                {t("fields.membershipNo")} <span className="text-red-500" aria-hidden="true">*</span>
-              </label>
-
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                {...fieldProps("membershipNo")}
-                value={form.membershipNo}
-                onChange={(e) => updateField("membershipNo", e.target.value)}
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors.membershipNo
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {renderError("membershipNo")}
-            </div>
-          </div>
-        </section>
-
-        {/* -------------------------------------------------- */}
-        {/* Address */}
-        {/* -------------------------------------------------- */}
-
-        <section className="mb-8">
-          <h3 className="mb-4 text-lg font-semibold text-gray-800">{t("sections.address")}</h3>
-
-          <div className="grid grid-cols-1 gap-4">
-            <div>
-              <label htmlFor={fieldId("permanentAddress")} className="mb-1 block text-sm text-gray-700">
-                {t("fields.permanentAddress")} <span className="text-red-500" aria-hidden="true">*</span>
-              </label>
-
-              <textarea
-                {...fieldProps("permanentAddress")}
-                value={form.permanentAddress}
-                onChange={(e) =>
-                  updateField("permanentAddress", e.target.value)
-                }
-                rows={3}
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors.permanentAddress
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {renderError("permanentAddress")}
-            </div>
-
-            <div>
-              <label htmlFor={fieldId("presentAddress")} className="mb-1 block text-sm text-gray-700">
-                {t("fields.presentAddress")} <span className="text-red-500" aria-hidden="true">*</span>
-              </label>
-
-              <textarea
-                {...fieldProps("presentAddress")}
-                value={form.presentAddress}
-                onChange={(e) => updateField("presentAddress", e.target.value)}
-                rows={3}
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors.presentAddress
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {renderError("presentAddress")}
-            </div>
-          </div>
-        </section>
-
-        {/* -------------------------------------------------- */}
-        {/* Plots */}
-        {/* -------------------------------------------------- */}
-
-        <section className="mb-8">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h3 className="text-lg font-semibold text-gray-800">
-                {t("sections.plots")}
-              </h3>
-
-              <p className="text-sm text-gray-500">
-                {t("sections.plotsHint")}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={addPlot}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+        <form
+          onSubmit={onSubmitHandler}
+          noValidate
+          className="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8"
+        >
+          {/* Error summary: shown after Create when something is wrong. */}
+          {summary.length > 0 && (
+            <div
+              ref={summaryRef}
+              tabIndex={-1}
+              role="alert"
+              aria-labelledby="cp-summary-title"
+              className="rounded-xl border border-red-200 bg-red-50 p-4 outline-none focus:ring-4 focus:ring-red-500/15"
             >
-              {t("plot.add")}
-            </button>
-          </div>
-
-          <div className="space-y-4">
-            <div className="hidden gap-2 pb-1 text-sm text-gray-700 sm:flex">
-              <div className="grid flex-1 grid-cols-2 gap-2">
-                <span>{t("fields.plotNo")} <span className="text-red-500" aria-hidden="true">*</span></span>
-                <span>{t("fields.plotSize")} <span className="text-red-500" aria-hidden="true">*</span></span>
+              <div className="flex items-start gap-3">
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" aria-hidden="true" />
+                <div>
+                  <h2 id="cp-summary-title" className="text-sm font-semibold text-red-800">
+                    {t("errors.summaryTitle", { count: summary.length })}
+                  </h2>
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-red-700">
+                    {summary.map((key) => (
+                      <li key={key}>
+                        <a
+                          href={`#${fieldId(key)}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            focusField(key);
+                          }}
+                          className="underline underline-offset-2 hover:text-red-900"
+                        >
+                          {allErrors[key]}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
-              <span className="w-10 shrink-0" aria-hidden="true" />
             </div>
+          )}
 
-            <div className="space-y-2">
+          <Section title={t("sections.personal")}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <Label name="name">{t("fields.name")}</Label>
+                <input
+                  type="text"
+                  autoComplete="name"
+                  {...fieldProps("name")}
+                  value={form.name}
+                  onChange={(e) => updateField("name", e.target.value)}
+                  className={controlClass("name")}
+                />
+                {renderError("name")}
+              </div>
+
+              <div>
+                <Label name="phone">{t("fields.phone")}</Label>
+                <input
+                  type="tel"
+                  autoComplete="tel"
+                  inputMode="tel"
+                  {...fieldProps("phone")}
+                  value={form.phone}
+                  onChange={(e) => updateField("phone", e.target.value)}
+                  placeholder="01712345678"
+                  className={controlClass("phone")}
+                />
+                {errors.phone ? renderError("phone") : (
+                  <p className="mt-1.5 text-xs text-slate-500">{t("fields.phoneHint")}</p>
+                )}
+              </div>
+
+              <div>
+                <Label name="designation">{t("fields.designation")}</Label>
+                <input
+                  type="text"
+                  {...fieldProps("designation")}
+                  value={form.designation}
+                  onChange={(e) => updateField("designation", e.target.value)}
+                  className={controlClass("designation")}
+                />
+                {renderError("designation")}
+              </div>
+
+              <div>
+                <Label name="membershipNo">{t("fields.membershipNo")}</Label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  {...fieldProps("membershipNo")}
+                  value={form.membershipNo}
+                  onChange={(e) => updateField("membershipNo", e.target.value)}
+                  className={controlClass("membershipNo")}
+                />
+                {renderError("membershipNo")}
+              </div>
+            </div>
+          </Section>
+
+          <Section title={t("sections.address")}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <Label name="permanentAddress">{t("fields.permanentAddress")}</Label>
+                <textarea
+                  rows={3}
+                  {...fieldProps("permanentAddress")}
+                  value={form.permanentAddress}
+                  onChange={(e) => updateField("permanentAddress", e.target.value)}
+                  className={controlClass("permanentAddress", "resize-y")}
+                />
+                {renderError("permanentAddress")}
+              </div>
+
+              <div>
+                <Label name="presentAddress">{t("fields.presentAddress")}</Label>
+                <textarea
+                  rows={3}
+                  {...fieldProps("presentAddress")}
+                  value={form.presentAddress}
+                  onChange={(e) => updateField("presentAddress", e.target.value)}
+                  className={controlClass("presentAddress", "resize-y")}
+                />
+                {renderError("presentAddress")}
+              </div>
+            </div>
+          </Section>
+
+          <Section
+            title={t("sections.plots")}
+            hint={t("sections.plotsHint")}
+            action={
+              <button
+                type="button"
+                onClick={addPlot}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                {t("plot.add").replace(/^\+\s*/, "")}
+              </button>
+            }
+          >
+            <div className="space-y-3">
               {form.plots.map((plot, index) => (
                 <div key={index} className="flex items-start gap-2">
-                  <div className="grid flex-1 gap-2 sm:grid-cols-2">
+                  <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
+                      <label htmlFor={fieldId(`plot.${index}.plotNo`)} className="mb-1.5 block text-sm font-medium text-slate-700">
+                        {t("fields.plotNo")}
+                        <span className="ml-0.5 text-red-500" aria-hidden="true">*</span>
+                      </label>
                       <input
                         type="text"
-                        aria-label={t("plot.numberLabel", { n: index + 1 })}
                         {...fieldProps(`plot.${index}.plotNo`)}
                         value={plot.plotNo}
-                        onChange={(e) =>
-                          updatePlot(index, "plotNo", e.target.value)
-                        }
-                        placeholder="AD-10 / AD/10 / AD 10"
-                        required
-                        className={`w-full rounded-lg border px-3 py-2 uppercase outline-none ${
-                          errors[`plot.${index}.plotNo`]
-                            ? "border-red-500"
-                            : "border-gray-300 focus:border-indigo-500"
-                        }`}
+                        onChange={(e) => updatePlot(index, "plotNo", e.target.value)}
+                        placeholder="AD-10"
+                        className={controlClass(`plot.${index}.plotNo`, "uppercase")}
                       />
                       {renderError(`plot.${index}.plotNo`)}
                     </div>
 
                     <div>
+                      <label htmlFor={fieldId(`plot.${index}.plotSize`)} className="mb-1.5 block text-sm font-medium text-slate-700">
+                        {t("fields.plotSize")}
+                        <span className="ml-0.5 text-red-500" aria-hidden="true">*</span>
+                      </label>
                       <select
-                        aria-label={t("plot.sizeLabel", { n: index + 1 })}
                         {...fieldProps(`plot.${index}.plotSize`)}
+                        onBlur={() => setShownKeys((previous) => new Set(previous).add(`plot.${index}.plotSize`))}
                         value={plot.plotSize}
-                        onChange={(e) =>
-                          updatePlot(index, "plotSize", e.target.value)
-                        }
-                        required
-                        className={`w-full rounded-lg border bg-white px-3 py-2 outline-none ${
-                          errors[`plot.${index}.plotSize`]
-                            ? "border-red-500"
-                            : "border-gray-300 focus:border-indigo-500"
-                        }`}
+                        onChange={(e) => updatePlot(index, "plotSize", e.target.value)}
+                        className={controlClass(`plot.${index}.plotSize`)}
                       >
                         <option value="">{t("plot.selectSize")}</option>
                         {PLOT_SIZES.map((size) => (
                           <option key={size} value={size}>
-                            {size} 
+                            {size}
                           </option>
                         ))}
                       </select>
@@ -659,111 +662,74 @@ const CreateProfile = () => {
                     disabled={form.plots.length === 1}
                     aria-label={t("plot.removeLabel", { n: index + 1 })}
                     title={t("plot.remove")}
-                    className="flex h-[42px] w-10 shrink-0 items-center justify-center rounded-lg text-gray-400 transition hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-400"
+                    className="mt-7 flex h-[42px] w-10 shrink-0 items-center justify-center rounded-xl text-slate-400 transition hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
               ))}
             </div>
+            {errors.plots && renderError("plots")}
+          </Section>
+
+          <Section title={t("sections.nominee")}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <Label name="nominee.name">{t("fields.nomineeName")}</Label>
+                <input
+                  type="text"
+                  {...fieldProps("nominee.name")}
+                  value={form.nominee.name}
+                  onChange={(e) => updateNomineeField("name", e.target.value)}
+                  className={controlClass("nominee.name")}
+                />
+                {renderError("nominee.name")}
+              </div>
+
+              <div>
+                <Label name="nominee.phone">{t("fields.nomineePhone")}</Label>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  {...fieldProps("nominee.phone")}
+                  value={form.nominee.phone}
+                  onChange={(e) => updateNomineeField("phone", e.target.value)}
+                  placeholder="01712345678"
+                  className={controlClass("nominee.phone")}
+                />
+                {renderError("nominee.phone")}
+              </div>
+
+              <div className="sm:col-span-2">
+                <Label name="nominee.email" optionalText={t("fields.optional")}>{t("fields.nomineeEmail")}</Label>
+                <input
+                  type="email"
+                  autoComplete="email"
+                  {...fieldProps("nominee.email")}
+                  value={form.nominee.email}
+                  onChange={(e) => updateNomineeField("email", e.target.value)}
+                  className={controlClass("nominee.email")}
+                />
+                {renderError("nominee.email")}
+              </div>
+            </div>
+          </Section>
+
+          <div className="border-t border-slate-200 pt-6">
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              {loading ? t("actions.creating") : t("actions.create")}
+            </button>
+            <p className="mt-3 text-center text-xs text-slate-500">
+              <span className="text-red-500">*</span> {t("fields.requiredNote")}
+            </p>
           </div>
-
-          {errors.plots && <p className="mt-2 text-sm text-red-600">{errors.plots}</p>}
-        </section>
-
-        {/* -------------------------------------------------- */}
-        {/* Nominee */}
-        {/* -------------------------------------------------- */}
-
-        <section className="mb-8">
-          <h3 className="mb-4 text-lg font-semibold text-gray-800">
-            {t("sections.nominee")}
-          </h3>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor={fieldId("nominee.name")} className="mb-1 block text-sm text-gray-700">
-                {t("fields.nomineeName")} <span className="text-red-500" aria-hidden="true">*</span>
-              </label>
-
-              <input
-                type="text"
-                {...fieldProps("nominee.name")}
-                value={form.nominee.name}
-                onChange={(e) => updateNomineeField("name", e.target.value)}
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors["nominee.name"]
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {renderError("nominee.name")}
-            </div>
-
-            <div>
-              <label htmlFor={fieldId("nominee.phone")} className="mb-1 block text-sm text-gray-700">
-                {t("fields.nomineePhone")} <span className="text-red-500" aria-hidden="true">*</span>
-              </label>
-
-              <input
-                type="tel"
-                {...fieldProps("nominee.phone")}
-                value={form.nominee.phone}
-                onChange={(e) => updateNomineeField("phone", e.target.value)}
-                placeholder="+8801712345678"
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors["nominee.phone"]
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {renderError("nominee.phone")}
-            </div>
-
-            <div className="sm:col-span-2">
-              <label htmlFor={fieldId("nominee.email")} className="mb-1 block text-sm text-gray-700">
-                {t("fields.nomineeEmail")}{" "}
-                <span className="text-gray-400">({t("fields.optional")})</span>
-              </label>
-
-              <input
-                type="email"
-                {...fieldProps("nominee.email")}
-                value={form.nominee.email}
-                onChange={(e) => updateNomineeField("email", e.target.value)}
-                autoComplete="email"
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors["nominee.email"]
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {renderError("nominee.email")}
-            </div>
-          </div>
-        </section>
-
-        {/* -------------------------------------------------- */}
-        {/* Submit */}
-        {/* -------------------------------------------------- */}
-
-        <button
-          type="submit"
-          disabled={loading}
-          className={`w-full rounded-lg py-3 font-medium text-white transition ${
-            loading
-              ? "cursor-not-allowed bg-gray-400"
-              : "bg-indigo-600 hover:bg-indigo-700"
-          }`}
-        >
-          {loading ? t("actions.creating") : t("actions.create")}
-        </button>
-      </form>
+        </form>
+      </div>
     </div>
   );
 };

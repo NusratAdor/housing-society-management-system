@@ -13,7 +13,7 @@
   "fields": {
     "name": "পূর্ণ নাম",
     "phone": "ফোন নম্বর",
-    "phoneHint": "প্রয়োজনে আন্তর্জাতিক ফরম্যাট ব্যবহার করুন।",
+    "phoneHint": "যেমন 01712345678। বাংলাদেশের বাইরের নম্বর হলে + ও দেশের কোড দিয়ে শুরু করুন।",
     "designation": "পদবি",
     "membershipNo": "সদস্য নম্বর",
     "permanentAddress": "স্থায়ী ঠিকানা",
@@ -23,7 +23,8 @@
     "nomineeName": "নমিনির নাম",
     "nomineePhone": "নমিনির যোগাযোগ নম্বর",
     "nomineeEmail": "নমিনির ইমেইল",
-    "optional": "ঐচ্ছিক"
+    "optional": "ঐচ্ছিক",
+    "requiredNote": "আবশ্যক ঘর"
   },
   "plot": {
     "add": "+ প্লট যোগ করুন",
@@ -52,7 +53,9 @@
     "nomineeNameRequired": "নমিনির নাম আবশ্যক",
     "nomineePhoneRequired": "নমিনির ফোন নম্বর আবশ্যক",
     "nomineePhoneInvalid": "নমিনির সঠিক ফোন নম্বর লিখুন",
-    "nomineeEmailInvalid": "নমিনির সঠিক ইমেইল লিখুন"
+    "nomineeEmailInvalid": "নমিনির সঠিক ইমেইল লিখুন",
+    "summaryTitle_one": "ফর্মে {{count}}টি সমস্যা আছে",
+    "summaryTitle_other": "ফর্মে {{count}}টি সমস্যা আছে"
   },
   "toast": {
     "fixFields": "হাইলাইট করা তথ্যগুলো ঠিক করুন",
