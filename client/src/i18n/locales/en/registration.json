@@ -53,9 +53,7 @@
     "nomineeNameRequired": "Nominee name is required",
     "nomineePhoneRequired": "Nominee phone number is required",
     "nomineePhoneInvalid": "Enter a valid nominee phone number",
-    "nomineeEmailInvalid": "Enter a valid nominee email",
-    "summaryTitle_one": "There is 1 problem with this form",
-    "summaryTitle_other": "There are {{count}} problems with this form"
+    "nomineeEmailInvalid": "Enter a valid nominee email"
   },
   "toast": {
     "fixFields": "Please correct the highlighted fields",

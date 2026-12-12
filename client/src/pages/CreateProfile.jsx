@@ -1,6 +1,6 @@
 // client/src/pages/CreateProfile.jsx
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "react-hot-toast";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "@clerk/clerk-react";
@@ -150,21 +150,17 @@ const CreateProfile = () => {
   //     shout "required" before the user has had a chance to fill it.
   //   - Once a field shows an error, it re-checks while typing and the
   //     error disappears as soon as the value is right.
-  //   - Pressing Create shows every problem: a summary box at the top with
-  //     links to each field, plus the message under each field.
+  //   - Pressing Create shows the message under every wrong field and
+  //     moves the cursor to the first one (its message is read out by
+  //     screen readers through aria-describedby).
   const [shownKeys, setShownKeys] = useState(() => new Set());
   const [submitAttempted, setSubmitAttempted] = useState(false);
-  const [summaryKeys, setSummaryKeys] = useState([]);
-  const summaryRef = useRef(null);
 
   const allErrors = useMemo(() => getFormErrors(form, t), [form, t]);
   const errors = useMemo(() => {
     if (submitAttempted) return allErrors;
     return Object.fromEntries(Object.entries(allErrors).filter(([key]) => shownKeys.has(key)));
   }, [allErrors, submitAttempted, shownKeys]);
-
-  // Summary lists the problems found on the last submit that still exist.
-  const summary = summaryKeys.filter((key) => allErrors[key]);
 
   const onFieldBlur = useCallback(
     (key, event) => {
@@ -321,18 +317,13 @@ const CreateProfile = () => {
    * ------------------------------------------------------------
    */
 
-  // On submit: show every error, list them in the summary at the top and
-  // move focus there, so keyboard and screen-reader users hear it too.
+  // On submit: show every error and move to the first wrong field.
   const validateForm = useCallback(() => {
     setSubmitAttempted(true);
-    const keys = Object.keys(allErrors);
-    setSummaryKeys(keys);
-    if (keys.length === 0) return true;
+    const firstKey = Object.keys(allErrors)[0];
+    if (!firstKey) return true;
 
-    requestAnimationFrame(() => {
-      summaryRef.current?.focus({ preventScroll: true });
-      summaryRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
+    requestAnimationFrame(() => focusField(firstKey));
     return false;
   }, [allErrors]);
 
@@ -480,42 +471,6 @@ const CreateProfile = () => {
           noValidate
           className="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8"
         >
-          {/* Error summary: shown after Create when something is wrong. */}
-          {summary.length > 0 && (
-            <div
-              ref={summaryRef}
-              tabIndex={-1}
-              role="alert"
-              aria-labelledby="cp-summary-title"
-              className="rounded-xl border border-red-200 bg-red-50 p-4 outline-none focus:ring-4 focus:ring-red-500/15"
-            >
-              <div className="flex items-start gap-3">
-                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" aria-hidden="true" />
-                <div>
-                  <h2 id="cp-summary-title" className="text-sm font-semibold text-red-800">
-                    {t("errors.summaryTitle", { count: summary.length })}
-                  </h2>
-                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-red-700">
-                    {summary.map((key) => (
-                      <li key={key}>
-                        <a
-                          href={`#${fieldId(key)}`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            focusField(key);
-                          }}
-                          className="underline underline-offset-2 hover:text-red-900"
-                        >
-                          {allErrors[key]}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            </div>
-          )}
-
           <Section title={t("sections.personal")}>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>

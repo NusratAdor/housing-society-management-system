@@ -53,9 +53,7 @@
     "nomineeNameRequired": "নমিনির নাম আবশ্যক",
     "nomineePhoneRequired": "নমিনির ফোন নম্বর আবশ্যক",
     "nomineePhoneInvalid": "নমিনির সঠিক ফোন নম্বর লিখুন",
-    "nomineeEmailInvalid": "নমিনির সঠিক ইমেইল লিখুন",
-    "summaryTitle_one": "ফর্মে {{count}}টি সমস্যা আছে",
-    "summaryTitle_other": "ফর্মে {{count}}টি সমস্যা আছে"
+    "nomineeEmailInvalid": "নমিনির সঠিক ইমেইল লিখুন"
   },
   "toast": {
     "fixFields": "হাইলাইট করা তথ্যগুলো ঠিক করুন",
