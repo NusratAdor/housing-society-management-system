@@ -89,8 +89,48 @@ const fmtDateLong = (d) =>
 const fmtDateTime = (d) =>
   new Date(d).toLocaleString("en-GB", { timeZone: "Asia/Dhaka" });
 
-const methodLabel = (gateway) =>
-  gateway === "manual" ? "Manual" : "Online (SSLCommerz)";
+// How the member paid, and the reference THEY can recognise: the TrxID from
+// their bKash SMS, the bank slip number, the office receipt-book number.
+// The internal "MAN-…" id of a manual payment means nothing to a member
+// (the Receipt No already identifies the payment), so it is not printed.
+const MFS_NAMES = { bkash: "bKash", nagad: "Nagad", rocket: "Rocket", upay: "Upay" };
+const titleCase = (text) => String(text).replace(/\b\w/g, (c) => c.toUpperCase());
+
+const paymentMethodRows = (payment) => {
+  if (payment.gateway !== "manual") {
+    return [
+      ["Method", "Online (SSLCommerz)"],
+      ["Transaction ID", payment.transactionId],
+    ];
+  }
+
+  if (payment.method === "cash") {
+    return [
+      ["Method", "Cash (office)"],
+      ...(payment.receiptBookNo ? [["Receipt Book No", payment.receiptBookNo]] : []),
+    ];
+  }
+
+  if (payment.method === "mobile_banking") {
+    const name = MFS_NAMES[payment.provider] ?? titleCase(payment.provider ?? "");
+    return [
+      ["Method", `${name} (mobile banking)`.trim()],
+      ["TrxID", payment.externalRef || "-"],
+    ];
+  }
+
+  if (payment.method === "bank_transfer") {
+    return [
+      ["Method", payment.provider ? `Bank deposit - ${titleCase(payment.provider)}` : "Bank deposit"],
+      ["Deposit Reference", payment.externalRef || "-"],
+    ];
+  }
+
+  return [
+    ["Method", "Offline"],
+    ...(payment.externalRef ? [["Reference", payment.externalRef]] : []),
+  ];
+};
 
 // ── Document plumbing ─────────────────────────────────────────────────────────
 
@@ -377,9 +417,8 @@ export const drawReceipt = async ({ payment, member, lineItems }) => {
   drawSection(doc, "Payment");
   drawKeyValues(doc, [
     ["Receipt No", payment.receiptNumber],
-    ["Transaction ID", payment.transactionId],
     ["Payment Date", fmtDateLong(payment.paidAt)],
-    ["Method", methodLabel(payment.gateway)],
+    ...paymentMethodRows(payment),
   ]);
 
   drawSection(doc, "Payment Breakdown");
