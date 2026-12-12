@@ -32,7 +32,7 @@ const Navbar = ({ onMenuClick, menuOpen = false }) => {
         </Link>
       </div>
       <div className="flex items-center gap-3">
-        <WorkspaceSwitcher variant="dark" />
+        <WorkspaceSwitcher variant="dark" collapseOnMobile />
         <UserButton afterSignOut={() => navigate("/")} />
       </div>
     </div>
