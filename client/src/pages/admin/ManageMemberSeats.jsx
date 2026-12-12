@@ -859,14 +859,14 @@ export default function ManageMemberSeats() {
 
   return (
     <main className="w-full">
-      <div className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">
+      <div className="w-full">
         {/* ─────────────────────────────────────────────────────────────── */}
         {/* Header */}
         {/* ─────────────────────────────────────────────────────────────── */}
 
         <section className="mb-6">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
               <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
                 Member Seats
               </h1>

@@ -141,9 +141,9 @@ const memberSchema = new mongoose.Schema(
           trim: true,
         },
 
+        // Optional: many nominees have no email address.
         email: {
           type: String,
-          required: true,
           trim: true,
           lowercase: true,
         },

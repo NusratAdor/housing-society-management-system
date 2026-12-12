@@ -1,6 +1,6 @@
 // client/src/pages/CreateProfile.jsx
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "react-hot-toast";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "@clerk/clerk-react";
@@ -44,11 +44,46 @@ const normalizePlotNo = (value) => {
   return value.trim().toUpperCase();
 };
 
-const validateEmail = (value) => {
-  if (!value.trim()) return false;
+// Optional email: empty is fine, anything typed must look like an email.
+const isValidOptionalEmail = (value) =>
+  !value.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+// All errors for the current form, in the order the fields appear (the
+// first one is focused on submit). Keys: "name", "plot.0.plotNo",
+// "nominee.email" ... The server checks the same rules again.
+const getFormErrors = (form, t) => {
+  const errors = {};
+
+  if (!form.name.trim()) errors.name = t("errors.nameRequired");
+  if (!form.phone.trim()) errors.phone = t("errors.phoneRequired");
+  else if (!isValidPhone(form.phone)) errors.phone = t("errors.phoneInvalid");
+  if (!form.designation.trim()) errors.designation = t("errors.designationRequired");
+
+  if (!form.membershipNo.trim()) {
+    errors.membershipNo = t("errors.membershipNoRequired");
+  } else if (!/^\d+$/.test(form.membershipNo.trim())) {
+    errors.membershipNo = t("errors.membershipNoDigits");
+  }
+
+  if (!form.permanentAddress.trim()) errors.permanentAddress = t("errors.permanentAddressRequired");
+  if (!form.presentAddress.trim()) errors.presentAddress = t("errors.presentAddressRequired");
+
+  if (!form.plots.length) errors.plots = t("errors.plotsRequired");
+  form.plots.forEach((plot, index) => {
+    if (!plot.plotNo.trim()) errors[`plot.${index}.plotNo`] = t("errors.plotNoRequired");
+    if (!PLOT_SIZES.includes(Number(plot.plotSize))) errors[`plot.${index}.plotSize`] = t("errors.plotSizeInvalid");
+  });
+
+  if (!form.nominee.name.trim()) errors["nominee.name"] = t("errors.nomineeNameRequired");
+  if (!form.nominee.phone.trim()) errors["nominee.phone"] = t("errors.nomineePhoneRequired");
+  else if (!isValidPhone(form.nominee.phone)) errors["nominee.phone"] = t("errors.nomineePhoneInvalid");
+  if (!isValidOptionalEmail(form.nominee.email)) errors["nominee.email"] = t("errors.nomineeEmailInvalid");
+
+  return errors;
 };
+
+// "nominee.email" → "cp-nominee-email" (input id); the error text uses "-error".
+const fieldId = (key) => `cp-${key.replace(/\./g, "-")}`;
 
 const CreateProfile = () => {
   const {
@@ -71,8 +106,40 @@ const CreateProfile = () => {
   usePageTitle(t("pageTitle"));
 
   const [form, setForm] = useState(INITIAL_FORM);
-  const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
+
+  // Inline validation, the usual way for forms:
+  //   - a field shows its error once the user leaves it (blur),
+  //   - after that the error updates while typing and disappears as soon
+  //     as the value is valid,
+  //   - pressing Create shows every remaining error and moves to the first.
+  const [touched, setTouched] = useState(() => new Set());
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+
+  const allErrors = useMemo(() => getFormErrors(form, t), [form, t]);
+  const errors = useMemo(() => {
+    if (submitAttempted) return allErrors;
+    return Object.fromEntries(Object.entries(allErrors).filter(([key]) => touched.has(key)));
+  }, [allErrors, submitAttempted, touched]);
+
+  const touch = useCallback((key) => {
+    setTouched((previous) => (previous.has(key) ? previous : new Set(previous).add(key)));
+  }, []);
+
+  // Props shared by every input: id, blur → show error, screen-reader links.
+  const fieldProps = (key) => ({
+    id: fieldId(key),
+    onBlur: () => touch(key),
+    "aria-invalid": errors[key] ? true : undefined,
+    "aria-describedby": errors[key] ? `${fieldId(key)}-error` : undefined,
+  });
+
+  const renderError = (name) =>
+    errors[name] ? (
+      <p id={`${fieldId(name)}-error`} className="mt-1 text-sm text-red-600">
+        {errors[name]}
+      </p>
+    ) : null;
 
   /*
    * ------------------------------------------------------------
@@ -118,15 +185,6 @@ const CreateProfile = () => {
       ...previous,
       [field]: value,
     }));
-
-    setErrors((previous) => {
-      if (!previous[field]) return previous;
-
-      const next = { ...previous };
-      delete next[field];
-
-      return next;
-    });
   }, []);
 
   const updateNomineeField = useCallback((field, value) => {
@@ -137,15 +195,6 @@ const CreateProfile = () => {
         [field]: value,
       },
     }));
-
-    setErrors((previous) => {
-      if (!previous[`nominee.${field}`]) return previous;
-
-      const next = { ...previous };
-      delete next[`nominee.${field}`];
-
-      return next;
-    });
   }, []);
 
   /*
@@ -167,17 +216,6 @@ const CreateProfile = () => {
         ...previous,
         plots,
       };
-    });
-
-    setErrors((previous) => {
-      const key = `plot.${index}.${field}`;
-
-      if (!previous[key]) return previous;
-
-      const next = { ...previous };
-      delete next[key];
-
-      return next;
     });
   }, []);
 
@@ -213,65 +251,17 @@ const CreateProfile = () => {
    * ------------------------------------------------------------
    */
 
+  // Shows every error and moves the cursor to the first wrong field.
   const validateForm = useCallback(() => {
-    const nextErrors = {};
+    setSubmitAttempted(true);
+    const firstKey = Object.keys(allErrors)[0];
+    if (!firstKey) return true;
 
-    if (!form.name.trim()) {
-      nextErrors.name = t("errors.nameRequired");
-    }
-
-    if (!isValidPhone(form.phone)) {
-      nextErrors.phone = t("errors.phoneInvalid");
-    }
-
-    if (!form.designation.trim()) {
-      nextErrors.designation = t("errors.designationRequired");
-    }
-
-    if (!form.permanentAddress.trim()) {
-      nextErrors.permanentAddress = t("errors.permanentAddressRequired");
-    }
-
-    if (!form.presentAddress.trim()) {
-      nextErrors.presentAddress = t("errors.presentAddressRequired");
-    }
-
-    if (!form.membershipNo.trim()) {
-      nextErrors.membershipNo = t("errors.membershipNoRequired");
-    } else if (!/^\d+$/.test(form.membershipNo.trim())) {
-      nextErrors.membershipNo = t("errors.membershipNoDigits");
-    }
-
-    if (!form.plots.length) {
-      nextErrors.plots = t("errors.plotsRequired");
-    }
-
-    form.plots.forEach((plot, index) => {
-      if (!plot.plotNo.trim()) {
-        nextErrors[`plot.${index}.plotNo`] = t("errors.plotNoRequired");
-      }
-
-      if (!PLOT_SIZES.includes(Number(plot.plotSize))) {
-        nextErrors[`plot.${index}.plotSize`] = t("errors.plotSizeInvalid");
-      }
-    });
-
-    if (!form.nominee.name.trim()) {
-      nextErrors["nominee.name"] = t("errors.nomineeNameRequired");
-    }
-
-    if (!isValidPhone(form.nominee.phone)) {
-      nextErrors["nominee.phone"] = t("errors.nomineePhoneInvalid");
-    }
-
-    if (!validateEmail(form.nominee.email)) {
-      nextErrors["nominee.email"] = t("errors.nomineeEmailInvalid");
-    }
-
-    setErrors(nextErrors);
-
-    return Object.keys(nextErrors).length === 0;
-  }, [form, t]);
+    const element = document.getElementById(fieldId(firstKey));
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ behavior: "smooth", block: "center" });
+    return false;
+  }, [allErrors]);
 
   /*
    * ------------------------------------------------------------
@@ -318,7 +308,7 @@ const CreateProfile = () => {
           nominee: {
             name: form.nominee.name.trim(),
             phone: normalizePhone(form.nominee.phone),
-            email: form.nominee.email.trim().toLowerCase(),
+            email: form.nominee.email.trim().toLowerCase() || undefined,
           },
         };
 
@@ -411,6 +401,7 @@ const CreateProfile = () => {
     <div className="min-h-screen bg-gray-50 px-4 py-10">
       <form
         onSubmit={onSubmitHandler}
+        noValidate
         className="mx-auto w-full max-w-3xl rounded-xl bg-white p-6 shadow-lg sm:p-8"
       >
         <h2 className="mb-2 text-center text-2xl font-semibold">
@@ -432,12 +423,13 @@ const CreateProfile = () => {
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.name")}
+              <label htmlFor={fieldId("name")} className="mb-1 block text-sm text-gray-700">
+                {t("fields.name")} <span className="text-red-500" aria-hidden="true">*</span>
               </label>
 
               <input
                 type="text"
+                {...fieldProps("name")}
                 value={form.name}
                 onChange={(e) => updateField("name", e.target.value)}
                 required
@@ -448,18 +440,17 @@ const CreateProfile = () => {
                 }`}
               />
 
-              {errors.name && (
-                <p className="mt-1 text-sm text-red-500">{errors.name}</p>
-              )}
+              {renderError("name")}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.phone")}
+              <label htmlFor={fieldId("phone")} className="mb-1 block text-sm text-gray-700">
+                {t("fields.phone")} <span className="text-red-500" aria-hidden="true">*</span>
               </label>
 
               <input
                 type="tel"
+                {...fieldProps("phone")}
                 value={form.phone}
                 onChange={(e) => updateField("phone", e.target.value)}
                 placeholder="+8801712345678"
@@ -475,18 +466,17 @@ const CreateProfile = () => {
                 {t("fields.phoneHint")}
               </p>
 
-              {errors.phone && (
-                <p className="mt-1 text-sm text-red-500">{errors.phone}</p>
-              )}
+              {renderError("phone")}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.designation")}
+              <label htmlFor={fieldId("designation")} className="mb-1 block text-sm text-gray-700">
+                {t("fields.designation")} <span className="text-red-500" aria-hidden="true">*</span>
               </label>
 
               <input
                 type="text"
+                {...fieldProps("designation")}
                 value={form.designation}
                 onChange={(e) => updateField("designation", e.target.value)}
                 required
@@ -497,22 +487,19 @@ const CreateProfile = () => {
                 }`}
               />
 
-              {errors.designation && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors.designation}
-                </p>
-              )}
+              {renderError("designation")}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.membershipNo")}
+              <label htmlFor={fieldId("membershipNo")} className="mb-1 block text-sm text-gray-700">
+                {t("fields.membershipNo")} <span className="text-red-500" aria-hidden="true">*</span>
               </label>
 
               <input
                 type="text"
                 inputMode="numeric"
                 pattern="[0-9]*"
+                {...fieldProps("membershipNo")}
                 value={form.membershipNo}
                 onChange={(e) => updateField("membershipNo", e.target.value)}
                 required
@@ -523,11 +510,7 @@ const CreateProfile = () => {
                 }`}
               />
 
-              {errors.membershipNo && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors.membershipNo}
-                </p>
-              )}
+              {renderError("membershipNo")}
             </div>
           </div>
         </section>
@@ -541,11 +524,12 @@ const CreateProfile = () => {
 
           <div className="grid grid-cols-1 gap-4">
             <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.permanentAddress")}
+              <label htmlFor={fieldId("permanentAddress")} className="mb-1 block text-sm text-gray-700">
+                {t("fields.permanentAddress")} <span className="text-red-500" aria-hidden="true">*</span>
               </label>
 
               <textarea
+                {...fieldProps("permanentAddress")}
                 value={form.permanentAddress}
                 onChange={(e) =>
                   updateField("permanentAddress", e.target.value)
@@ -559,19 +543,16 @@ const CreateProfile = () => {
                 }`}
               />
 
-              {errors.permanentAddress && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors.permanentAddress}
-                </p>
-              )}
+              {renderError("permanentAddress")}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.presentAddress")}
+              <label htmlFor={fieldId("presentAddress")} className="mb-1 block text-sm text-gray-700">
+                {t("fields.presentAddress")} <span className="text-red-500" aria-hidden="true">*</span>
               </label>
 
               <textarea
+                {...fieldProps("presentAddress")}
                 value={form.presentAddress}
                 onChange={(e) => updateField("presentAddress", e.target.value)}
                 rows={3}
@@ -583,11 +564,7 @@ const CreateProfile = () => {
                 }`}
               />
 
-              {errors.presentAddress && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors.presentAddress}
-                </p>
-              )}
+              {renderError("presentAddress")}
             </div>
           </div>
         </section>
@@ -620,8 +597,8 @@ const CreateProfile = () => {
           <div className="space-y-4">
             <div className="hidden gap-2 pb-1 text-sm text-gray-700 sm:flex">
               <div className="grid flex-1 grid-cols-2 gap-2">
-                <span>{t("fields.plotNo")}</span>
-                <span>{t("fields.plotSize")}</span>
+                <span>{t("fields.plotNo")} <span className="text-red-500" aria-hidden="true">*</span></span>
+                <span>{t("fields.plotSize")} <span className="text-red-500" aria-hidden="true">*</span></span>
               </div>
               <span className="w-10 shrink-0" aria-hidden="true" />
             </div>
@@ -634,6 +611,7 @@ const CreateProfile = () => {
                       <input
                         type="text"
                         aria-label={t("plot.numberLabel", { n: index + 1 })}
+                        {...fieldProps(`plot.${index}.plotNo`)}
                         value={plot.plotNo}
                         onChange={(e) =>
                           updatePlot(index, "plotNo", e.target.value)
@@ -646,16 +624,13 @@ const CreateProfile = () => {
                             : "border-gray-300 focus:border-indigo-500"
                         }`}
                       />
-                      {errors[`plot.${index}.plotNo`] && (
-                        <p className="mt-1 text-sm text-red-500">
-                          {errors[`plot.${index}.plotNo`]}
-                        </p>
-                      )}
+                      {renderError(`plot.${index}.plotNo`)}
                     </div>
 
                     <div>
                       <select
                         aria-label={t("plot.sizeLabel", { n: index + 1 })}
+                        {...fieldProps(`plot.${index}.plotSize`)}
                         value={plot.plotSize}
                         onChange={(e) =>
                           updatePlot(index, "plotSize", e.target.value)
@@ -674,11 +649,7 @@ const CreateProfile = () => {
                           </option>
                         ))}
                       </select>
-                      {errors[`plot.${index}.plotSize`] && (
-                        <p className="mt-1 text-sm text-red-500">
-                          {errors[`plot.${index}.plotSize`]}
-                        </p>
-                      )}
+                      {renderError(`plot.${index}.plotSize`)}
                     </div>
                   </div>
 
@@ -697,9 +668,7 @@ const CreateProfile = () => {
             </div>
           </div>
 
-          {errors.plots && (
-            <p className="mt-2 text-sm text-red-500">{errors.plots}</p>
-          )}
+          {errors.plots && <p className="mt-2 text-sm text-red-600">{errors.plots}</p>}
         </section>
 
         {/* -------------------------------------------------- */}
@@ -713,12 +682,13 @@ const CreateProfile = () => {
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.nomineeName")}
+              <label htmlFor={fieldId("nominee.name")} className="mb-1 block text-sm text-gray-700">
+                {t("fields.nomineeName")} <span className="text-red-500" aria-hidden="true">*</span>
               </label>
 
               <input
                 type="text"
+                {...fieldProps("nominee.name")}
                 value={form.nominee.name}
                 onChange={(e) => updateNomineeField("name", e.target.value)}
                 required
@@ -729,20 +699,17 @@ const CreateProfile = () => {
                 }`}
               />
 
-              {errors["nominee.name"] && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors["nominee.name"]}
-                </p>
-              )}
+              {renderError("nominee.name")}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.nomineePhone")}
+              <label htmlFor={fieldId("nominee.phone")} className="mb-1 block text-sm text-gray-700">
+                {t("fields.nomineePhone")} <span className="text-red-500" aria-hidden="true">*</span>
               </label>
 
               <input
                 type="tel"
+                {...fieldProps("nominee.phone")}
                 value={form.nominee.phone}
                 onChange={(e) => updateNomineeField("phone", e.target.value)}
                 placeholder="+8801712345678"
@@ -754,23 +721,21 @@ const CreateProfile = () => {
                 }`}
               />
 
-              {errors["nominee.phone"] && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors["nominee.phone"]}
-                </p>
-              )}
+              {renderError("nominee.phone")}
             </div>
 
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.nomineeEmail")}
+              <label htmlFor={fieldId("nominee.email")} className="mb-1 block text-sm text-gray-700">
+                {t("fields.nomineeEmail")}{" "}
+                <span className="text-gray-400">({t("fields.optional")})</span>
               </label>
 
               <input
                 type="email"
+                {...fieldProps("nominee.email")}
                 value={form.nominee.email}
                 onChange={(e) => updateNomineeField("email", e.target.value)}
-                required
+                autoComplete="email"
                 className={`w-full rounded-lg border px-3 py-2 outline-none ${
                   errors["nominee.email"]
                     ? "border-red-500"
@@ -778,11 +743,7 @@ const CreateProfile = () => {
                 }`}
               />
 
-              {errors["nominee.email"] && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors["nominee.email"]}
-                </p>
-              )}
+              {renderError("nominee.email")}
             </div>
           </div>
         </section>

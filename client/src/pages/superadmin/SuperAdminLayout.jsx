@@ -14,7 +14,7 @@ const SuperAdminLayout = () => {
   return (
     <div className="flex flex-col h-screen supports-[height:100dvh]:h-dvh bg-white">
       <Navbar />
-      <div className="flex-1 overflow-y-auto p-4 pt-10 md:px-10">
+      <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         <div className="max-w-4xl mx-auto w-full">
           <Suspense fallback={<RouteFallback />}>
             <Outlet />

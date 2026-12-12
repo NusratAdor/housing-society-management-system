@@ -26,7 +26,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-import Title from "../../components/Title";
 import { useAppContext } from "../../context/AppContext";
 import { getApiErrorMessage } from "../../utils/apiError";
 import {
@@ -35,6 +34,7 @@ import {
 } from "../../utils/prepareImageUpload";
 import { logApiError } from "../../utils/apiError";
 import usePageTitle from "../../hooks/usePageTitle";
+import AdminPageHeader from "../../components/admin/AdminPageHeader";
 
 import { cloudinaryImage, IMG } from "../../utils/cloudinary";
 const EMPTY_FORM = {
@@ -200,9 +200,9 @@ const ManageEvents = () => {
 
   return (
     <div className="w-full bg-white">
-      <Title
+      <AdminPageHeader
         title="Manage Events"
-        subTitle="Create, edit and publish community events. Upcoming vs past is calculated automatically from the event date."
+        description="Create, edit and publish community events. An event moves to Past by itself after its date."
       />
 
       {loading ? (

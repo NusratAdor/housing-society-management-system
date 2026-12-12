@@ -15,13 +15,13 @@
 //   - All existing functionality (answer, edit, delete pending) unchanged.
 
 import React, { useState, useEffect, useCallback } from "react";
-import Title     from "../../components/Title";
 import { motion } from "framer-motion";
 import { toast }  from "react-hot-toast";
 import { Globe, GlobeLock, Trash2, Edit2 } from "lucide-react";
 import { formatDate }    from "../../utils/formatDate";
 import { useAppContext } from "../../context/AppContext";
 import usePageTitle      from "../../hooks/usePageTitle";
+import AdminPageHeader from "../../components/admin/AdminPageHeader";
 import { getApiErrorMessage } from "../../utils/apiError";
 
 import { Button } from "@/components/ui/button";
@@ -198,12 +198,12 @@ const ManageFAQs = () => {
 
   return (
     <div className="w-full bg-white">
-      <Title
+      <AdminPageHeader
         title="Manage FAQs"
-        subTitle="Answer member questions. Promote answers to the public home page FAQ."
+        description="Answer member questions and choose which answers appear on the public FAQ."
       />
 
-      <div className="mt-8 grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
         {/* ── Answer / Edit form ──────────────────────────────────── */}
         <motion.div

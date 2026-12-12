@@ -28,9 +28,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-import Title from "../../components/Title";
 import { useAppContext } from "../../context/AppContext";
 import usePageTitle from "../../hooks/usePageTitle";
+import AdminPageHeader from "../../components/admin/AdminPageHeader";
 import { getApiErrorMessage } from "../../utils/apiError";
 import { isAllowedLink } from "../../utils/safeLink";
 import { getDhakaDateInputValue } from "../../utils/formatDate";
@@ -223,9 +223,9 @@ const ManageAnnouncement = () => {
 
   return (
     <div className="w-full bg-white">
-      <Title
+      <AdminPageHeader
         title="Manage Announcements"
-        subTitle="Create and schedule the homepage banner. Only one shows at a time — highest priority, most recent wins."
+        description="Create and schedule the home page banner. One shows at a time: the highest priority, then the newest."
       />
 
       {loading ? (

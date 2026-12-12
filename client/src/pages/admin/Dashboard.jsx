@@ -24,11 +24,11 @@ import {
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "react-hot-toast";
-import Title from "../../components/Title";
 import { useAppContext } from "../../context/AppContext";
 import { formatAmount } from "../../utils/formatMoney";
 
 import usePageTitle from "../../hooks/usePageTitle";
+import AdminPageHeader from "../../components/admin/AdminPageHeader";
 import { formatDate, getDhakaYearMonth } from "../../utils/formatDate";
 import { ClipboardList } from "lucide-react";
 
@@ -245,14 +245,12 @@ const Dashboard = () => {
   ];
 
   return (
-    <div className="w-full bg-white min-h-screen py-8">
-      <div className="max-w-7xl mx-auto px-4 md:px-8">
-        <div className="mb-8">
-          <Title
-            title="Admin Dashboard"
-            subTitle="Housing society financial overview and management."
-          />
-        </div>
+    <div className="w-full bg-white">
+      <div>
+        <AdminPageHeader
+          title="Dashboard"
+          description="Collections, dues and recent activity at a glance."
+        />
 
         {/* ── Stat cards — unchanged ─────────────────────────────────── */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-8">

@@ -22,7 +22,8 @@
     "plotSize": "প্লটের আকার",
     "nomineeName": "নমিনির নাম",
     "nomineePhone": "নমিনির যোগাযোগ নম্বর",
-    "nomineeEmail": "নমিনির ইমেইল"
+    "nomineeEmail": "নমিনির ইমেইল",
+    "optional": "ঐচ্ছিক"
   },
   "plot": {
     "add": "+ প্লট যোগ করুন",
@@ -38,6 +39,7 @@
   },
   "errors": {
     "nameRequired": "পূর্ণ নাম আবশ্যক",
+    "phoneRequired": "ফোন নম্বর আবশ্যক",
     "phoneInvalid": "সঠিক ফোন নম্বর লিখুন",
     "designationRequired": "পদবি আবশ্যক",
     "permanentAddressRequired": "স্থায়ী ঠিকানা আবশ্যক",
@@ -48,6 +50,7 @@
     "plotNoRequired": "প্লট নম্বর আবশ্যক",
     "plotSizeInvalid": "সঠিক প্লটের আকার নির্বাচন করুন",
     "nomineeNameRequired": "নমিনির নাম আবশ্যক",
+    "nomineePhoneRequired": "নমিনির ফোন নম্বর আবশ্যক",
     "nomineePhoneInvalid": "নমিনির সঠিক ফোন নম্বর লিখুন",
     "nomineeEmailInvalid": "নমিনির সঠিক ইমেইল লিখুন"
   },

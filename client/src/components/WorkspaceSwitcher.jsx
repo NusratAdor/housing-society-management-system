@@ -92,9 +92,9 @@ export default function WorkspaceSwitcher({ variant = "light" }) {
     <div className="relative" ref={ref}>
             <button
         onClick={() => setOpen((v) => !v)}
-        className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-sm font-medium transition-colors ${pillClass}`}
+        className={`flex items-center gap-1.5 whitespace-nowrap px-2.5 sm:px-3.5 py-1.5 rounded-md text-sm font-medium transition-colors ${pillClass}`}
       >
-        <LayoutDashboard className="h-4 w-4" />
+        <LayoutDashboard className="hidden h-4 w-4 sm:block" />
         {workspaceLabel(current)}
         <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>

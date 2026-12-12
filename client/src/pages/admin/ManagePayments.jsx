@@ -8,7 +8,6 @@
 // Verified.
 
 import React, { useState } from "react";
-import Title            from "../../components/Title";
 import PendingPayments  from "./tabs/PendingPayments";
 import VerifiedPayments from "./tabs/VerifiedPayments";
 import ManualPayments   from "./tabs/ManualPayments";
@@ -17,6 +16,7 @@ import FeeSettings      from "./tabs/FeeSettings";
 import FeeHistory       from "./tabs/FeeHistory";
 
 import usePageTitle from "../../hooks/usePageTitle";
+import AdminPageHeader from "../../components/admin/AdminPageHeader";
 
 const TABS = [
   { label: "Verified Payments", key: "verified" },
@@ -40,14 +40,14 @@ const ManagePayments = () => {
   usePageTitle("Manage Payments");
 
   return (
-    <div className="min-h-screen bg-white pb-12">
-      <Title
+    <div className="bg-white pb-12">
+      <AdminPageHeader
         title="Manage Payments"
-        subTitle="Review and confirm payments, assign charges, and manage fee settings."
+        description="Review and confirm payments, add charges and manage the monthly fee."
       />
 
       {/* Tab bar */}
-      <div className="flex gap-0.5 mt-6 border-b border-gray-200 overflow-x-auto scrollbar-hide">
+      <div className="flex gap-0.5 border-b border-gray-200 overflow-x-auto scrollbar-hide">
         {TABS.map(tab => {
           const count =
             tab.key === "verified" ? verifiedCount + attentionCount :

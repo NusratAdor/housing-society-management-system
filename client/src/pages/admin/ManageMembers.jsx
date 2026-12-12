@@ -38,6 +38,7 @@ import { useAppContext } from "../../context/AppContext";
 import { formatAmount } from "../../utils/formatMoney";
 import { normalizePhone, isValidPhone } from "../../utils/phoneUtils";
 import usePageTitle from "../../hooks/usePageTitle";
+import AdminPageHeader from "../../components/admin/AdminPageHeader";
 import ConfirmActionDialog from "../../components/admin/ConfirmActionDialog";
 import MemberDocumentsDialog from "../../components/admin/MemberDocumentsDialog";
 import { logApiError } from "../../utils/apiError";
@@ -580,9 +581,9 @@ const ManageMembers = () => {
       errors["nominee.phone"] = "Enter a valid phone number.";
     }
 
-    if (!editForm.nominee.email.trim()) {
-      errors["nominee.email"] = "Nominee email is required.";
-    } else if (
+    // Nominee email is optional; if one is typed it must be valid.
+    if (
+      editForm.nominee.email.trim() &&
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editForm.nominee.email.trim())
     ) {
       errors["nominee.email"] = "Enter a valid email address.";
@@ -972,37 +973,19 @@ const ManageMembers = () => {
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.2 }}
-        className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8"
+        className="w-full"
       >
-        {/* --------------------------------------------------------
-            Page header
-        --------------------------------------------------------- */}
-
-        <div className="mb-6">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-600">
-                Administration
-              </p>
-
-              <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
-                Manage Members
-              </h1>
-
-              <p className="mt-1 max-w-2xl text-sm text-slate-500">
-                View member information, manage profiles, review access
-                requests, and preserve membership records.
-              </p>
-            </div>
-          </div>
-        </div>
+        <AdminPageHeader
+          title="Manage Members"
+          description="View member details, manage profiles and admin access, and keep membership records."
+        />
 
         {/* --------------------------------------------------------
             Summary cards
         --------------------------------------------------------- */}
 
-        <div className="mb-6 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="mb-6 grid grid-cols-3 gap-2 sm:gap-3">
+          <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
             <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
               Total members
             </p>
@@ -1012,7 +995,7 @@ const ManageMembers = () => {
             </p>
           </div>
 
-          <div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4">
+          <div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-3 sm:p-4">
             <p className="text-xs font-medium uppercase tracking-wide text-emerald-700">
               Active
             </p>
@@ -1022,7 +1005,7 @@ const ManageMembers = () => {
             </p>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
             <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
               Removed
             </p>
@@ -1118,31 +1101,31 @@ const ManageMembers = () => {
             <table className="w-full min-w-[920px] text-sm">
               <thead className="border-b border-slate-200 bg-slate-50">
                 <tr>
-                  <th className="px-5 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Member
                   </th>
 
-                  <th className="px-5 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Membership
                   </th>
 
-                  <th className="px-5 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Plot
                   </th>
 
-                  <th className="px-5 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Dues
                   </th>
 
-                  <th className="px-5 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Access
                   </th>
 
-                  <th className="px-5 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Status
                   </th>
 
-                  <th className="px-5 py-3.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-4 py-3.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Actions
                   </th>
                 </tr>
@@ -1181,7 +1164,7 @@ const ManageMembers = () => {
                         className="transition hover:bg-slate-50/70"
                       >
                         {/* Member */}
-                        <td className="px-5 py-4">
+                        <td className="px-4 py-4">
                           <div className="flex items-center gap-3">
                             <div className="h-9 w-9 shrink-0 overflow-hidden rounded-full bg-emerald-50">
                               {member.profileImageUrl ? (
@@ -1211,24 +1194,24 @@ const ManageMembers = () => {
                           </div>
                         </td>
                         {/* Membership */}
-                        <td className="px-5 py-4">
+                        <td className="px-4 py-4">
                           <span className="font-mono text-xs font-semibold text-slate-700">
                             {member.membershipNo || "—"}
                           </span>
                         </td>
                         {/* Plot */}
-                        <td className="px-5 py-4">
+                        <td className="px-4 py-4">
                           {Array.isArray(member.plots) &&
                           member.plots.length > 0 ? (
                             <div>
-                              <div className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
+                              <div className="flex items-center gap-1.5 whitespace-nowrap text-sm font-medium text-slate-700">
                                 <MapPin className="h-3.5 w-3.5 text-slate-400" />
                                 {member.plots.length}{" "}
                                 {member.plots.length === 1 ? "Plot" : "Plots"}
                               </div>
                               <ul className="mt-1 space-y-0.5 text-xs text-slate-500">
                                 {member.plots.map((plot, index) => (
-                                  <li key={`${plot.plotNo}-${index}`}>
+                                  <li key={`${plot.plotNo}-${index}`} className="whitespace-nowrap">
                                     {plot.plotNo} ({plot.plotSize})
                                   </li>
                                 ))}
@@ -1241,7 +1224,7 @@ const ManageMembers = () => {
 
                         {/* Payment */}
                         
-                        <td className="px-5 py-4">
+                        <td className="px-4 py-4">
                           {due ? (
                             <>
                               <button
@@ -1339,7 +1322,7 @@ const ManageMembers = () => {
                           )}
                         </td>
                         {/* Access */}
-                        <td className="px-5 py-4">
+                        <td className="px-4 py-4">
                           <div className="space-y-2">
                                                         <span
                               className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold capitalize ${getRoleClasses(
@@ -1385,7 +1368,7 @@ const ManageMembers = () => {
                           </div>
                         </td>
                         {/* Status */}
-                        <td className="px-5 py-4">
+                        <td className="px-4 py-4">
                           <span
                             className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold capitalize ${getStatusClasses(
                               member.status,
@@ -1396,7 +1379,7 @@ const ManageMembers = () => {
                         </td>
                         {/* Actions */}
                         {/* Actions */}
-                        <td className="px-5 py-4">
+                        <td className="px-4 py-4">
                           <div className="flex justify-end gap-2">
                             <Button
                               type="button"
@@ -1905,7 +1888,7 @@ const ManageMembers = () => {
 
                         <div className="md:col-span-2">
                           <label className="mb-1.5 block text-xs font-semibold text-slate-600">
-                            Nominee email
+                            Nominee email <span className="font-normal text-slate-400">(optional)</span>
                           </label>
 
                           <Input

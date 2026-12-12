@@ -23,6 +23,7 @@ import { useAppContext } from "../../context/AppContext";
 import { getApiErrorMessage } from "../../utils/apiError";
 import { prepareImagesForUpload } from "../../utils/prepareImageUpload";
 import { Button } from "@/components/ui/button";
+import AdminPageHeader from "../../components/admin/AdminPageHeader";
 
 const EMPTY_FORM = {
   title:   "",
@@ -231,20 +232,16 @@ export default function ManageNotices() {
 
   return (
     <div className="w-full">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="font-playfair text-2xl font-semibold text-gray-900">
-            Manage Notices
-          </h1>
-          <p className="text-sm text-gray-400 mt-1">
-            {notices.length} notice{notices.length !== 1 ? "s" : ""}
-          </p>
-        </div>
-        <Button onClick={openAdd} className="gap-2">
-          <Plus className="h-4 w-4" />
-          Add Notice
-        </Button>
-      </div>
+      <AdminPageHeader
+        title="Manage Notices"
+        description={`Publish notices for members. ${notices.length} notice${notices.length !== 1 ? "s" : ""}.`}
+        actions={
+          <Button onClick={openAdd} className="gap-2">
+            <Plus className="h-4 w-4" />
+            Add Notice
+          </Button>
+        }
+      />
 
       {/* ── Form ─────────────────────────────────────────────────────────── */}
       {showForm && (
@@ -446,11 +443,11 @@ export default function ManageNotices() {
             return (
               <div
                 key={notice._id}
-                className="flex items-center gap-4 py-6 px-3 -mx-3
+                className="flex items-center gap-3 sm:gap-4 py-5 sm:py-6 px-3 -mx-3
                   rounded-lg hover:bg-gray-50 transition-colors duration-200"
               >
                 {/* Date chip — same shape/style as the public list page */}
-                <div className="flex-shrink-0 w-16 text-center">
+                <div className="flex-shrink-0 w-12 sm:w-16 text-center">
                   <p className="text-xs font-semibold uppercase tracking-wide
                                 text-emerald-600">
                     {month}
@@ -465,8 +462,9 @@ export default function ManageNotices() {
 
                 {/* Content */}
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
-                    <p className="text-base font-semibold text-gray-800 truncate">
+                  {/* Title wraps to 2 lines on phones instead of being cut off. */}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1">
+                    <p className="min-w-0 text-base font-semibold text-gray-800 line-clamp-2 sm:line-clamp-1">
                       {notice.title}
                     </p>
 
@@ -491,7 +489,7 @@ export default function ManageNotices() {
                     )}
                   </div>
                   {notice.summary && (
-                    <p className="text-sm text-gray-500 truncate">
+                    <p className="text-sm text-gray-500 line-clamp-2 sm:line-clamp-1">
                       {notice.summary}
                     </p>
                   )}

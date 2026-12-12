@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "react-hot-toast";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import Title from "../../components/Title";
 import { useAppContext } from "../../context/AppContext";
 import usePageTitle from "../../hooks/usePageTitle";
+import AdminPageHeader from "../../components/admin/AdminPageHeader";
 import { formatDate } from "../../utils/formatDate";
 
 const NAMES = { "guest-house": "Guest House booking", water: "Water service", electrical: "Electrical service" };
@@ -70,10 +70,10 @@ const ManageServiceRequests = () => {
     }`;
 
   return (
-    <div className="min-h-screen bg-white pb-12">
-      <Title title="Service Requests" subTitle="Guest house bookings and water / electrical requests from members." />
+    <div className="bg-white pb-12">
+      <AdminPageHeader title="Service Requests" description="Guest house bookings and water / electrical requests from members." />
 
-      <div className="mt-6 flex items-center justify-between border-b border-gray-200">
+      <div className="flex items-center justify-between border-b border-gray-200">
         <div className="flex">
           <button type="button" onClick={() => setTab("new")} className={tabClass("new")}>
             New{newCount > 0 && <span className="ml-1.5 rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-white">{newCount}</span>}

@@ -28,6 +28,7 @@ import {
   validateImageFile,
 } from "../../utils/prepareImageUpload";
 import usePageTitle from "../../hooks/usePageTitle";
+import AdminPageHeader from "../../components/admin/AdminPageHeader";
 
 import { cloudinaryImage, IMG } from "../../utils/cloudinary";
 import CommitteeRulesManager from "../../components/admin/CommitteeRulesManager";
@@ -207,12 +208,10 @@ const ManageCommittee = () => {
 
   return (
     <div className="w-full bg-white">
-      <div className="mb-6">
-        <h1 className="font-playfair text-2xl font-semibold text-gray-900">Manage Committee</h1>
-        <p className="text-sm text-gray-400 mt-1">
-          Add, edit or remove About Us / committee members.
-        </p>
-      </div>
+      <AdminPageHeader
+        title="Manage Committee"
+        description="Add, edit or remove the committee members shown on the About Us page."
+      />
 
       {loading ? (
         <div className="flex justify-center items-center h-[50vh]">

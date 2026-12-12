@@ -22,7 +22,8 @@
     "plotSize": "Plot Size",
     "nomineeName": "Nominee Name",
     "nomineePhone": "Nominee Contact No",
-    "nomineeEmail": "Nominee Email"
+    "nomineeEmail": "Nominee Email",
+    "optional": "optional"
   },
   "plot": {
     "add": "+ Add Plot",
@@ -38,6 +39,7 @@
   },
   "errors": {
     "nameRequired": "Full name is required",
+    "phoneRequired": "Phone number is required",
     "phoneInvalid": "Enter a valid phone number",
     "designationRequired": "Designation is required",
     "permanentAddressRequired": "Permanent address is required",
@@ -48,6 +50,7 @@
     "plotNoRequired": "Plot number is required",
     "plotSizeInvalid": "Select a valid plot size",
     "nomineeNameRequired": "Nominee name is required",
+    "nomineePhoneRequired": "Nominee phone number is required",
     "nomineePhoneInvalid": "Enter a valid nominee phone number",
     "nomineeEmailInvalid": "Enter a valid nominee email"
   },

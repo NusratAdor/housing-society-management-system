@@ -353,9 +353,8 @@ export default function ProfileSection({ onActionComplete }) {
       nextErrors["nominee.phone"] = t("errors.nomineePhoneInvalid");
     }
 
-    if (!form.nominee.email.trim()) {
-      nextErrors["nominee.email"] = t("errors.nomineeEmailRequired");
-    } else if (!EMAIL_REGEX.test(form.nominee.email.trim())) {
+    // Nominee email is optional; if one is typed it must be valid.
+    if (form.nominee.email.trim() && !EMAIL_REGEX.test(form.nominee.email.trim())) {
       nextErrors["nominee.email"] = t("errors.nomineeEmailInvalid");
     }
 
@@ -412,7 +411,7 @@ export default function ProfileSection({ onActionComplete }) {
         nominee: {
           name: form.nominee.name.trim(),
           phone: normalizePhone(form.nominee.phone),
-          email: form.nominee.email.trim().toLowerCase(),
+          email: form.nominee.email.trim().toLowerCase() || undefined,
         },
       };
 
@@ -829,7 +828,7 @@ export default function ProfileSection({ onActionComplete }) {
               icon={Mail}
               error={errors["nominee.email"]}
               type="email"
-              required
+              hint={t("documents.optional")}
               placeholder={t("placeholders.nomineeEmail")}
             />
           </div>

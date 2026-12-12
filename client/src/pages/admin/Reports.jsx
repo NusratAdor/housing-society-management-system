@@ -3,8 +3,8 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { AlertCircle, ArrowRight, FileText, Users, Wallet } from "lucide-react";
-import Title from "../../components/Title";
 import usePageTitle from "../../hooks/usePageTitle";
+import AdminPageHeader from "../../components/admin/AdminPageHeader";
 
 const REPORT_CARDS = [
   { key: "directory", title: "Member Directory", icon: Users,
@@ -21,10 +21,10 @@ const Reports = () => {
   usePageTitle("Reports");
 
   return (
-    <div className="min-h-screen bg-white pb-12">
-      <Title title="Reports" subTitle="Choose a report to view on screen or download as PDF or CSV." />
+    <div className="bg-white pb-12">
+      <AdminPageHeader title="Reports" description="Choose a report to view on screen or download as PDF or CSV." />
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2">
         {REPORT_CARDS.map(({ key, title, description, icon: Icon }) => (
           <Link
             key={key}

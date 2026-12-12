@@ -31,7 +31,7 @@ import { httpError } from "../utils/httpError.js";
 
 import {
   cleanText,
-  normalizeEmail,
+  normalizeOptionalEmail,
   normalizeMembershipNo,
   normalizePlots,
 } from "../utils/memberValidation.js";
@@ -98,12 +98,14 @@ export const createMemberProfile = async (req, res) => {
   const normalizedPlots = plotResult.plots;
 
   const nomineeName = cleanText(nominee?.name, 50);
-  const nomineeEmail = normalizeEmail(nominee?.email);
   const normalizedNomineePhone = normalizePhone(nominee?.phone);
+  // Nominee name and phone are required; the email is optional.
+  const nomineeEmailResult = normalizeOptionalEmail(nominee?.email);
 
-  if (!nomineeName || !nomineeEmail || !normalizedNomineePhone) {
-    throw httpError(400, "Valid nominee information is required");
-  }
+  if (!nomineeName) throw httpError(400, "Nominee name is required (maximum 50 characters)");
+  if (!normalizedNomineePhone) throw httpError(400, "Invalid nominee phone number");
+  if (nomineeEmailResult.error) throw httpError(400, "Invalid nominee email");
+  const nomineeEmail = nomineeEmailResult.email;
 
   // ── Email comes from Clerk (verified), never from the request body ──
   // Network call, so it runs OUTSIDE the transaction.
@@ -190,7 +192,7 @@ export const createMemberProfile = async (req, res) => {
           nominee: {
             name: nomineeName,
             phone: normalizedNomineePhone,
-            email: nomineeEmail,
+            ...(nomineeEmail ? { email: nomineeEmail } : {}),
           },
           role: "member",
           pendingAdmin: false,
@@ -295,8 +297,9 @@ export const updateOwnProfile = async (req, res) => {
     const normalizedNomineePhone = normalizePhone(nominee?.phone);
     if (!normalizedNomineePhone) return badRequest(res, "Invalid nominee phone number");
 
-    const nomineeEmail = normalizeEmail(nominee?.email);
-    if (!nomineeEmail) return badRequest(res, "Invalid nominee email");
+    const nomineeEmailResult = normalizeOptionalEmail(nominee?.email);
+    if (nomineeEmailResult.error) return badRequest(res, "Invalid nominee email");
+    const nomineeEmail = nomineeEmailResult.email;
 
     const updatedMember = await updateOwnMemberProfile(clerkUserId, {
       name: cleanName,
@@ -307,7 +310,7 @@ export const updateOwnProfile = async (req, res) => {
       nominee: {
         name: nomineeName,
         phone: normalizedNomineePhone,
-        email: nomineeEmail,
+        ...(nomineeEmail ? { email: nomineeEmail } : {}),
       },
     });
 
