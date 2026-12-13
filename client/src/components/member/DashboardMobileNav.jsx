@@ -7,7 +7,7 @@
 import React, { useEffect, useRef } from "react";
 import { NavLink, Link, useLocation } from "react-router-dom";
 import {
-  LayoutDashboard, CreditCard, User, Bell, MessageCircle, Image,
+  LayoutDashboard, CreditCard, User, Bell, MessageCircle, Image, ClipboardList,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useDashboardNavigate } from "../../hooks/useDashboardNavigate";
@@ -19,6 +19,16 @@ const NAV_ITEMS = (t) => [
   { path: "notices",  shortLabel: t("tabsShort.notices"),  icon: Bell            },
   { path: "faqs",     shortLabel: t("tabsShort.faqs"),     icon: MessageCircle   },
 ];
+
+// Same pages as the desktop sidebar's "Community" group (they leave the
+// dashboard shell for the main site).
+const COMMUNITY_LINKS = (t) => [
+  { to: "/our-services", label: t("sidebar.services"), icon: ClipboardList },
+  { to: "/gallery", label: t("sidebar.gallery"), icon: Image },
+];
+
+const pillBase =
+  "flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap flex-shrink-0 border transition-colors duration-150";
 
 export default function DashboardMobileNav() {
   const { t } = useTranslation("dashboard");
@@ -47,31 +57,29 @@ export default function DashboardMobileNav() {
                 e.preventDefault();
                 dashboardNavigate(fullPath);
               }}
-              className={({ isActive }) => `
-                flex items-center gap-1.5 px-3.5 py-1.5 rounded-full
-                text-xs font-semibold whitespace-nowrap flex-shrink-0
-                border transition-all duration-150
-                ${isActive
-                  ? "bg-sidebar border-sidebar text-sidebar-foreground shadow-sm"
-                  : "bg-white border-gray-200 text-gray-500 hover:border-gray-300"
-                }
-              `}
+              className={({ isActive }) =>
+                `${pillBase} ${
+                  isActive
+                    ? "bg-sidebar border-sidebar text-sidebar-foreground shadow-sm"
+                    : "bg-white border-gray-200 text-gray-600 hover:border-gray-300"
+                }`
+              }
             >
-              <Icon style={{ width: 11, height: 11 }} />
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
               {shortLabel}
             </NavLink>
           );
         })}
-        <Link
-          to="/gallery"
-          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full
-            text-xs font-semibold whitespace-nowrap flex-shrink-0
-            border bg-white border-gray-200 text-gray-500
-            hover:border-gray-300 transition-all duration-150"
-        >
-          <Image style={{ width: 11, height: 11 }} />
-          {t("sidebar.gallery")}
-        </Link>
+        {COMMUNITY_LINKS(t).map(({ to, label, icon: Icon }) => (
+          <Link
+            key={to}
+            to={to}
+            className={`${pillBase} bg-white border-gray-200 text-gray-600 hover:border-gray-300`}
+          >
+            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+            {label}
+          </Link>
+        ))}
       </div>
     </div>
   );

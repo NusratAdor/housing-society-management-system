@@ -7,8 +7,8 @@
     "faqs": "FAQs"
   },
   "tabsShort": {
-    "overview": "Home",
-    "payment": "Pay",
+    "overview": "Overview",
+    "payment": "Payment",
     "profile": "Profile",
     "notices": "Notices",
     "faqs": "FAQs"
@@ -20,10 +20,15 @@
     "community": "Community",
     "gallery": "Gallery",
     "memberSince": "Member since",
-    "memberVerified": "Member · Verified"
+    "memberVerified": "Member · Verified",
+    "services": "Services"
   },
   "header": {
     "welcome": "Welcome, {{name}}",
     "plot": "Plot"
+  },
+  "pageDescriptions": {
+    "payment": "Your dues, payments and receipts.",
+    "faqs": "Ask the committee a question and read answered questions."
   }
 }

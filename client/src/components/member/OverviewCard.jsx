@@ -447,7 +447,7 @@ export default function OverviewCard({
                           {notice.title}
                         </p>
                         {isNew && (
-                          <span className="flex-shrink-0 text-[9px] font-bold
+                          <span className="flex-shrink-0 text-[11px] font-bold
                             px-1.5 py-0.5 bg-blue-100 text-blue-700
                             rounded-full uppercase tracking-wide">
                             {t("card.new")}

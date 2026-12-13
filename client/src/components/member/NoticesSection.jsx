@@ -23,6 +23,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ArrowRight, Bell, RefreshCw } from "lucide-react";
+import DashboardPageHeader from "./DashboardPageHeader";
 import { useTranslation } from "react-i18next";
 import { useAppContext } from "../../context/AppContext";
 import { formatDate } from "../../utils/formatDate";
@@ -86,25 +87,17 @@ export default function NoticesSection() {
       transition={{ duration: 0.3  }}
       className="space-y-5"
     >
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <Bell className="h-5 w-5 text-gray-400" />
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900">
-              {t("title")}
-            </h2>
-            <p className="text-sm text-gray-400 mt-0.5">
-              {t("subtitle")}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
+      {/* Header — same page header as the other dashboard tabs */}
+      <DashboardPageHeader
+        title={t("title")}
+        description={t("subtitle")}
+        actions={
+          <>
           <button
             onClick={handleRefresh}
             disabled={loading}
             title={t("refresh")}
+            aria-label={t("refresh")}
             className="p-2.5 rounded-xl border border-gray-200 hover:bg-gray-50
               text-gray-400 hover:text-gray-600 transition-colors
               disabled:opacity-40"
@@ -114,14 +107,11 @@ export default function NoticesSection() {
             }`} />
           </button>
 
-          {/* Exact match to ViewAllButton in NoticesPreview.jsx — same
-              border/gradient-hover treatment, kept as a Link (not
-              button) since this one navigates directly to /notices.    */}
           <Link
             to="/notices"
             className="flex items-center gap-2 font-outfit font-medium text-sm
                        border border-emerald-500 text-emerald-600
-                       rounded-md px-4 py-2
+                       rounded-md px-4 py-2 whitespace-nowrap
                        bg-transparent
                        hover:bg-gradient-to-r hover:from-emerald-500 hover:to-teal-600
                        hover:text-white hover:border-transparent hover:shadow-md
@@ -134,8 +124,9 @@ export default function NoticesSection() {
                          group-hover:translate-x-0.5"
             />
           </Link>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* Content */}
       {loading ? (

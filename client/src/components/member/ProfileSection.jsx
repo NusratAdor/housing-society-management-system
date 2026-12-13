@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import DashboardPageHeader from "./DashboardPageHeader";
 import { useAppContext } from "../../context/AppContext";
 import { normalizePhone } from "../../utils/phoneUtils";
 
@@ -533,27 +534,23 @@ export default function ProfileSection({ onActionComplete }) {
       className="w-full"
     >
       <form onSubmit={handleSave} className="space-y-6">
-        {/* Header */}
-        <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <h2 className="text-xl font-semibold text-slate-900">
-              {t("title")}
-            </h2>
-
-            <p className="mt-1 text-sm text-slate-500">{t("subtitle")}</p>
-          </div>
-
-          {isActiveMember && !editing && (
-            <button
-              type="button"
-              onClick={startEditing}
-              className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 lg:self-auto"
-            >
-              <Pencil className="h-4 w-4" />
-              {t("actions.edit")}
-            </button>
-          )}
-        </div>
+        {/* Header — same page header as the other dashboard tabs */}
+        <DashboardPageHeader
+          title={t("title")}
+          description={t("subtitle")}
+          actions={
+            isActiveMember && !editing ? (
+              <button
+                type="button"
+                onClick={startEditing}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                <Pencil className="h-4 w-4" />
+                {t("actions.edit")}
+              </button>
+            ) : null
+          }
+        />
 
         {/* All profile fields: read-only until "Edit profile" is pressed.
             <fieldset disabled> locks every input inside it at once. */}

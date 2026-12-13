@@ -237,7 +237,7 @@ export default function FAQSection() {
                 focus:border-[var(--color-primary)]
                 placeholder:text-gray-300 transition-colors"
             />
-            <span className={`absolute bottom-3 right-3 text-[10px] font-medium ${
+            <span className={`absolute bottom-3 right-3 text-[11px] font-medium ${
               charCount > MAX_CHARS * 0.9 ? "text-red-400" : "text-gray-300"
             }`}>
               {t("ask.charCount", { current: charCount, max: MAX_CHARS })}
@@ -339,7 +339,7 @@ export default function FAQSection() {
           </p>
           {answeredFAQs.length > 0 && (
             <span className="px-2 py-0.5 bg-emerald-50 text-emerald-600
-              text-[10px] font-semibold rounded-full">
+              text-[11px] font-semibold rounded-full">
               {answeredFAQs.length}
             </span>
           )}

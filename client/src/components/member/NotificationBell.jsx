@@ -168,7 +168,7 @@ const NotificationBell = ({
           <span
             className="absolute -top-0.5 -right-0.5 flex items-center
             justify-center min-w-[18px] h-[18px] px-1 rounded-full
-            bg-red-500 text-white text-[10px] font-bold leading-none"
+            bg-red-500 text-white text-[11px] font-bold leading-none"
           >
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
@@ -248,7 +248,7 @@ const NotificationBell = ({
                           {unread && (
                             <span
                               className="flex-shrink-0 px-2 py-0.5 rounded-full
-                              bg-emerald-50 text-emerald-700 text-[10px] font-semibold"
+                              bg-emerald-50 text-emerald-700 text-[11px] font-semibold"
                             >
                               {t("notifications.new")}
                             </span>

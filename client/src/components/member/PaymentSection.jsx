@@ -149,7 +149,7 @@ const STATUS_STYLES = {
 
 const StatusBadge = ({ status }) => (
   <span
-    className={`inline-block px-2 py-0.5 text-[10px] font-semibold
+    className={`inline-block px-2 py-0.5 text-[11px] font-semibold
     rounded-full border ${STATUS_STYLES[status] || "bg-gray-100 text-gray-500"}`}
   >
     {status.charAt(0).toUpperCase() + status.slice(1)}
@@ -297,7 +297,7 @@ const ExportControl = ({ t }) => {
             className="w-72 bg-white border border-gray-200 rounded-xl shadow-xl p-4"
           >
             <p
-              className="text-[10px] font-semibold text-gray-400 uppercase
+              className="text-[11px] font-semibold text-gray-400 uppercase
               tracking-wide mb-3 flex items-center gap-1.5"
             >
               <CalendarRange className="h-3 w-3" />
@@ -305,7 +305,7 @@ const ExportControl = ({ t }) => {
             </p>
             <div className="grid grid-cols-2 gap-2 mb-3">
               <div>
-                <label className="block text-[10px] text-gray-400 mb-1">
+                <label className="block text-[11px] text-gray-400 mb-1">
                   {t("export.from")}
                 </label>
                 <input
@@ -319,7 +319,7 @@ const ExportControl = ({ t }) => {
                 />
               </div>
               <div>
-                <label className="block text-[10px] text-gray-400 mb-1">
+                <label className="block text-[11px] text-gray-400 mb-1">
                   {t("export.to")}
                 </label>
                 <input
@@ -787,7 +787,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
               </p>
             </div>
             <div className="ml-auto text-right">
-              <p className="text-[10px] text-emerald-500 uppercase tracking-wide">
+              <p className="text-[11px] text-emerald-500 uppercase tracking-wide">
                 {t("summary.monthlyFee")}
               </p>
               <p className="text-xl font-bold text-emerald-700 font-playfair">
@@ -831,7 +831,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                 </div>
               </div>
               <div className="text-right flex-shrink-0">
-                <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+                <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                   {t("summary.monthlyFee")}
                 </p>
                 <p className="text-xl font-bold text-gray-700 font-playfair">
@@ -843,7 +843,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
 
           <div className="grid grid-cols-2 divide-x divide-gray-100 border-t border-gray-100">
             <div className="p-3.5 text-center">
-              <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+              <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                 {t("summary.monthlyDues")}
               </p>
               <p className="text-sm font-bold text-gray-800 mt-0.5">
@@ -851,7 +851,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
               </p>
             </div>
             <div className="p-3.5 text-center">
-              <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+              <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                 {t("summary.extraCharges")}
               </p>
               <p className="text-sm font-bold text-gray-800 mt-0.5">
@@ -867,7 +867,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
             >
               {paidThroughMonth && (
                 <div>
-                  <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+                  <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                     {t("paidThroughLabel")}
                   </p>
                   <p className="text-xs font-semibold text-gray-700 mt-0.5">
@@ -877,7 +877,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
               )}
               {nextDueMonth && (
                 <div>
-                  <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+                  <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                     {t("summary.nextDue")}
                   </p>
                   <p className="text-xs font-semibold text-gray-700 mt-0.5">
@@ -888,7 +888,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
               )}
               {lastPayment && (
                 <div>
-                  <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+                  <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                     {t("summary.lastPayment")}
                   </p>
                   <p className="text-xs font-semibold text-gray-700 mt-0.5">
@@ -902,7 +902,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
               )}
               {lastPayment?.receiptNumber && (
                 <div>
-                  <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+                  <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                     {t("summary.receipt")}
                   </p>
                   <p className="text-[11px] font-mono font-semibold text-gray-600 mt-0.5">
@@ -1105,7 +1105,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
       {/* ── 12-month history strip ─────────────────────────────────────── */}
       <div>
         <p
-          className="text-[10px] font-semibold text-gray-400 uppercase
+          className="text-[11px] font-semibold text-gray-400 uppercase
   tracking-widest mb-2"
         >
           {t("historyStripTitle")}
@@ -1224,14 +1224,14 @@ export default function PaymentSection({ onPaymentSuccess }) {
                         {m.year}
                       </span>
                       <span
-                        className={`text-[10px] mt-0.5 font-normal ${
+                        className={`text-[11px] mt-0.5 font-normal ${
                           isSelected ? "text-white/80" : "text-gray-400"
                         }`}
                       >
                         ৳{formatAmount(m.amount)}
                       </span>
                       {lockedByShortfall && idx === 0 && (
-                        <span className="text-[10px] mt-0.5 font-medium text-indigo-600">
+                        <span className="text-[11px] mt-0.5 font-medium text-indigo-600">
                           {t("monthly.shortfallChip", {
                             credit: formatAmount(shortfall.creditBalance),
                           })}
@@ -1453,7 +1453,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
         >
           <div className="flex items-center justify-between gap-4">
             <div>
-              <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+              <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                 {hasSelection ? t("pay.totalSelected") : t("pay.selectAbove")}
               </p>
               <p
@@ -1543,7 +1543,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
             <div className="mt-5">
               <div className="flex items-center gap-3 mb-3" aria-hidden="true">
                 <span className="h-px flex-1 bg-gray-200" />
-                <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-widest">
+                <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-widest">
                   {t("offline.divider")}
                 </span>
                 <span className="h-px flex-1 bg-gray-200" />
@@ -1700,7 +1700,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                             payment.breakdown.length > 0 ? (
                               <div className="px-5 py-3 space-y-2">
                                 <p
-                                  className="text-[10px] font-semibold text-gray-400
+                                  className="text-[11px] font-semibold text-gray-400
                                   uppercase tracking-wide mb-2"
                                 >
                                   {t("history.covered")}
