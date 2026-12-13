@@ -85,19 +85,20 @@ const Hero = () => {
 
   return (
     // Full screen, as in the original design (no white band under the
-    // hero). The photo is cropped only as much as the screen shape needs:
-    // the gate photo has room around the gate, so on laptops and desktops
-    // the sign and both side pillars stay in view. svh = the height the
-    // phone really shows; 100vh is the fallback; min-h for short screens.
+    // hero). The gate photo has extra plain road added at the bottom, so it
+    // is tall enough for wide screens: on laptops and desktops the whole
+    // gate, sign and both side pillars stay in view; only road is cropped.
+    // svh = the height the phone really shows; 100vh is the fallback.
     <div className="relative h-screen supports-[height:100svh]:h-svh min-h-[520px] w-full overflow-hidden">
       {/* The photo is already colour-graded (bright, light cool tone), so no
           CSS filter. Readability comes from two soft gradients: one behind
           the transparent navbar (the gate beam behind it is light grey, so
           white menu text needs it) and one behind the title. */}
       <div
-        // 52.5% keeps the GOHS pillar (slightly right of the photo's
-        // middle) in the centre when the sides are cropped.
-        className="absolute inset-0 bg-cover bg-[position:52.5%_center] bg-no-repeat"
+        // Anchored to the top (the sign must never be cut; extra road at the
+        // bottom is what gets cropped). 52.5% keeps the GOHS pillar centred
+        // when the sides are cropped (narrow screens, phones).
+        className="absolute inset-0 bg-cover bg-[position:52.5%_top] bg-no-repeat"
         style={{ backgroundImage: `url(${heroImage})` }}
         aria-hidden="true"
       />

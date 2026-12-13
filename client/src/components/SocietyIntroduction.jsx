@@ -86,7 +86,7 @@ const SocietyIntroduction = () => {
               alt={t("intro.imageAlt")}
               // The photo's own shape, so the whole gate is shown (a fixed
               // 380-440px height cut off both sides and looked zoomed in).
-              className="block w-full h-auto aspect-[1487/640] object-cover"
+              className="block w-full h-auto aspect-[1577/600] object-cover"
             />
           </div>
 
