@@ -38,7 +38,7 @@ import memberSeatRoutes from "./memberSeatRoutes.js";
 
 import { validateObjectId } from "../middleware/validateObjectId.js";
 
-import { getServiceRequests, markRequestDone } from "../controllers/serviceRequestController.js";
+import { getServiceRequests, markRequestDone, updateGuestHouseRate } from "../controllers/serviceRequestController.js";
 
 
 const router = express.Router();
@@ -78,6 +78,7 @@ router.get("/dashboard/member-due-status", getMemberDueStatus);
 
 router.get("/service-requests", getServiceRequests);
 router.patch("/service-requests/:id/done", validateObjectId(), markRequestDone);
+router.put("/service-rates/guest-house", updateGuestHouseRate);
 
 router.get("/audit-log", getAuditLogHandler);
 

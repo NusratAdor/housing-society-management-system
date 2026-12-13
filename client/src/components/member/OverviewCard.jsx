@@ -194,6 +194,7 @@ export default function OverviewCard({
   const firstName          = memberProfile?.name?.split(" ")[0] ?? t("card.fallbackName");
   const totalDue           = breakdown?.totalDue      ?? 0;
   const isPaid             = breakdown?.paymentStatus === "Paid";
+  const plots              = Array.isArray(memberProfile?.plots) ? memberProfile.plots : [];
   const lastPayment        = breakdown?.lastPayment   ?? null;
   const nextDue            = breakdown?.nextDueMonth  ?? null;
 
@@ -257,6 +258,38 @@ export default function OverviewCard({
       </div>
     </div>
 
+    {/* Right — membership details. Members open the dashboard to check
+        "my number / my plot" often (forms, office visits), so it stays one
+        glance away, the way account portals show the account / unit
+        number next to the greeting. */}
+    <dl className="w-full sm:w-64 shrink-0 rounded-xl border border-slate-200 bg-white/90
+      p-4 shadow-sm divide-y divide-slate-100">
+      <div className="flex items-baseline justify-between gap-3 pb-2.5">
+        <dt className="text-xs text-slate-500">{t("card.memberId")}</dt>
+        <dd className="font-mono text-sm font-semibold text-slate-900">
+          {memberProfile?.membershipNo ?? "—"}
+        </dd>
+      </div>
+      <div className="flex items-baseline justify-between gap-3 py-2.5">
+        <dt className="text-xs text-slate-500">{t("card.plots")}</dt>
+        <dd className="text-right text-sm font-semibold text-slate-900">
+          {plots.length === 0
+            ? "—"
+            : plots.map((plot) => (
+                <span key={`${plot.plotNo}-${plot.plotSize}`} className="block">
+                  {t("card.plotWithSize", { plot: plot.plotNo, size: plot.plotSize })}
+                </span>
+              ))}
+        </dd>
+      </div>
+      <div className="flex items-baseline justify-between gap-3 pt-2.5">
+        <dt className="text-xs text-slate-500">{t("card.designation")}</dt>
+        <dd className="min-w-0 truncate text-right text-sm font-semibold text-slate-900">
+          {memberProfile?.designation || "—"}
+        </dd>
+      </div>
+    </dl>
+
   </div>
 </div>
 
@@ -282,8 +315,8 @@ export default function OverviewCard({
           </button>
         </div>
 
-        <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div>
+        <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
+          <div className="col-span-2 sm:col-span-1">
             <dt className="text-xs text-gray-500">{t("card.dueAmount")}</dt>
             <dd className={`mt-1 text-2xl font-semibold tabular-nums ${
               breakdownError ? "text-gray-400" : isPaid ? "text-emerald-600" : "text-amber-700"
@@ -471,7 +504,9 @@ export default function OverviewCard({
               <p className="text-sm text-gray-400">{t("card.noNotifications")}</p>
             </div>
           ) : (
-            <div className="divide-y divide-gray-50 overflow-y-auto max-h-72">
+            // Latest 5, newest first, no inner scrollbar. The bell holds the
+            // longer list and "mark as read".
+            <div className="divide-y divide-gray-50">
               {memberNotifications.map(n => {
                 const { Icon: NIcon, bg: nBg, color: nColor } = notifMeta(n);
                 return (
@@ -483,7 +518,9 @@ export default function OverviewCard({
                       <NIcon className={`h-3 w-3 ${nColor}`} />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs text-gray-700 leading-relaxed line-clamp-2">
+                      <p className={`text-xs leading-relaxed line-clamp-2 ${
+                        n.isRead === false ? "font-semibold text-gray-900" : "text-gray-700"
+                      }`}>
                         {n.content}
                       </p>
                       <p className="text-[11px] text-gray-400 mt-0.5">

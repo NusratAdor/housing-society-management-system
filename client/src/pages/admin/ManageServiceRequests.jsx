@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useAppContext } from "../../context/AppContext";
 import usePageTitle from "../../hooks/usePageTitle";
 import AdminPageHeader from "../../components/admin/AdminPageHeader";
+import GuestHouseRateCard from "../../components/admin/GuestHouseRateCard";
 import { formatDate } from "../../utils/formatDate";
 
 const NAMES = { "guest-house": "Guest House booking", water: "Water service", electrical: "Electrical service" };
@@ -72,6 +73,8 @@ const ManageServiceRequests = () => {
   return (
     <div className="bg-white pb-12">
       <AdminPageHeader title="Service Requests" description="Guest house bookings and water / electrical requests from members." />
+
+      <GuestHouseRateCard />
 
       <div className="flex items-center justify-between border-b border-gray-200">
         <div className="flex">

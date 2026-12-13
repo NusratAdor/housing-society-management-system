@@ -46,6 +46,7 @@ const auditLogSchema = new mongoose.Schema(
         "SEAT_DELETED",
         "SEAT_IMPORTED",
         "STAFF_ACTIVATED",
+        "SERVICE_RATE_CHANGED",
       ],
     },
 

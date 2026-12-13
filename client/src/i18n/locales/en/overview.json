@@ -39,6 +39,7 @@
     "welcome": "Welcome to GOMCS",
     "memberId": "Member ID",
     "plots": "Plots",
+    "plotWithSize": "{{plot}} (size {{size}})",
     "designation": "Designation",
     "stats": {
       "newNotices": "New Notices",

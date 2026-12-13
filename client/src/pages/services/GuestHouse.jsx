@@ -6,7 +6,7 @@ import usePageTitle from "../../hooks/usePageTitle";
 import { useAppContext } from "../../context/AppContext";
 import { getDhakaDateInputValue } from "../../utils/formatDate";
 import { isValidPhone } from "../../utils/phoneUtils";
-import { GUEST_HOUSE_RATE } from "../../utils/serviceInfo";
+import useGuestHouseRate from "../../hooks/useGuestHouseRate";
 import {
   ServiceHero,
   MemberGate,
@@ -206,6 +206,7 @@ const GuestHouse = () => {
   const { t } = useTranslation("services");
   const { t: tc } = useTranslation("common");
   usePageTitle(t("guestHouse.pageTitle"));
+  const guestHouseRate = useGuestHouseRate();
 
   return (
     <div className="w-full bg-white min-h-screen">
@@ -240,8 +241,9 @@ const GuestHouse = () => {
 
         <div className="inline-flex flex-wrap items-baseline gap-x-2 rounded-xl border border-gray-200 bg-gray-50 px-5 py-3">
           <span className="text-sm text-gray-600">{t("guestHouse.rate")}</span>
-          <span className="text-2xl font-bold text-gray-900">
-            ৳{GUEST_HOUSE_RATE}
+          {/* Set by an admin (Service Requests page). "—" until it loads. */}
+          <span className="text-2xl font-bold text-gray-900 tabular-nums">
+            {guestHouseRate === null ? "—" : `৳${guestHouseRate.toLocaleString("en-IN")}`}
           </span>
           <span className="text-sm text-gray-600">{t("guestHouse.perNight")}</span>
         </div>

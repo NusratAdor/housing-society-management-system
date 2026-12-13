@@ -103,6 +103,12 @@ const ACTIVITY_META = {
 // Types to suppress from the activity feed display
 const HIDDEN_ACTIVITY_TYPES = new Set(["FAQ"]);
 
+// Dashboard lists are short previews with a fixed number of rows, newest (or
+// highest) first, and a "View all" link to the full page — no inner scroll
+// areas. New items push the oldest off the bottom; nothing is deleted.
+const DASHBOARD_LIST_SIZE = 5;
+const ACTIVITY_LIST_SIZE = 8;
+
 const ActivityIcon = ({ type }) => {
   const meta = ACTIVITY_META[type] ?? ACTIVITY_META.Member;
   const Icon = meta.icon;
@@ -220,21 +226,6 @@ const Dashboard = () => {
       // Silent
     }
   }, [axios, getToken]);
-
-  const handleClearNotifications = async () => {
-    try {
-      const token = await getToken();
-      const { data } = await axios.delete("/api/notifications", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (data.success) {
-        setActivity([]);
-        toast.success("Activity cleared");
-      }
-    } catch {
-      toast.error("Failed to clear activity");
-    }
-  };
 
   useEffect(() => {
     fetchDashboard(false);
@@ -533,9 +524,11 @@ const Dashboard = () => {
               <h3 className="font-playfair text-base font-semibold text-gray-800">
                 Highest Outstanding
               </h3>
+              {/* Full list = the Outstanding Dues report (every member with
+                  dues, highest first, with PDF / CSV). */}
               <Link
-                to="/admin/payments"
-                className="text-xs text-[var(--color-primary)] hover:underline"
+                to="/admin/reports/outstanding"
+                className="text-xs font-semibold text-[var(--color-primary)] hover:underline"
               >
                 View all
               </Link>
@@ -546,7 +539,7 @@ const Dashboard = () => {
               </p>
             ) : (
               <div className="space-y-3">
-                {outstanding.members.slice(0, 5).map((item) => (
+                {outstanding.members.slice(0, DASHBOARD_LIST_SIZE).map((item) => (
                   <div
                     key={item.memberId}
                     className="flex items-center justify-between py-2
@@ -575,16 +568,26 @@ const Dashboard = () => {
             transition={{ delay: 0.4 }}
             className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm"
           >
-            <h3 className="font-playfair text-base font-semibold text-gray-800 mb-4">
-              Recent Payments
-            </h3>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-playfair text-base font-semibold text-gray-800">
+                Recent Payments
+              </h3>
+              {/* Full list = the Collection report (all payments for a
+                  period, with PDF / CSV). */}
+              <Link
+                to="/admin/reports/collection"
+                className="text-xs font-semibold text-[var(--color-primary)] hover:underline"
+              >
+                View all
+              </Link>
+            </div>
             {recentPayments.length === 0 ? (
               <p className="text-sm text-gray-400 text-center py-6">
                 No payments yet
               </p>
             ) : (
               <div className="space-y-3">
-                {recentPayments.slice(0, 5).map((payment) => (
+                {recentPayments.slice(0, DASHBOARD_LIST_SIZE).map((payment) => (
                   <div
                     key={payment._id}
                     className="flex items-center justify-between py-2
@@ -692,37 +695,18 @@ const Dashboard = () => {
               <h3 className="font-playfair text-base font-semibold text-gray-800">
                 Recent Activity
               </h3>
-              {/* Badge shows only the visible (non-suppressed) count */}
-              {(() => {
-                const visibleCount = activity.filter(
-                  (item) => !HIDDEN_ACTIVITY_TYPES.has(item.type),
-                ).length;
-                return visibleCount > 0 ? (
-                  <span
-                    className="px-2 py-0.5 bg-blue-50 text-blue-600
-            text-[10px] font-semibold rounded-full"
-                  >
-                    {visibleCount}
-                  </span>
-                ) : null;
-              })()}
             </div>
-            {activity.length > 0 && (
-              <button
-                onClick={handleClearNotifications}
-                className="text-xs text-gray-400 hover:text-gray-600
-          font-outfit transition-colors"
-              >
-                Clear all
-              </button>
-            )}
+            <span className="text-xs text-gray-400">Latest {ACTIVITY_LIST_SIZE}</span>
           </div>
 
           {(() => {
             // Filter out admin-self-generated types before rendering
-            const visibleActivity = activity.filter(
-              (item) => !HIDDEN_ACTIVITY_TYPES.has(item.type),
-            );
+            // Newest first, a fixed number of rows (no inner scrollbar).
+            // Older items drop off the bottom as new ones arrive; the
+            // records themselves stay on their own pages.
+            const visibleActivity = activity
+              .filter((item) => !HIDDEN_ACTIVITY_TYPES.has(item.type) && ACTIVITY_META[item.type])
+              .slice(0, ACTIVITY_LIST_SIZE);
 
             if (visibleActivity.length === 0) {
               return (

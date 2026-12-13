@@ -2,7 +2,6 @@ import React from "react";
 import { BedDouble, Wrench } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import usePageTitle from "../hooks/usePageTitle";
-import { GUEST_HOUSE_RATE } from "../utils/serviceInfo";
 import { ServiceHero, ServiceCard } from "../components/services/ServiceParts";
 
 const Services = () => {

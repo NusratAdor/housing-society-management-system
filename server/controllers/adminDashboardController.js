@@ -127,7 +127,7 @@ export const getFullAdminDashboard = async (req, res) => {
         getMonthlyCollectionTrend(12),
         getOutstandingMembersList({ page: 1, limit: 5 }),
         getExtraChargeAnalytics(),
-        getRecentPayments(10),
+        getRecentPayments(5), // dashboard shows 5; full list = Collection report
         getPendingPaymentsCount(),
       ]);
 

@@ -39,6 +39,7 @@
     "welcome": "জিওএমসিএস-এ স্বাগতম",
     "memberId": "সদস্য নম্বর",
     "plots": "প্লট",
+    "plotWithSize": "{{plot}} (সাইজ {{size}})",
     "designation": "পদবি",
     "stats": {
       "newNotices": "নতুন নোটিস",
