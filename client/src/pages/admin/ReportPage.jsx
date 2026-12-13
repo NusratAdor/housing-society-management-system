@@ -8,10 +8,11 @@ import React, {
   useEffect,
   useMemo,
   useRef,
+  useDeferredValue,
   useState,
 } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, FileText, Loader2, Sheet } from "lucide-react";
+import { ArrowLeft, FileText, Loader2, Search, Sheet } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import { useAppContext } from "../../context/AppContext";
@@ -34,6 +35,9 @@ const dash = (n) => (n ? formatAmount(n) : "—");
 const monthLabel = ({ month, year }) =>
   `${new Date(2000, month - 1).toLocaleDateString("en-GB", { month: "short" })} ${year}`;
 
+// Text a row can be found by (search box). Case-insensitive "contains".
+const joinText = (...parts) => parts.filter(Boolean).join(" ").toLowerCase();
+
 const STATUS_BADGE = {
   active: "border-emerald-200 bg-emerald-50 text-emerald-700",
   removed: "border-slate-200 bg-slate-100 text-slate-600",
@@ -47,6 +51,11 @@ const REPORTS = {
     description:
       "Members with contact details, plot count and total plot area.",
     filters: { status: true },
+    search: {
+      placeholder: "Search name, number, phone or plot",
+      text: (r) =>
+        joinText(r.name, r.membershipNo, r.phone, r.designation, ...(r.plots || []).map((p) => p.plotNo)),
+    },
     summary: (d) => [
       { label: "Members", value: d.summary.totalMembers },
       { label: "Plots", value: d.summary.totalPlots },
@@ -103,6 +112,10 @@ const REPORTS = {
     description:
       "Cash received in a period, split into monthly dues, extra charges and advance credit.",
     filters: { range: true },
+    search: {
+      placeholder: "Search member, number or receipt",
+      text: (p) => joinText(p.member?.name, p.member?.membershipNo, p.receiptNumber),
+    },
     summary: (d) => [
       {
         label: "Total collected",
@@ -164,6 +177,10 @@ const REPORTS = {
     description:
       "Active members with unpaid charges, how much, since when, and any credit they hold.",
     filters: {},
+    search: {
+      placeholder: "Search member name or number",
+      text: (r) => joinText(r.name, r.membershipNo),
+    },
     summary: (d) => [
       { label: "Members with dues", value: d.summary.membersWithDues },
       { label: "Monthly dues", value: money(d.summary.totalMonthly) },
@@ -287,7 +304,7 @@ const REPORTS = {
 
 // ── Table (memoised: only re-renders when the rows really change) ─────────────
 
-const DataTable = React.memo(function DataTable({ columns, rows, rowKey }) {
+const DataTable = React.memo(function DataTable({ columns, rows, rowKey, emptyText }) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
       <table className="w-full min-w-[640px] text-sm">
@@ -311,7 +328,7 @@ const DataTable = React.memo(function DataTable({ columns, rows, rowKey }) {
                 colSpan={columns.length}
                 className="px-4 py-12 text-center text-sm text-slate-400"
               >
-                Nothing to show for these filters.
+                {emptyText || "Nothing to show for these filters."}
               </td>
             </tr>
           ) : (
@@ -559,6 +576,18 @@ const ReportView = ({ reportKey, config }) => {
   );
 
   const rows = useMemo(() => (data ? config.rows(data) : []), [data, config]);
+
+  // Search filters the table on screen only (the data is already loaded, no
+  // extra request). Summary totals and the PDF / CSV stay for the whole
+  // report. useDeferredValue keeps typing smooth on long lists.
+  const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query.trim().toLowerCase());
+  const shownRows = useMemo(() => {
+    if (!config.search || !deferredQuery) return rows;
+    return rows.filter((row) => config.search.text(row).includes(deferredQuery));
+  }, [rows, deferredQuery, config]);
+  const hasFilterBar =
+    needsMember || config.filters.status || config.filters.range || config.search;
   const summary = data ? config.summary(data) : [];
 
   return (
@@ -604,8 +633,35 @@ const ReportView = ({ reportKey, config }) => {
         </div>
       </div>
 
-      {/* Filters */}
+      {/* Filters (only when the report has any — no empty bar) */}
+      {hasFilterBar && (
       <div className="mt-5 flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+        {config.search && (
+          <div className="w-full sm:w-72">
+            <label
+              htmlFor="report-search"
+              className="mb-1 block text-xs font-semibold text-slate-600"
+            >
+              Search
+            </label>
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                id="report-search"
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={config.search.placeholder}
+                autoComplete="off"
+                className="h-10 w-full rounded-md border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10"
+              />
+            </div>
+          </div>
+        )}
+
         {needsMember && (
           <div>
             <p className="mb-1 text-xs font-semibold text-slate-600">Member</p>
@@ -690,6 +746,7 @@ const ReportView = ({ reportKey, config }) => {
           </>
         )}
       </div>
+      )}
       {rangeProblem && (
         <p className="mt-2 text-xs text-red-600">{rangeProblem}</p>
       )}
@@ -773,10 +830,18 @@ const ReportView = ({ reportKey, config }) => {
               ))}
             </dl>
 
+            {config.search && deferredQuery && (
+              <p className="mb-2 text-xs text-slate-500">
+                Showing {shownRows.length} of {rows.length}. Totals, PDF and
+                CSV cover the whole report.
+              </p>
+            )}
+
             <DataTable
               columns={config.columns}
-              rows={rows}
+              rows={shownRows}
               rowKey={config.rowKey}
+              emptyText={deferredQuery ? "No results match your search." : undefined}
             />
 
             {data.truncated && (
