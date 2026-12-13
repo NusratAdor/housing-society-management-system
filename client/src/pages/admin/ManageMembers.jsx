@@ -7,6 +7,7 @@ import React, {
   useLayoutEffect,
 } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "react-hot-toast";
 import {
   AlertTriangle,
@@ -46,6 +47,13 @@ import { logApiError } from "../../utils/apiError";
 const PLOT_SIZES = [6.5, 7, 9, 10, 13];
 
 const MEMBERS_PER_PAGE = 25;
+
+// Asked for admin access and still waiting for a decision (same rule the
+// backend uses for the "Needs your attention" count).
+const isAwaitingAdminDecision = (member) =>
+  member.pendingAdmin === true &&
+  member.role !== "admin" &&
+  member.status === "active";
 
 const createEmptyPlot = () => ({
   plotNo: "",
@@ -170,6 +178,12 @@ const ManageMembers = () => {
   const [plotSizeFilter, setPlotSizeFilter] = useState("all");
 
   const [sortBy, setSortBy] = useState("membership");
+  // "Admin access requests only" view. ?view=admin-requests (from the
+  // dashboard "Needs your attention" list) opens it directly.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestsOnly = searchParams.get("view") === "admin-requests";
+  const setRequestsOnly = (on) =>
+    setSearchParams(on ? { view: "admin-requests" } : {}, { replace: true });
   const [currentPage, setCurrentPage] = useState(1);
 
   const [editingMember, setEditingMember] = useState(null);
@@ -316,9 +330,12 @@ const ManageMembers = () => {
         plotSizeFilter === "all" ||
         getMemberPlotSizes(member).includes(selectedPlotSize);
 
-      return matchesText && matchesPlotSize;
+      const matchesRequest =
+        !requestsOnly || isAwaitingAdminDecision(member);
+
+      return matchesText && matchesPlotSize && matchesRequest;
     });
-  }, [members, searchTerm, plotSizeFilter]);
+  }, [members, searchTerm, plotSizeFilter, requestsOnly]);
 
   /*
    * ------------------------------------------------------------
@@ -366,7 +383,7 @@ const ManageMembers = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, plotSizeFilter, sortBy]);
+  }, [searchTerm, plotSizeFilter, sortBy, requestsOnly]);
 
   useEffect(() => {
     setOpenDuePopover(null);
@@ -423,6 +440,8 @@ const ManageMembers = () => {
   const removedCount = members.filter(
     (member) => member.status === "removed",
   ).length;
+
+  const adminRequestCount = members.filter(isAwaitingAdminDecision).length;
 
   /*
    * ------------------------------------------------------------
@@ -1015,6 +1034,34 @@ const ManageMembers = () => {
             </p>
           </div>
         </div>
+
+        {/* --------------------------------------------------------
+            Admin access requests waiting (hidden when there are none)
+        --------------------------------------------------------- */}
+
+        {(adminRequestCount > 0 || requestsOnly) && (
+          <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5">
+              <Shield className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+              <p className="text-sm text-amber-900">
+                {requestsOnly
+                  ? "Showing admin access requests only."
+                  : `${adminRequestCount} ${
+                      adminRequestCount === 1 ? "member has" : "members have"
+                    } asked for admin access.`}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="self-start border-amber-300 bg-white text-amber-900 hover:bg-amber-100 sm:self-auto"
+              onClick={() => setRequestsOnly(!requestsOnly)}
+            >
+              {requestsOnly ? "Show all members" : "Review requests"}
+            </Button>
+          </div>
+        )}
 
         {/* --------------------------------------------------------
             Filters

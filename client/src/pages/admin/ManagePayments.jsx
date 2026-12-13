@@ -8,6 +8,7 @@
 // Verified.
 
 import React, { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import PendingPayments  from "./tabs/PendingPayments";
 import VerifiedPayments from "./tabs/VerifiedPayments";
 import ManualPayments   from "./tabs/ManualPayments";
@@ -28,7 +29,12 @@ const TABS = [
 ];
 
 const ManagePayments = () => {
-  const [activeTab,      setActiveTab]      = useState("verified");
+  // ?tab=manual opens a tab directly (used by the dashboard "Needs your
+  // attention" links). Unknown values fall back to Verified.
+  const [searchParams] = useSearchParams();
+  const [activeTab,      setActiveTab]      = useState(() =>
+    TABS.some((tab) => tab.key === searchParams.get("tab")) ? searchParams.get("tab") : "verified",
+  );
   const [pendingCount,   setPendingCount]   = useState(0);
   const [verifiedCount,  setVerifiedCount]  = useState(0);
   // Late online payments waiting to be moved into Verified (amber badge).

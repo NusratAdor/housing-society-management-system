@@ -20,15 +20,25 @@ const linkClass = ({ isActive }) =>
       : "text-gray-700 hover:bg-gray-100 hover:text-emerald-700"
   }`;
 
-const Links = ({ links, onNavigate }) =>
+// Number of items waiting on that page (payments to check, requests…).
+const CountBadge = ({ count }) =>
+  count > 0 ? (
+    <span className="ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 px-1.5 text-xs font-semibold tabular-nums text-white">
+      {count > 99 ? "99+" : count}
+      <span className="sr-only"> waiting</span>
+    </span>
+  ) : null;
+
+const Links = ({ links, badges = {}, onNavigate }) =>
   links.map(({ name, path, icon: Icon, end }) => (
     <NavLink key={path} to={path} end={end} className={linkClass} onClick={onNavigate}>
       <Icon className="h-5 w-5 shrink-0" strokeWidth={2} aria-hidden="true" />
       <span className="truncate">{name}</span>
+      <CountBadge count={badges[path]} />
     </NavLink>
   ));
 
-const AdminSidebar = ({ links, open = false, onClose = () => {} }) => {
+const AdminSidebar = ({ links, badges, open = false, onClose = () => {} }) => {
   const panelRef = useRef(null);
 
   // Drawer: Escape closes it; focus moves into it when it opens.
@@ -50,7 +60,7 @@ const AdminSidebar = ({ links, open = false, onClose = () => {} }) => {
         className="hidden w-64 shrink-0 flex-col gap-0.5 overflow-y-auto overscroll-contain
           border-r border-gray-200 bg-white px-3 py-4 lg:flex"
       >
-        <Links links={links} />
+        <Links links={links} badges={badges} />
       </nav>
 
       {/* Phones and tablets: drawer. */}
@@ -81,7 +91,7 @@ const AdminSidebar = ({ links, open = false, onClose = () => {} }) => {
             </button>
           </div>
           <div className="flex flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-3 py-3">
-            <Links links={links} onNavigate={onClose} />
+            <Links links={links} badges={badges} onNavigate={onClose} />
           </div>
         </nav>
       </div>

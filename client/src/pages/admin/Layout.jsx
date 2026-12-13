@@ -11,6 +11,7 @@ import Sidebar       from "../../components/admin/Sidebar";
 import StaffSidebar  from "../../components/admin/StaffSidebar";
 import { useAppContext } from "../../context/AppContext";
 import RouteFallback from "../../components/RouteFallback";
+import useAdminAttention, { attentionByPath } from "../../hooks/useAdminAttention";
 
 const Layout = () => {
   const { isContentManager } = useAppContext();
@@ -20,6 +21,10 @@ const Layout = () => {
   const wasOpen = useRef(false);
 
   const closeMenu = useCallback(() => setMenuOpen(false), []);
+  // Work waiting for this admin: sidebar badges + dashboard list.
+  const { counts: attention } = useAdminAttention();
+  const badges = attentionByPath(attention);
+  const hasWaiting = Object.values(badges).some((n) => n > 0);
 
   // New page: close the drawer and start at the top.
   useEffect(() => {
@@ -39,13 +44,13 @@ const Layout = () => {
 
   return (
     <div style={{ animation: "page-fade 0.4s ease both" }} className="flex h-screen flex-col bg-white supports-[height:100dvh]:h-dvh">
-      <Navbar onMenuClick={() => setMenuOpen(true)} menuOpen={menuOpen} />
+      <Navbar onMenuClick={() => setMenuOpen(true)} menuOpen={menuOpen} hasAlerts={hasWaiting} />
       <div className="flex flex-1 overflow-hidden">
-        <Menu open={menuOpen} onClose={closeMenu} />
+        <Menu open={menuOpen} onClose={closeMenu} badges={badges} />
         <main ref={scrollRef} className="min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           <div className="mx-auto w-full max-w-7xl">
             <Suspense fallback={<RouteFallback />}>
-              <Outlet />
+              <Outlet context={{ attention }} />
             </Suspense>
           </div>
         </main>

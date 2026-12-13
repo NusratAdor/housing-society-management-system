@@ -1,5 +1,16 @@
 // client/src/components/member/OverviewCard.jsx
 //
+// REDESIGN v3 (dashboard review):
+//   - Payments moved to the top as the main card (amount due, next due,
+//     last payment, one button). It was a strip at the bottom plus a
+//     "Payment Status" card repeating it.
+//   - The 4-card stat strip removed: "New Notices" and "Notifications"
+//     repeated the lists below (and Notifications did nothing on click),
+//     "Payment Status" repeated the payment card. Pending questions now
+//     show as one row, only when there is something waiting.
+//   - Member ID / plot / designation panel removed from the greeting:
+//     the sidebar already shows name + ID, the Profile page shows the rest.
+//
 // REDESIGN v2 — fixes from review:
 //
 //   1. Max-width container — content constrained to max-w-6xl, centered
@@ -21,12 +32,11 @@
 //
 //   5. Skeleton colors fixed — visible gray on white background.
 
-import React, { useEffect, useCallback, useState, useMemo } from "react";
+import React, { useEffect, useCallback, useState } from "react";
 import { motion }        from "framer-motion";
 import {
   AlertCircle, ArrowRight, Bell, CreditCard,
   HelpCircle, ChevronRight, FileText, Activity,
-  IdCard, MapPin, Briefcase,
 } from "lucide-react";
 import { Link }          from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -120,44 +130,6 @@ function notifMeta(n) {
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-function HeroInfoRow({ label, value, mono = false }) {
-  return (
-    <div>
-      <p className="text-[10px] text-slate-400 uppercase tracking-wide mb-0.5">
-        {label}
-      </p>
-      <p className={`text-xs font-semibold text-white leading-tight ${
-        mono ? "font-mono" : ""
-      }`}>
-        {value}
-      </p>
-    </div>
-  );
-}
-
-function StatCard({ label, value, icon: Icon, iconBg, iconColor,
-  badgeBg, onClick, sub, valueIsText = false }) {
-  return (
-    <button
-      onClick={onClick}
-      className="bg-white border border-gray-200 rounded-2xl p-4
-        text-left hover:shadow-md hover:border-gray-300
-        transition-all duration-150 active:scale-[0.98]"
-    >
-      <div className="flex items-start justify-between gap-2 mb-3">
-        <div className={`p-2 rounded-xl ${iconBg}`}>
-          <Icon className={`h-4 w-4 ${iconColor}`} />
-        </div>
-        <span className={`text-[10px] font-bold px-2 py-1 rounded-full text-white ${badgeBg}`}>
-          {valueIsText ? value : value}
-        </span>
-      </div>
-      <p className="text-xs font-semibold text-gray-800 mb-0.5">{label}</p>
-      <p className="text-[11px] text-gray-400 line-clamp-1">{sub}</p>
-    </button>
-  );
-}
-
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
 export default function OverviewCard({
@@ -224,12 +196,7 @@ export default function OverviewCard({
   const isPaid             = breakdown?.paymentStatus === "Paid";
   const lastPayment        = breakdown?.lastPayment   ?? null;
   const nextDue            = breakdown?.nextDueMonth  ?? null;
-  const unreadNotifCount   = memberNotifications.length;
 
-  const newNoticesCount = useMemo(() => {
-    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    return notices.filter(n => new Date(n.createdAt).getTime() > cutoff).length;
-  }, [notices]);
 
   if (loadingBreakdown) return <OverviewSkeleton />;
 
@@ -250,7 +217,6 @@ export default function OverviewCard({
        and content all stay light so they read as one calm zone rather
        than competing with the sidebar for "dark and important." ── */}
 <div className="relative rounded-2xl overflow-hidden
-  min-h-[160px] md:min-h-[180px]
   bg-[var(--dashboard-accent-soft)]
   border border-blue-100">
 
@@ -291,120 +257,92 @@ export default function OverviewCard({
       </div>
     </div>
 
-    {/* Right — elevated white card via border + shadow, since the
-        background is no longer dark enough to create contrast on
-        its own. Same clean panel you asked for, adapted to a light
-        backdrop. */}
-    <div className="flex-shrink-0 bg-white border border-blue-100
-  shadow-md rounded-lg p-4 min-w-[190px]">
-  <div className="space-y-3">
-    <div className="flex items-center gap-2.5">
-      <div className="p-1.5 rounded-md bg-blue-50 flex-shrink-0">
-        <IdCard className="h-3.5 w-3.5 text-blue-600" />
-      </div>
-      <div className="min-w-0">
-        <p className="text-[10px] text-gray-400 uppercase tracking-wide">
-          {t("card.memberId")}
-        </p>
-        <p className="text-xs font-semibold text-gray-800 font-mono">
-          {memberProfile?.membershipNo ?? "—"}
-        </p>
-      </div>
-    </div>
-
-   {Array.isArray(memberProfile?.plots) &&
-  memberProfile.plots.length > 0 && (
-    <div className="flex items-center gap-2.5">
-      <div className="p-1.5 rounded-md bg-blue-50 flex-shrink-0">
-        <MapPin className="h-3.5 w-3.5 text-blue-600" />
-      </div>
-
-      <div className="min-w-0">
-        <p className="text-[10px] text-gray-400 uppercase tracking-wide">
-          {t("card.plots")}
-        </p>
-
-        <p className="text-xs font-semibold text-gray-800">
-          {memberProfile.plots
-            .map(
-              (plot) =>
-                `${plot.plotNo} (${plot.plotSize})`
-            )
-            .join(", ")}
-        </p>
-      </div>
-    </div>
-  )}
-
-    {memberProfile?.designation && (
-      <div className="flex items-center gap-2.5">
-        <div className="p-1.5 rounded-md bg-blue-50 flex-shrink-0">
-          <Briefcase className="h-3.5 w-3.5 text-blue-600" />
-        </div>
-        <div className="min-w-0">
-          <p className="text-[10px] text-gray-400 uppercase tracking-wide">
-            {t("card.designation")}
-          </p>
-          <p className="text-xs font-semibold text-gray-800">
-            {memberProfile.designation}
-          </p>
-        </div>
-      </div>
-    )}
-  </div>
-</div>
   </div>
 </div>
 
-      {/* ── 2. Stat strip — 4 cards, all actionable ─────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <StatCard
-  label={t("card.stats.newNotices")}
-  value={loadingNotices ? "—" : String(newNoticesCount)}
-  icon={FileText}
-  iconBg="bg-blue-50"    iconColor="text-blue-600"
-  badgeBg="bg-blue-600"
-  onClick={onGoToNotices}
-  sub={t("card.stats.viewAll")}
-/>
-        <StatCard
-  label={t("card.stats.notifications")}
-  value={loadingNotifs ? "—" : String(unreadNotifCount)}
-  icon={Bell}
-  iconBg="bg-violet-50"  iconColor="text-violet-600"
-  badgeBg="bg-violet-600"
-  onClick={() => {}}
-  sub={t("card.stats.recentActivity")}
-/>
-        <StatCard
-          label={t("card.stats.paymentStatus")}
-          value={breakdownError ? "—" : isPaid ? t("card.stats.paid") : t("card.stats.due")}
-          icon={CreditCard}
-          iconBg={isPaid ? "bg-emerald-50" : "bg-amber-50"}
-          iconColor={isPaid ? "text-emerald-600" : "text-amber-600"}
-          badgeBg={isPaid ? "bg-emerald-600" : "bg-amber-500"}
+      {/* ── 2. Payments — the one thing a member must act on, so it sits
+             right under the greeting (it used to be a strip at the bottom,
+             with a second "Payment Status" card repeating it). ── */}
+      <section
+        aria-labelledby="overview-payments"
+        className="rounded-2xl border border-gray-200 bg-white p-5 md:p-6"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="overview-payments" className="text-sm font-semibold text-gray-800">
+            {t("card.paymentOverview")}
+          </h2>
+          <button
+            type="button"
+            onClick={onGoToPayment}
+            className="hidden sm:inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold
+              rounded-xl bg-[var(--color-primary)] text-white hover:opacity-90 transition-opacity"
+          >
+            {t("card.viewPaymentDetails")}
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        </div>
+
+        <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div>
+            <dt className="text-xs text-gray-500">{t("card.dueAmount")}</dt>
+            <dd className={`mt-1 text-2xl font-semibold tabular-nums ${
+              breakdownError ? "text-gray-400" : isPaid ? "text-emerald-600" : "text-amber-700"
+            }`}>
+              {breakdownError
+                ? t("card.dueUnavailable")
+                : isPaid
+                  ? t("card.dueAllClear")
+                  : formatTaka(totalDue)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-gray-500">{t("card.nextDue")}</dt>
+            <dd className="mt-1 text-base font-semibold text-gray-800">
+              {nextDue ? formatMonthYear(nextDue.month, nextDue.year) : "—"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-gray-500">{t("card.lastPayment")}</dt>
+            <dd className="mt-1 text-base font-semibold text-gray-800">
+              {lastPayment ? (
+                <>
+                  {formatTaka(lastPayment.amount)}
+                  <span className="ml-1.5 text-sm font-normal text-gray-500">
+                    {formatDate(lastPayment.paidAt)}
+                  </span>
+                </>
+              ) : "—"}
+            </dd>
+          </div>
+        </dl>
+
+        {/* Phones: full-width button under the figures (easy to tap). */}
+        <button
+          type="button"
           onClick={onGoToPayment}
-          sub={
-            breakdownError
-              ? t("card.stats.couldNotLoad")
-              : isPaid
-                ? t("card.stats.allClear")
-                : t("card.stats.outstanding", { amount: formatTaka(totalDue) })
-          }
-          valueIsText
-        />
-        <StatCard
-          label={t("card.stats.myQuestions")}
-          value={String(pendingQCount)}
-          icon={HelpCircle}
-          iconBg="bg-orange-50"  iconColor="text-orange-600"
-          badgeBg="bg-orange-500"
-          onClick={onGoToFAQs}
-          sub={t("card.stats.pendingAnswers")}
-        />
-      </div>
+          className="mt-5 flex w-full items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold
+            rounded-xl bg-[var(--color-primary)] text-white hover:opacity-90 transition-opacity sm:hidden"
+        >
+          {t("card.viewPaymentDetails")}
+          <ArrowRight className="h-4 w-4" />
+        </button>
+      </section>
 
-      {/* ── 3. Two-column content ───────────────────────────────────── */}
+      {/* Only shown while the member has a question waiting for an answer. */}
+      {pendingQCount > 0 && (
+        <button
+          type="button"
+          onClick={onGoToFAQs}
+          className="flex w-full items-center gap-3 rounded-2xl border border-gray-200 bg-white px-5 py-3.5
+            text-left text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+        >
+          <HelpCircle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+          <span className="flex-1">{t("card.questionsWaiting", { count: pendingQCount })}</span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />
+        </button>
+      )}
+
+      {/* ── 3. Notices + notifications ───────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
 
         {/* Recent Notices — 3 cols */}
@@ -559,84 +497,6 @@ export default function OverviewCard({
           )}
         </div>
       </div>
-
-      {/* ── 4. Payment overview footer ──────────────────────────────── */}
-{/* ── 4. Payment overview footer — neutral surface, status carried by
-       a thin left accent strip + colored number, not a full color wash ── */}
-<div className="relative rounded-2xl border border-gray-200 bg-white p-5 overflow-hidden">
-
-  {/* Status accent strip — the only large-scale color signal here */}
-  <div className={`absolute left-0 top-0 bottom-0 w-1 ${
-    isPaid ? "bg-emerald-500" : "bg-amber-600"
-  }`} />
-
-  <div className="flex flex-col sm:flex-row sm:items-center
-    justify-between gap-4 pl-2">
-    <div className="flex items-center gap-4">
-      <div className={`p-2.5 rounded-xl flex-shrink-0 ${
-        isPaid ? "bg-emerald-50" : "bg-amber-50"
-      }`}>
-        <CreditCard className={`h-5 w-5 ${
-          isPaid ? "text-emerald-600" : "text-amber-700"
-        }`} />
-      </div>
-      <div>
-        <p className="text-xs text-gray-500 mb-0.5">{t("card.paymentOverview")}</p>
-        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          {nextDue && (
-            <div>
-              <span className="text-[10px] text-gray-400 uppercase tracking-wide">
-                {t("card.nextDue")}{" "}
-              </span>
-              <span className="text-sm font-semibold text-gray-800">
-                {formatMonthYear(nextDue.month, nextDue.year)}
-              </span>
-            </div>
-          )}
-          <div>
-            <span className="text-[10px] text-gray-400 uppercase tracking-wide">
-              {t("card.dueAmount")}{" "}
-            </span>
-            <span className={`text-sm font-bold font-playfair ${
-              isPaid ? "text-emerald-600" : "text-amber-700"
-            }`}>
-              {breakdownError
-                ? t("card.dueUnavailable")
-                : isPaid
-                  ? t("card.dueAllClear")
-                  : formatTaka(totalDue)}
-            </span>
-          </div>
-          {lastPayment && (
-            <div>
-              <span className="text-[10px] text-gray-400 uppercase tracking-wide">
-                {t("card.lastPayment")}{" "}
-              </span>
-              <span className="text-sm font-semibold text-gray-700">
-                {formatTaka(lastPayment.amount)} ·{" "}
-                {formatDate(lastPayment.paidAt)}
-              </span>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-
-    {/* Single consistent brand button — status is already communicated
-        by the accent strip and number above, so the CTA doesn't need
-        to change color too. */}
-    <button
-      onClick={onGoToPayment}
-      className="flex-shrink-0 flex items-center gap-2 px-5 py-2.5
-        text-sm font-semibold rounded-xl transition-all duration-150
-        active:scale-95 bg-[var(--color-primary)] text-white
-        hover:opacity-90"
-    >
-      {t("card.viewPaymentDetails")}
-      <ArrowRight className="h-4 w-4" />
-    </button>
-  </div>
-</div>
 
     </motion.div>
   );

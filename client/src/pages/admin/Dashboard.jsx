@@ -8,13 +8,12 @@
 // All other sections unchanged.
 
 import React, { useEffect, useState, useRef, useCallback } from "react";
-import { Link } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import {
   Users,
   TrendingUp,
   AlertCircle,
   DollarSign,
-  Clock,
   Activity,
   MessageSquare,
   ShieldCheck,
@@ -30,7 +29,7 @@ import { formatAmount } from "../../utils/formatMoney";
 import usePageTitle from "../../hooks/usePageTitle";
 import AdminPageHeader from "../../components/admin/AdminPageHeader";
 import { formatDate, getDhakaYearMonth } from "../../utils/formatDate";
-import { ClipboardList } from "lucide-react";
+import { ClipboardList, CheckCircle2, ChevronRight } from "lucide-react";
 
 const MONTH_NAMES = [
   "",
@@ -117,8 +116,70 @@ const ActivityIcon = ({ type }) => {
   );
 };
 
+// ── Needs your attention ─────────────────────────────────────────────────
+// Work waiting for an admin, from live counts (GET /api/admin/attention, loaded
+// by the admin Layout). A row disappears when its work is done. This replaces
+// the old static "Quick Actions" links, which only repeated the sidebar.
+const ATTENTION_ROWS = [
+  { key: "gatewayPayments", one: "online payment to confirm", many: "online payments to confirm", path: "/admin/payments", icon: CreditCard },
+  { key: "offlinePayments", one: "offline payment report to check", many: "offline payment reports to check", path: "/admin/payments?tab=manual", icon: CreditCard },
+  { key: "latePayments", one: "late online payment to settle", many: "late online payments to settle", path: "/admin/payments", icon: AlertCircle },
+  { key: "adminRequests", one: "admin access request", many: "admin access requests", path: "/admin/manage-members?view=admin-requests", icon: ShieldCheck },
+  { key: "questions", one: "member question to answer", many: "member questions to answer", path: "/admin/manage-faqs", icon: HelpCircle },
+  { key: "serviceRequests", one: "new service request", many: "new service requests", path: "/admin/service-requests", icon: ClipboardList },
+];
+
+const NeedsAttention = ({ counts }) => {
+  const rows = counts ? ATTENTION_ROWS.filter((row) => counts[row.key] > 0) : [];
+
+  return (
+    <>
+      <h3 className="text-base font-semibold text-gray-800 mb-4">
+        Needs your attention
+      </h3>
+      {!counts ? (
+        <p className="text-sm text-gray-400">Loading…</p>
+      ) : rows.length === 0 ? (
+        <div className="flex items-start gap-3 rounded-lg bg-gray-50 p-4">
+          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" aria-hidden="true" />
+          <div>
+            <p className="text-sm font-medium text-gray-800">All caught up</p>
+            <p className="mt-0.5 text-xs text-gray-500">
+              Nothing is waiting for you right now.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <ul className="-mx-2 space-y-0.5">
+          {rows.map(({ key, one, many, path, icon: Icon }) => {
+            const n = counts[key];
+            return (
+              <li key={key}>
+                <Link
+                  to={path}
+                  className="flex items-center gap-3 rounded-lg px-2 py-2.5 text-sm text-gray-700 transition-colors hover:bg-gray-50"
+                >
+                  <Icon className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
+                  <span className="min-w-0 flex-1">
+                    <span className="font-semibold tabular-nums text-gray-900">{n}</span>{" "}
+                    {n === 1 ? one : many}
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+};
+
 const Dashboard = () => {
   const { axios, getToken } = useAppContext();
+  // Live "waiting" counts, loaded once by the admin Layout (also used for the
+  // sidebar badges), so this page makes no extra request for them.
+  const { attention } = useOutletContext() ?? {};
   usePageTitle("Admin Dashboard");
 
   const [dashData, setDashData] = useState(null);
@@ -229,19 +290,6 @@ const Dashboard = () => {
       color: "bg-red-50 border-red-200",
       text: "text-red-700",
     },
-    {
-      name: "Pending",
-      value: metrics.pendingPaymentsCount,
-      sub: "payments awaiting approval",
-      icon: <Clock className="h-5 w-5" />,
-      path: "/admin/payments",
-      color:
-        metrics.pendingPaymentsCount > 0
-          ? "bg-amber-50 border-amber-300"
-          : "bg-gray-50 border-gray-200",
-      text:
-        metrics.pendingPaymentsCount > 0 ? "text-amber-700" : "text-gray-600",
-    },
   ];
 
   return (
@@ -253,7 +301,9 @@ const Dashboard = () => {
         />
 
         {/* ── Stat cards — unchanged ─────────────────────────────────── */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-8">
+        {/* Pending payments moved to "Needs your attention" (with the other
+            waiting work), so the cards keep to money and members. */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 lg:gap-5 mb-8">
           {statCards.map((card, i) => (
             <motion.div
               key={card.name}
@@ -285,7 +335,7 @@ const Dashboard = () => {
           ))}
         </div>
 
-        {/* ── Trend + Quick Actions — unchanged ─────────────────────── */}
+        {/* ── Trend + Needs your attention ──────────────────────────── */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
           <motion.div
             initial={isFirstLoad.current ? { opacity: 0, y: 12 } : false}
@@ -464,34 +514,10 @@ const Dashboard = () => {
             initial={isFirstLoad.current ? { opacity: 0, y: 16 } : false}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.3 }}
-            className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm"
+            // Phones: shown above the chart, since it is the part to act on.
+            className="order-first lg:order-none bg-white border border-gray-200 rounded-xl p-5 sm:p-6 shadow-sm"
           >
-            <h3 className="font-playfair text-base font-semibold text-gray-800 mb-4">
-              Quick Actions
-            </h3>
-            <div className="space-y-1">
-              {[
-                { label: "Add New Notice", path: "/admin/manage-notices" },
-                { label: "Answer FAQ", path: "/admin/manage-faqs" },
-                { label: "Add Gallery Item", path: "/admin/manage-gallery" },
-                { label: "Review Payments", path: "/admin/payments" },
-                { label: "Manage Members", path: "/admin/manage-members" },
-              ].map((item) => (
-                <Link
-                  key={item.path}
-                  to={item.path}
-                  className="flex items-center gap-2 p-2.5 rounded-lg text-sm
-                    text-[var(--color-primary)] font-outfit hover:bg-blue-50
-                    transition-colors"
-                >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full
-                    bg-[var(--color-primary)] flex-shrink-0"
-                  />
-                  {item.label}
-                </Link>
-              ))}
-            </div>
+            <NeedsAttention counts={attention} />
           </motion.div>
         </div>
 

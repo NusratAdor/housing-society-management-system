@@ -9,7 +9,7 @@ import { ADMIN_MENU_ID } from "./AdminSidebar";
 
 // onMenuClick is passed only by layouts that have a menu (admin / staff).
 // The Super Admin shell has no menu, so no button is shown there.
-const Navbar = ({ onMenuClick, menuOpen = false }) => {
+const Navbar = ({ onMenuClick, menuOpen = false, hasAlerts = false }) => {
   const navigate = useNavigate();
 
   return (
@@ -19,12 +19,16 @@ const Navbar = ({ onMenuClick, menuOpen = false }) => {
           <button
             type="button"
             onClick={onMenuClick}
-            className="rounded-lg p-2 text-gray-600 hover:bg-gray-100 hover:text-gray-900 lg:hidden"
-            aria-label="Open menu"
+            className="relative rounded-lg p-2 text-gray-600 hover:bg-gray-100 hover:text-gray-900 lg:hidden"
+            aria-label={hasAlerts ? "Open menu (items waiting)" : "Open menu"}
             aria-controls={ADMIN_MENU_ID}
             aria-expanded={menuOpen}
           >
             <Menu className="h-5 w-5" />
+            {/* Items are waiting inside the menu (badges are hidden with it). */}
+            {hasAlerts && (
+              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-emerald-600 ring-2 ring-white" aria-hidden="true" />
+            )}
           </button>
         )}
         <Link to="/" className="flex items-center gap-2">

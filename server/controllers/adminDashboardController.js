@@ -12,7 +12,20 @@ import {
   getRecentPayments,
   getPendingPaymentsCount,
   getAllMembersWithDueStatus,
+  getAdminAttention,
 } from "../services/adminDashboardService.js";
+
+// ─── GET /api/admin/attention ─────────────────────────────────────────────────
+// Counts of work waiting for an admin (sidebar badges + dashboard list).
+export const getAttentionCounts = async (req, res) => {
+  try {
+    const counts = await getAdminAttention();
+    return res.status(200).json({ success: true, ...counts });
+  } catch (error) {
+    console.error("getAttentionCounts error:", error.message);
+    return res.status(500).json({ success: false, message: "Server error" });
+  }
+};
 
 
 

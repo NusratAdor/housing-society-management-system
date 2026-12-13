@@ -11,6 +11,7 @@
 //      best-effort AFTER commit, so a notification failure can no longer
 //      turn a successful rejection into a 500.
 
+import { NEEDS_RECONCILE } from "../utils/paymentFilters.js";
 import Payment from "../models/Payment.js";
 import Member from "../models/Member.js";
 import Notification from "../models/Notification.js";
@@ -110,11 +111,7 @@ export const getVerifiedPayments = async (req, res) => {
 // "failed" WITH gatewayValidationId — that combination means "money received,
 // not in the ledger yet". These lists come from the payment itself, not from
 // the activity feed, so they cannot be cleared or scrolled away.
-const NEEDS_RECONCILE = {
-  status: "failed",
-  gateway: { $ne: "manual" },
-  gatewayValidationId: { $exists: true },
-};
+// (filter shared with the admin "needs attention" counts)
 
 // GET /api/payments/reconcile
 export const getPaymentsToReconcile = async (req, res) => {

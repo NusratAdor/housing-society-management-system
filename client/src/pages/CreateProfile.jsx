@@ -1,6 +1,6 @@
 // client/src/pages/CreateProfile.jsx
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { toast } from "react-hot-toast";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "@clerk/clerk-react";
@@ -107,18 +107,24 @@ const Label = ({ name, children, optionalText }) => (
   </label>
 );
 
-const Section = ({ title, hint, action, children }) => (
-  <section className="border-t border-slate-200 pt-6 first-of-type:border-t-0 first-of-type:pt-0">
-    <div className="mb-4 flex items-start justify-between gap-4">
-      <div>
-        <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-        {hint && <p className="mt-0.5 text-sm text-slate-500">{hint}</p>}
+// A group of fields: a heading and white space separate the groups (no
+// divider lines), the usual "stacked form" layout of settings / sign-up
+// pages. aria-labelledby lets screen readers announce the group name.
+const Section = ({ title, hint, action, children }) => {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId}>
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <div>
+          <h2 id={headingId} className="text-base font-semibold text-slate-900">{title}</h2>
+          {hint && <p className="mt-0.5 text-sm text-slate-500">{hint}</p>}
+        </div>
+        {action}
       </div>
-      {action}
-    </div>
-    {children}
-  </section>
-);
+      {children}
+    </section>
+  );
+};
 
 const CreateProfile = () => {
   const {
@@ -469,7 +475,7 @@ const CreateProfile = () => {
         <form
           onSubmit={onSubmitHandler}
           noValidate
-          className="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8"
+          className="space-y-9 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8"
         >
           <Section title={t("sections.personal")}>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -673,7 +679,7 @@ const CreateProfile = () => {
             </div>
           </Section>
 
-          <div className="border-t border-slate-200 pt-6">
+          <div>
             <button
               type="submit"
               disabled={loading}

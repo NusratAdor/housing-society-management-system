@@ -24,6 +24,7 @@ import {
   getRecentPaymentsHandler,
   getFullAdminDashboard,
   getMemberDueStatus,
+  getAttentionCounts,
 } from "../controllers/adminDashboardController.js";
 
 import { getAuditLogHandler } from "../controllers/auditController.js";
@@ -66,6 +67,7 @@ router.post("/trigger-monthly-due", triggerMonthlyDue);
 
 // ── Dashboard ─────────────────────────────────────────────────────────────────
 router.get("/dashboard", getFullAdminDashboard);
+router.get("/attention", getAttentionCounts);
 router.get("/dashboard/metrics", getDashboardMetrics);
 router.get("/dashboard/trend", getCollectionTrend);
 router.get("/dashboard/outstanding", getOutstandingMembers);
