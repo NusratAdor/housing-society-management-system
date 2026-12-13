@@ -93,7 +93,9 @@ const Hero = () => {
           the transparent navbar (the gate beam behind it is light grey, so
           white menu text needs it) and one behind the title. */}
       <div
-        className="absolute inset-0 bg-cover bg-center bg-no-repeat"
+        // 52.5% keeps the GOHS pillar (slightly right of the photo's middle)
+        // in the centre of the screen when the sides are cropped.
+        className="absolute inset-0 bg-cover bg-[position:52.5%_center] bg-no-repeat"
         style={{ backgroundImage: `url(${heroImage})` }}
         aria-hidden="true"
       />
