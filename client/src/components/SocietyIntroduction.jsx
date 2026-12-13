@@ -84,9 +84,10 @@ const SocietyIntroduction = () => {
             <img
               src={heroImg}
               alt={t("intro.imageAlt")}
-              // The photo's own shape, so the whole gate is shown (a fixed
-              // 380-440px height cut off both sides and looked zoomed in).
-              className="block w-full h-auto aspect-[1577/600] object-cover"
+              // Just tall enough that the whole sign ("GOVERNMENT OFFICERS'
+              // ... SOCIETY") stays in view; only the outer nets are cropped.
+              // object-position keeps the GOHS pillar in the middle.
+              className="block w-full aspect-[9/4] object-cover object-[52.5%_center]"
             />
           </div>
 
