@@ -220,9 +220,11 @@ const Navbar = () => {
     return location.pathname.startsWith(link.path);
   };
 
+  // Over a photo (navbar not scrolled yet): full white + a soft shadow so
+  // the menu stays readable on light parts of the picture.
   const navTextClass = isScrolled
     ? "text-gray-700 hover:text-emerald-600"
-    : "text-white/90 hover:text-emerald-300";
+    : "text-white hover:text-emerald-300 [text-shadow:0_1px_3px_rgba(0,0,0,0.6)]";
 
   return (
     <>
