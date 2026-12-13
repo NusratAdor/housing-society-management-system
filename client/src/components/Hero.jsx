@@ -84,19 +84,19 @@ const Hero = () => {
     : t("hero.cta.createProfile");
 
   return (
-    // Show the WHOLE photo: the hero takes the photo's own shape
-    // (3200 x 1379), so on laptops and desktops nothing is cut off at the
-    // sides. max-h keeps it within one screen on very wide/short windows;
-    // min-h keeps room for the title on phones, where some side cropping is
-    // unavoidable (a wide photo cannot fill a tall screen).
-    <div className="relative w-full aspect-[3200/1379] max-h-screen supports-[height:100svh]:max-h-svh min-h-[520px] overflow-hidden">
+    // Full screen, as in the original design (no white band under the
+    // hero). The photo is cropped only as much as the screen shape needs:
+    // the gate photo has room around the gate, so on laptops and desktops
+    // the sign and both side pillars stay in view. svh = the height the
+    // phone really shows; 100vh is the fallback; min-h for short screens.
+    <div className="relative h-screen supports-[height:100svh]:h-svh min-h-[520px] w-full overflow-hidden">
       {/* The photo is already colour-graded (bright, light cool tone), so no
           CSS filter. Readability comes from two soft gradients: one behind
           the transparent navbar (the gate beam behind it is light grey, so
           white menu text needs it) and one behind the title. */}
       <div
-        // When the sides must be cropped (phones), 52.5% keeps the GOHS
-        // pillar (slightly right of the photo's middle) in the centre.
+        // 52.5% keeps the GOHS pillar (slightly right of the photo's
+        // middle) in the centre when the sides are cropped.
         className="absolute inset-0 bg-cover bg-[position:52.5%_center] bg-no-repeat"
         style={{ backgroundImage: `url(${heroImage})` }}
         aria-hidden="true"
