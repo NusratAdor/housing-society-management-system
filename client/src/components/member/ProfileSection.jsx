@@ -13,7 +13,7 @@ import {
   Plus,
   Trash2,
   Save,
-  CheckCircle2,
+  Pencil,
   Loader2,
   Shield,
   ShieldAlert,
@@ -97,7 +97,7 @@ const Field = ({
         className={[
           "w-full rounded-xl border bg-white px-4 py-3 text-sm text-slate-800",
           "outline-none transition",
-          "placeholder:text-slate-400",
+          "placeholder:text-slate-400 disabled:bg-slate-50 disabled:text-slate-600",
           disabled
             ? "cursor-not-allowed bg-slate-50 text-slate-500"
             : "focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10",
@@ -152,6 +152,7 @@ const TextAreaField = ({
         aria-describedby={error ? `${id}-error` : undefined}
         className={[
           "w-full resize-y rounded-xl border bg-white px-4 py-3 text-sm",
+          "disabled:resize-none disabled:bg-slate-50 disabled:text-slate-600",
           "text-slate-800 outline-none transition",
           "placeholder:text-slate-400",
           "focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10",
@@ -171,6 +172,7 @@ const TextAreaField = ({
 const plotControlClass = (hasError) =>
   [
     "w-full rounded-xl border bg-white px-4 py-2.5 text-sm text-slate-800 outline-none transition",
+    "disabled:bg-slate-50 disabled:text-slate-600",
     "placeholder:text-slate-400 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10",
     hasError ? "border-red-400" : "border-slate-200",
   ].join(" ");
@@ -187,7 +189,18 @@ export default function ProfileSection({ onActionComplete }) {
 
   const [saving, setSaving] = useState(false);
   const [requestingAdmin, setRequestingAdmin] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(false);
+  // View first, edit on request (the usual account-settings pattern): the
+  // page opens read-only with one "Edit profile" button; Save / Cancel appear
+  // only while editing, in one place.
+  const [editing, setEditing] = useState(false);
+
+  const startEditing = () => setEditing(true);
+
+  const cancelEditing = () => {
+    setForm(buildInitialForm(memberProfile));
+    setErrors({});
+    setEditing(false);
+  };
 
   /*
    * Keep the form synchronized when the member profile changes
@@ -218,7 +231,6 @@ export default function ProfileSection({ onActionComplete }) {
       return next;
     });
 
-    setSaveSuccess(false);
   };
 
   const updateNomineeField = (field, value) => {
@@ -240,7 +252,6 @@ export default function ProfileSection({ onActionComplete }) {
       return next;
     });
 
-    setSaveSuccess(false);
   };
 
   const updatePlot = (plotId, field, value) => {
@@ -266,7 +277,6 @@ export default function ProfileSection({ onActionComplete }) {
       return next;
     });
 
-    setSaveSuccess(false);
   };
 
   const addPlot = () => {
@@ -275,7 +285,6 @@ export default function ProfileSection({ onActionComplete }) {
       plots: [...previous.plots, createPlotRow()],
     }));
 
-    setSaveSuccess(false);
   };
 
   const removePlot = (plotId) => {
@@ -301,7 +310,6 @@ export default function ProfileSection({ onActionComplete }) {
       return next;
     });
 
-    setSaveSuccess(false);
   };
 
   const validateForm = () => {
@@ -366,7 +374,6 @@ export default function ProfileSection({ onActionComplete }) {
   const handleSave = async (event) => {
     event.preventDefault();
 
-    setSaveSuccess(false);
 
     if (!validateForm()) {
       toast.error(t("toast.validation"));
@@ -431,7 +438,7 @@ export default function ProfileSection({ onActionComplete }) {
         setMemberProfile(data.member);
       }
 
-      setSaveSuccess(true);
+      setEditing(false);
 
       toast.success(data?.message || t("toast.saved"));
 
@@ -536,30 +543,21 @@ export default function ProfileSection({ onActionComplete }) {
             <p className="mt-1 text-sm text-slate-500">{t("subtitle")}</p>
           </div>
 
-          <button
-            type="submit"
-            disabled={saving || !isActiveMember}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {saving ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                {t("actions.saving")}
-              </>
-            ) : saveSuccess ? (
-              <>
-                <CheckCircle2 className="h-4 w-4" />
-                {t("actions.saved")}
-              </>
-            ) : (
-              <>
-                <Save className="h-4 w-4" />
-                {t("actions.save")}
-              </>
-            )}
-          </button>
+          {isActiveMember && !editing && (
+            <button
+              type="button"
+              onClick={startEditing}
+              className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 lg:self-auto"
+            >
+              <Pencil className="h-4 w-4" />
+              {t("actions.edit")}
+            </button>
+          )}
         </div>
 
+        {/* All profile fields: read-only until "Edit profile" is pressed.
+            <fieldset disabled> locks every input inside it at once. */}
+        <fieldset disabled={!editing || saving} className="min-w-0 space-y-6">
         {/* Personal information */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="mb-6">
@@ -683,6 +681,7 @@ export default function ProfileSection({ onActionComplete }) {
               </p>
             </div>
 
+            {editing && (
             <button
               type="button"
               onClick={addPlot}
@@ -691,6 +690,7 @@ export default function ProfileSection({ onActionComplete }) {
               <Plus className="h-4 w-4" />
               {t("plot.add")}
             </button>
+            )}
           </div>
 
           {errors.plots && (
@@ -762,6 +762,7 @@ export default function ProfileSection({ onActionComplete }) {
                     </div>
                   </div>
 
+                  {editing && (
                   <button
                     type="button"
                     onClick={() => removePlot(plot.id)}
@@ -772,6 +773,7 @@ export default function ProfileSection({ onActionComplete }) {
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -834,6 +836,41 @@ export default function ProfileSection({ onActionComplete }) {
           </div>
         </section>
 
+        </fieldset>
+
+        {/* Save / Cancel — the only Save button, shown while editing. It
+            sticks to the bottom of the screen so it is always reachable
+            on a long form and on phones. */}
+        {editing && (
+          <div className="sticky bottom-0 z-10 -mx-1 flex flex-col-reverse gap-3 rounded-2xl border border-slate-200 bg-white/95 p-4 shadow-lg backdrop-blur sm:flex-row sm:items-center sm:justify-end">
+            <button
+              type="button"
+              onClick={cancelEditing}
+              disabled={saving}
+              className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {t("actions.cancel")}
+            </button>
+            <button
+              type="submit"
+              disabled={saving || !isActiveMember}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {saving ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  {t("actions.saving")}
+                </>
+              ) : (
+                <>
+                  <Save className="h-4 w-4" />
+                  {t("actions.save")}
+                </>
+              )}
+            </button>
+          </div>
+        )}
+
         {/* Admin access */}
         {isActiveMember && (
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
@@ -886,26 +923,6 @@ export default function ProfileSection({ onActionComplete }) {
           </section>
         )}
 
-        {/* Bottom save action for long forms */}
-        <div className="flex justify-end border-t border-slate-200 pt-6">
-          <button
-            type="submit"
-            disabled={saving || !isActiveMember}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {saving ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                {t("actions.saving")}
-              </>
-            ) : (
-              <>
-                <Save className="h-4 w-4" />
-                {t("actions.save")}
-              </>
-            )}
-          </button>
-        </div>
       </form>
     </motion.section>
   );
