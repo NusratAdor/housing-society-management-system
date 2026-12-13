@@ -14,7 +14,9 @@ import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import { ArrowRight, Users, CalendarCheck } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
-import heroImg from "../assets/heroImage6.webp";
+// The society gate (same photo as the home hero, graded a little brighter
+// because it is shown without any overlay).
+import heroImg from "../assets/societyGate.webp";
 
 const SocietyIntroduction = () => {
   const { t } = useTranslation("home");

@@ -84,27 +84,25 @@ const Hero = () => {
     : t("hero.cta.createProfile");
 
   return (
-    // Height: a little under the full screen (88% of the visible height,
-    // 560–900 px), so the panoramic photo is enlarged less (sharper) and the
-    // next section peeks in. svh = the height the phone really shows.
-    <div className="relative h-[88vh] supports-[height:100svh]:h-[88svh] min-h-[560px] max-h-[900px] w-full overflow-hidden">
-      {/* Photo at full brightness (it was dimmed to 80%). Readability now
-          comes from two soft gradients instead of darkening the whole
-          photo: one behind the transparent navbar, one behind the title. */}
+    // Full screen on every device. svh = the height the phone really shows
+    // (browser bars included); 100vh is the fallback for older browsers;
+    // min-h keeps it usable on short landscape phones.
+    <div className="relative h-screen supports-[height:100svh]:h-svh min-h-[520px] w-full overflow-hidden">
+      {/* The photo is already colour-graded (bright, light cool tone), so no
+          CSS filter. Readability comes from two soft gradients: one behind
+          the transparent navbar (the gate beam behind it is light grey, so
+          white menu text needs it) and one behind the title. */}
       <div
         className="absolute inset-0 bg-cover bg-center bg-no-repeat"
-        style={{
-          backgroundImage: `url(${heroImage})`,
-          filter: "brightness(1.1) saturate(1.05)",
-        }}
+        style={{ backgroundImage: `url(${heroImage})` }}
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-black/75 via-black/40 to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-black/65 via-black/30 to-transparent"
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/55 via-black/20 to-transparent"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/50 via-black/15 to-transparent"
         aria-hidden="true"
       />
 
