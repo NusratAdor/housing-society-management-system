@@ -15,11 +15,14 @@
 
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
+// Imported as a module so the production build fingerprints it (a
+// hard-coded "/src/assets/..." path is not part of the built site).
+import heroImage from "../assets/heroImage8.webp";
 import { useNavigate } from "react-router-dom";
 import { useUser, useClerk } from "@clerk/clerk-react";
 import { useAppContext } from "../context/AppContext";
 import { useTranslation } from "react-i18next";
-
+
 import { useWorkspaceLabel } from "./WorkspaceSwitcher";
 const containerVariants = {
   hidden: {},
@@ -81,11 +84,29 @@ const Hero = () => {
     : t("hero.cta.createProfile");
 
   return (
-    <div className="relative h-screen w-full overflow-hidden">
+    // Height: a little under the full screen (88% of the visible height,
+    // 560–900 px), so the panoramic photo is enlarged less (sharper) and the
+    // next section peeks in. svh = the height the phone really shows.
+    <div className="relative h-[88vh] supports-[height:100svh]:h-[88svh] min-h-[560px] max-h-[900px] w-full overflow-hidden">
+      {/* Photo at full brightness (it was dimmed to 80%). Readability now
+          comes from two soft gradients instead of darkening the whole
+          photo: one behind the transparent navbar, one behind the title. */}
       <div
-        className="absolute inset-0 bg-[url('/src/assets/heroImage8.webp')] bg-cover bg-center bg-no-repeat"
-        style={{ filter: "brightness(80%)" }}
-      ></div>
+        className="absolute inset-0 bg-cover bg-center bg-no-repeat"
+        style={{
+          backgroundImage: `url(${heroImage})`,
+          filter: "brightness(1.1) saturate(1.05)",
+        }}
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-black/75 via-black/40 to-transparent"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/55 via-black/20 to-transparent"
+        aria-hidden="true"
+      />
 
       {/* Heading + subheading + CTA button — synced to the loading
           overlay via loadingProfile instead of scroll position. */}
