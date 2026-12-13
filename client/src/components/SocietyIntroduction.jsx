@@ -84,10 +84,10 @@ const SocietyIntroduction = () => {
             <img
               src={heroImg}
               alt={t("intro.imageAlt")}
-              // Just tall enough that the whole sign ("GOVERNMENT OFFICERS'
-              // ... SOCIETY") stays in view; only the outer nets are cropped.
+              // As tall as possible while the whole sign ("GOVERNMENT
+              // OFFICERS' ... SOCIETY") still fits; the outer nets are cropped.
               // object-position keeps the GOHS pillar in the middle.
-              className="block w-full aspect-[9/4] object-cover object-[52.5%_center]"
+              className="block w-full aspect-[43/20] object-cover object-[52.5%_center]"
             />
           </div>
 
