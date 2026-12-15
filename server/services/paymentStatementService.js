@@ -18,22 +18,7 @@ import MonthlyCharge from "../models/MonthlyCharge.js";
 import ExtraCharge from "../models/ExtraCharge.js";
 import { getMemberCreditBalance } from "./creditService.js";
 import { getMemberDueSummary } from "./paymentService.js";
-
-const MONTH_NAMES = [
-  "",
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
+import { groupMonthRows } from "../utils/monthGroups.js";
 
 export const buildPaymentStatement = async ({
   payment,
@@ -107,18 +92,15 @@ export const buildPaymentStatement = async ({
   // { _id: "chg_dec26_4b", month: 12, year: 2026 }
   const extraById = new Map(extraMeta.map((c) => [String(c._id), c]));  // Map(0)
 
-  const appliedMonthly = allocations
+  const appliedMonthlyRows = allocations
     .filter((a) => a.chargeType === "monthly")
     .map((a) => {
       const c = monthlyById.get(String(a.chargeId));
       return c ? { year: c.year, month: c.month, amount: a.amount } : null;
     })
-    .filter(Boolean)
-    .sort((x, y) => x.year - y.year || x.month - y.month)
-    .map((m) => ({
-      label: `${MONTH_NAMES[m.month]} ${m.year}`,
-      amount: m.amount,
-    }));
+    .filter(Boolean);
+  // Consecutive months with the same fee become one line (many-month payments).
+  const appliedMonthly = groupMonthRows(appliedMonthlyRows).map(({ label, amount }) => ({ label, amount }));
   //  appliedMonthly = [{ label: "December 2026", amount: 3000 }]
 
   const appliedExtra = allocations
@@ -134,12 +116,7 @@ export const buildPaymentStatement = async ({
   // applied = [{ label: "December 2026", amount: 3000 }]।
   const addedToCredit = payment.advanceAmount || 0;   // addedToCredit = 1500
 
-  const creditUsed = [...creditMeta]
-    .sort((x, y) => x.year - y.year || x.month - y.month)
-    .map((c) => ({
-      label: `${MONTH_NAMES[c.month]} ${c.year}`,
-      amount: c.amount,
-    }));
+  const creditUsed = groupMonthRows(creditMeta).map(({ label, amount }) => ({ label, amount }));
 
     // creditUsed = []
 

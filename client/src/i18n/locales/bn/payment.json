@@ -40,7 +40,11 @@
     "selectedSummary_other": "{{count}}টি মাস নির্বাচিত · ৳{{amount}}",
     "shortfallChip": "−৳{{credit}} ক্রেডিট",
     "shortfallLocked": "উপরের “৳{{amount}} পরিশোধ করুন” ব্যবহার করুন: {{month}} {{year}}-এর বাকিটা আপনার ক্রেডিট থেকে যাবে। এরপর পরের মাসগুলো খুলবে।",
-    "shortfallLockedReport": "উপরের “৳{{amount}} পেমেন্ট জানান” ব্যবহার করুন: {{month}} {{year}}-এর বাকিটা আপনার ক্রেডিট থেকে যাবে। এরপর পরের মাসগুলো খুলবে।"
+    "shortfallLockedReport": "উপরের “৳{{amount}} পেমেন্ট জানান” ব্যবহার করুন: {{month}} {{year}}-এর বাকিটা আপনার ক্রেডিট থেকে যাবে। এরপর পরের মাসগুলো খুলবে।",
+    "unpaidCount_one": "{{count}}টি মাস বকেয়া",
+    "unpaidCount_other": "{{count}}টি মাস বকেয়া",
+    "selectAll": "সব বেছে নিন",
+    "clearSelection": "বাতিল"
   },
   "extra": {
     "title": "অতিরিক্ত চার্জ",

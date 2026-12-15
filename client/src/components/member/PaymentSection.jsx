@@ -1206,7 +1206,35 @@ export default function PaymentSection({ onPaymentSuccess }) {
 
           {!loadingData && realMonthCount > 0 && (
             <>
-              <div className="flex flex-wrap gap-2 mb-4">
+              {/* Many unpaid months (e.g. 138 from 2015): one tap selects
+                  them all, and the list scrolls inside a fixed-height box
+                  instead of pushing the page down. Same FIFO rule. */}
+              {realMonthCount > 1 && !shortfall && (
+                <div className="flex items-center justify-between gap-3 mb-3">
+                  <p className="text-xs text-gray-500">
+                    {t("monthly.unpaidCount", { count: realMonthCount })}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      allRealMonthsSelected
+                        ? setSelectedMonthlyIds([])
+                        : handleRealMonthClick(realMonthCount - 1)
+                    }
+                    disabled={paymentInFlight}
+                    className="text-xs font-semibold text-[var(--color-primary)] hover:underline disabled:opacity-50"
+                  >
+                    {allRealMonthsSelected ? t("monthly.clearSelection") : t("monthly.selectAll")}
+                  </button>
+                </div>
+              )}
+              <div
+                className={`flex flex-wrap gap-2 mb-4 ${
+                  realMonthCount > 12
+                    ? "max-h-64 overflow-y-auto overscroll-contain p-2 -m-2 rounded-xl border border-gray-100"
+                    : ""
+                }`}
+              >
                 {realMonths.map((m, idx) => {
                   const isSelected = selectedMonthlyIds.includes(m.id);
                   // While credit is short of the oldest month, that month is

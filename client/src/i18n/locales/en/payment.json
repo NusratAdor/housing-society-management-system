@@ -40,7 +40,11 @@
     "selectedSummary_other": "{{count}} months selected · ৳{{amount}}",
     "shortfallChip": "−৳{{credit}} credit",
     "shortfallLocked": "Use “Pay ৳{{amount}}” above: your credit pays the rest of {{month}} {{year}}. Later months unlock after that.",
-    "shortfallLockedReport": "Use “Report ৳{{amount}} payment” above: your credit pays the rest of {{month}} {{year}}. Later months unlock after that."
+    "shortfallLockedReport": "Use “Report ৳{{amount}} payment” above: your credit pays the rest of {{month}} {{year}}. Later months unlock after that.",
+    "unpaidCount_one": "{{count}} unpaid month",
+    "unpaidCount_other": "{{count}} unpaid months",
+    "selectAll": "Select all",
+    "clearSelection": "Clear"
   },
   "extra": {
     "title": "Additional charges",

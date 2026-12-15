@@ -53,6 +53,7 @@
 import { createHash } from "node:crypto";
 import { Resend } from "resend";
 import { getDhakaDateParts } from "../utils/dateTime.js";
+import { groupMonthRows } from "../utils/monthGroups.js";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -658,10 +659,11 @@ export const sendDueReminderEmail = async ({
       ? statementSection(
           "Monthly fees",
           [
-            ...unpaidMonths.map((m) =>
+            // Consecutive months at the same fee on one line (138 months → 2 lines).
+            ...groupMonthRows(unpaidMonths).map((g) =>
               lineRow({
-                label: `Monthly maintenance — ${MONTH_NAMES[m.month]} ${m.year}`,
-                amount: m.amount,
+                label: `Monthly maintenance — ${g.label}`,
+                amount: g.amount,
               }),
             ),
             lineRow({ label: "Monthly fees total", amount: totalMonthlyDue, bold: true }),
