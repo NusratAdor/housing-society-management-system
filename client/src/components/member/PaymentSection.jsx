@@ -464,8 +464,6 @@ export default function PaymentSection({ onPaymentSuccess }) {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const maxPrepayMonths = breakdown?.maxPrepayMonths ?? 12;
-
   const realMonths = useMemo(
     () =>
       (breakdown?.unpaidMonthlyCharges ?? []).map((c) => ({
@@ -479,7 +477,20 @@ export default function PaymentSection({ onPaymentSuccess }) {
   const realMonthCount = realMonths.length;
 
   // Prepay options come from the backend, priced at each month's real fee.
-  const prepay = breakdown?.prepay ?? { coveredThrough: null, options: [] };
+  const prepay = breakdown?.prepay ?? { coveredThrough: null, options: [], limit: null };
+
+  // Up to 60 options: grouped by year (<optgroup>) so the native list stays
+  // easy to scan; the browser/phone picker scrolls it. `value` stays the
+  // option's position + 1, exactly as before.
+  const prepayGroups = useMemo(() => {
+    const groups = [];
+    prepay.options.forEach((o, i) => {
+      const last = groups.at(-1);
+      if (last?.year === o.year) last.items.push({ o, value: i + 1 });
+      else groups.push({ year: o.year, items: [{ o, value: i + 1 }] });
+    });
+    return groups;
+  }, [prepay.options]);
 
   // Prepay ahead is only meaningful once nothing real is left unpaid —
   // paying ahead while a real month is still due would silently violate
@@ -1296,17 +1307,22 @@ export default function PaymentSection({ onPaymentSuccess }) {
                   paymentInFlight ||
                   prepay.options.length === 0
                 }
-                className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-300 bg-white min-w-[220px] disabled:bg-gray-50 disabled:text-gray-300 disabled:cursor-not-allowed"
+                className="w-full sm:w-auto px-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-300 bg-white sm:min-w-[260px] disabled:bg-gray-50 disabled:text-gray-300 disabled:cursor-not-allowed"
               >
                 <option value={0}>{t("prepay.none")}</option>
-                {prepay.options.map((o, i) => (
-                  <option key={`${o.year}-${o.month}`} value={i + 1}>
-                    {t("prepay.option", {
-                      month: monthName(o.month, "short"),
-                      year: o.year,
-                      amount: formatAmount(o.cost),
-                    })}
-                  </option>
+                {prepayGroups.map((group) => (
+                  <optgroup key={group.year} label={String(group.year)}>
+                    {group.items.map(({ o, value }) => (
+                      <option key={`${o.year}-${o.month}`} value={value}>
+                        {t("prepay.option", {
+                          month: monthName(o.month, "short"),
+                          year: o.year,
+                          count: value,
+                          amount: formatAmount(o.cost),
+                        })}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>
@@ -1344,9 +1360,12 @@ export default function PaymentSection({ onPaymentSuccess }) {
               </p>
             )}
 
-            {prepay.options.length === 0 && !loadingData && (
-              <p className="text-[11px] text-gray-400 mt-2">
-                {t("prepay.maxReached", { count: maxPrepayMonths })}
+            {prepay.options.length === 0 && !loadingData && prepay.limit && (
+              <p className="text-[11px] text-gray-500 mt-2">
+                {t("prepay.maxReached", {
+                  month: monthName(prepay.limit.month),
+                  year: prepay.limit.year,
+                })}
               </p>
             )}
             {!allRealMonthsSelected && (

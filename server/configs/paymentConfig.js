@@ -1,7 +1,9 @@
 import { normalizeBdMobile } from "../utils/phoneUtils.js";
 
-// Max months of fees a member may hold as prepaid credit at once.
-export const MAX_PREPAY_MONTHS = 12;
+// Advance limit: credit may cover months up to this many months after the
+// current Dhaka month (5 years, rolling: each new month opens one more).
+// Example (now = Dec 2026): advance can cover up to Dec 2031.
+export const MAX_PREPAY_MONTHS = 60;
 
 // Highest monthly fee accepted anywhere (typo guard, not a business rule).
 export const MAX_MONTHLY_FEE = 10_000;

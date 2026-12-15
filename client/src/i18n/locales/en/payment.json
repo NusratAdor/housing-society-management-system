@@ -120,12 +120,12 @@
     "label": "Prepay ahead",
     "hint": "(optional, priced at each month's fee)",
     "none": "None",
-    "option": "Through {{month}} {{year}} — pay ৳{{amount}}",
+    "option": "Through {{month}} {{year}} ({{count}} mo) — pay ৳{{amount}}",
     "covered": "Your credit already covers dues through {{month}} {{year}}.",
     "feeChange": "The monthly fee is ৳{{fee}} from {{month}} {{year}}.",
-    "maxReached": "You have already prepaid the maximum of {{count}} months.",
+    "maxReached": "Your advance already covers up to {{month}} {{year}}, the limit of 5 years ahead. One more month opens at the start of each month.",
     "locked": "Clear current dues to unlock prepay",
-    "willAdd": "৳{{amount}} will be added to your credit balance.",
+    "willAdd": "৳{{amount}} will be added to your credit balance. Each month's fee is taken from it at that month's fee, so a fee change changes how far it reaches.",
     "creditFirst": "Your ৳{{credit}} credit is counted first: {{month}} {{year}} fee ৳{{fee}} − ৳{{credit}} = ৳{{amount}}."
   },
   "report": {

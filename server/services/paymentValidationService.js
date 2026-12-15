@@ -24,7 +24,6 @@ import MonthlyCharge from "../models/MonthlyCharge.js";
 import ExtraCharge from "../models/ExtraCharge.js";
 import { getCurrentFee } from "./feeService.js";
 
-import { MAX_PREPAY_MONTHS } from "../configs/paymentConfig.js";
 import { getPrepayPlan } from "./feeService.js";
 import { getMemberCreditBalance, reconcileMemberCredit } from "./creditService.js";
 import { getSeatPaidThrough } from "./memberSeatService.js";
@@ -97,7 +96,7 @@ export const validatePaymentSelection = async ({
       getSeatPaidThrough(memberId),
     ]);
 
-    const { capacity } = await getPrepayPlan({
+    const { capacity, limit } = await getPrepayPlan({
       newestCharge,
       creditBalance: existingCredit,
       paidThrough,
@@ -105,7 +104,8 @@ export const validatePaymentSelection = async ({
 
     if (existingCredit + advanceAmt > capacity) {
       throw new Error(
-        `Prepaid credit cannot exceed ${MAX_PREPAY_MONTHS} months of fees`,
+        `Advance can cover at most 5 years ahead (up to ${MONTH_NAMES[limit.month]} ${limit.year}). ` +
+          "Choose fewer months.",
       );
     }
   }

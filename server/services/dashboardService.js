@@ -310,6 +310,7 @@ export const getMemberFullDashboardData = async (memberId) => {
     prepay: {
       options: plan.options,
       coveredThrough: plan.coveredThrough,
+      limit: plan.limit, // last month advance may cover (rolling 5 years)
     },
     upcomingFeeChange,
 

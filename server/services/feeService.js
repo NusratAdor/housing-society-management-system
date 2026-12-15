@@ -132,7 +132,11 @@ export const getFeeHistory = async () => {
 //   option "through Oct" costs 400 − 300 = ৳100
 //   option "through Nov" costs 800 − 300 = ৳500
 //
-// Returns { fees, capacity, options: [{ month, year, fee, cost }], coveredThrough }
+// Window: from the first unbilled month up to `limit` = current Dhaka month +
+// MAX_PREPAY_MONTHS (rolling 5 years). Credit + advance can never go past it.
+//
+// Returns { fees, capacity, options: [{ month, year, fee, cost }],
+//           coveredThrough, limit: { month, year } }
 
 const monthIndex = ({ month, year }) => year * 12 + (month - 1);
 
@@ -179,9 +183,10 @@ export const getPrepayPlan = async ({
 
 // firstUnbilled = { month: 11, year: 2026 }
 
-  const periods = Array.from({ length: MAX_PREPAY_MONTHS }, (_, i) =>
-    shiftMonth(firstUnbilled, i),
-  );
+  // Rolling limit, the same for every member: current month + 60.
+  const limit = shiftMonth(current, MAX_PREPAY_MONTHS);
+  const count = Math.max(0, monthIndex(limit) - monthIndex(firstUnbilled) + 1);
+  const periods = Array.from({ length: count }, (_, i) => shiftMonth(firstUnbilled, i));
 
 //   periods = [
 //   { month: 11, year: 2026 }, // i=0
@@ -243,6 +248,7 @@ export const getPrepayPlan = async ({
       covered > 0
         ? { month: fees[covered - 1].month, year: fees[covered - 1].year }
         : null,
+    limit,
   };
 };
 
