@@ -57,9 +57,25 @@ const sendReportError = (res, label, error) => {
 
 // ─── Shared date validation ───────────────────────────────────────────────────
 
-const MAX_RANGE_DAYS = 366 * 5;
+// Range rules (owner decision 2026-12-15):
+//   - One member's reports (own PDF/CSV, admin statement): any range from
+//     2000-01-01, so the full history since 2015 fits. One member's rows are
+//     few (≈ 12 charges + a few payments a year), so this stays light.
+//   - Society collection report: up to 10 years.
+//   - Collection PDF: at most MAX_PDF_PAYMENTS rows. Drawing a PDF blocks the
+//     server while it runs (≈ 4 s for 25,000 rows); the CSV has no such
+//     limit (66,000 rows ≈ 0.6 s).
+const EARLIEST_REPORT_DATE = "2000-01-01";
+const COLLECTION_MAX_YEARS = 10;
+const MAX_PDF_PAYMENTS = 25_000;
 
-const parseDateRange = (startStr, endStr) => {
+const yearsLater = (date, years) => {
+  const d = new Date(date);
+  d.setUTCFullYear(d.getUTCFullYear() + years);
+  return d;
+};
+
+const parseDateRange = (startStr, endStr, { maxYears = null } = {}) => {
   const start = parseDateString(startStr);
   const end = parseDateString(endStr);
 
@@ -71,8 +87,13 @@ const parseDateRange = (startStr, endStr) => {
 
   if (startDate > endDate) throw new Error("startDate must be before endDate");
 
-  if ((endDate - startDate) / (24 * 60 * 60 * 1000) > MAX_RANGE_DAYS) {
-    throw new Error("Date range cannot exceed 5 years");
+  if (startStr < EARLIEST_REPORT_DATE) {
+    throw new Error(`startDate must be ${EARLIEST_REPORT_DATE} or later`);
+  }
+
+  // Calendar years, so 2016-12-16 → 2026-12-15 (exactly 10 years) is allowed.
+  if (maxYears && endDate >= yearsLater(startDate, maxYears)) {
+    throw new Error(`Date range cannot exceed ${maxYears} years`);
   }
 
   return { startDate, endDate, rangeLabel: `${startStr}-${endStr}` };
@@ -121,7 +142,7 @@ export const downloadMemberReceipt = async (req, res) => {
     if (error.message.includes("not found")) {
       return res.status(404).json({ success: false, message: error.message });
     }
-    if (error.message.includes("Receipts can only")) {
+    if (error.message.includes("Receipts can only") || error.message.includes("has no receipt")) {
       return res.status(400).json({ success: false, message: error.message });
     }
     return sendReportError(res, "downloadMemberReceipt", error);
@@ -185,14 +206,27 @@ export const downloadMemberCsv = async (req, res) => {
 
 // ─── GET /api/reports/admin/pdf ───────────────────────────────────────────────
 
+const checkPdfSize = (data) => {
+  const rows = data.payments?.length ?? 0;
+  if (rows > MAX_PDF_PAYMENTS) {
+    throw new Error(
+      `A PDF cannot exceed ${MAX_PDF_PAYMENTS.toLocaleString("en-US")} payments ` +
+        `(this period has ${rows.toLocaleString("en-US")}). ` +
+        "Download the CSV, which has every row, or choose a shorter period.",
+    );
+  }
+};
+
 export const downloadAdminPdf = async (req, res) => {
   try {
     const { startDate, endDate, rangeLabel } = parseDateRange(
       req.query.startDate,
       req.query.endDate,
+      { maxYears: COLLECTION_MAX_YEARS },
     );
 
     const data = await getAdminReportData({ startDate, endDate });
+    checkPdfSize(data);
     const pdfBuffer = await drawAdminReport(data);
 
     return sendFile(res, {
@@ -212,6 +246,7 @@ export const downloadAdminCsv = async (req, res) => {
     const { startDate, endDate, rangeLabel } = parseDateRange(
       req.query.startDate,
       req.query.endDate,
+      { maxYears: COLLECTION_MAX_YEARS },
     );
 
     const data = await getAdminReportData({ startDate, endDate });
@@ -252,6 +287,8 @@ const REPORTS = {
   },
   collection: {
     range: true,
+    maxYears: COLLECTION_MAX_YEARS,
+    pdfGuard: checkPdfSize,
     load: (req, range) => getAdminReportData(range),
     pdf: drawAdminReport,
     csv: generateAdminCsv,
@@ -306,13 +343,14 @@ export const serveAdminReport = (key) => async (req, res) => {
     }
 
     const range = report.range
-      ? parseDateRange(req.query.startDate, req.query.endDate)
+      ? parseDateRange(req.query.startDate, req.query.endDate, { maxYears: report.maxYears ?? null })
       : null;
 
     const data = await report.load(req, range);
     const base = report.filename(data, range);
 
     if (format === "pdf") {
+      report.pdfGuard?.(data);
       return sendFile(res, {
         contentType: "application/pdf",
         filename: `${base}.pdf`,

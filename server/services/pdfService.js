@@ -43,22 +43,27 @@ const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "S
 
 // Money: "1,25,600.00" would be Indian grouping; reports use the
 // international "125,600.00" that Excel and banks print.
-const money = (n) =>
-  Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Formatters are built ONCE: creating an Intl formatter per row made a
+// large report (tens of thousands of rows) several times slower.
+const MONEY_FMT = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const COUNT_FMT = new Intl.NumberFormat("en-US");
+const DHAKA_FMT = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit", month: "numeric", year: "numeric",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  timeZone: "Asia/Dhaka",
+});
+
+const money = (n) => MONEY_FMT.format(Number(n || 0));
 const moneyOrDash = (n) => (Number(n || 0) === 0 ? "-" : money(n));
 const bdt = (n) => `BDT ${money(n)}`;
-const count = (n) => Number(n || 0).toLocaleString("en-US");
+const count = (n) => COUNT_FMT.format(Number(n || 0));
 // "1 member" / "2 members"
 const plural = (n, word) => `${count(n)} ${word}${Number(n) === 1 ? "" : "s"}`;
 
 // Dhaka date parts, independent of the server timezone.
 const dhakaParts = (d) =>
   Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", {
-      day: "2-digit", month: "numeric", year: "numeric",
-      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-      timeZone: "Asia/Dhaka",
-    })
+    DHAKA_FMT
       .formatToParts(new Date(d))
       .filter((x) => x.type !== "literal")
       .map((x) => [x.type, x.value]),

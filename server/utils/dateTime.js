@@ -2,13 +2,16 @@ const TIMEZONE = "Asia/Dhaka";
 const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000; // Asia/Dhaka is UTC+6, no DST
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// Built once and reused (it is called per row in reports and per member in jobs).
+const DHAKA_DATE_FMT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: TIMEZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 export const getDhakaDateParts = (date = new Date()) => {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: TIMEZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
+  const parts = DHAKA_DATE_FMT.formatToParts(date);
 
   const values = Object.fromEntries(
     parts

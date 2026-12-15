@@ -11,18 +11,21 @@ import {
   providerLabel,
 } from "../utils/paymentChannel.js";
 
-const fmtDate = (d) =>
-  d ? new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }) : "";  // "2026-12-01"
+// Built once (a formatter per row made big exports several times slower).
+const DATE_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" });
+const DATE_TIME_FMT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Dhaka", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+const fmtDate = (d) => (d ? DATE_FMT.format(new Date(d)) : "");  // "2026-12-01"
 
 
 
 const fmtDateTime = (d) => {
   if (!d) return "";
   const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Dhaka", year: "numeric", month: "2-digit", day: "2-digit",
-      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-    })
+    DATE_TIME_FMT
       .formatToParts(new Date(d))
       .filter((x) => x.type !== "literal")
       .map((x) => [x.type, x.value]),
