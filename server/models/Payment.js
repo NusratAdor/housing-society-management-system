@@ -214,6 +214,12 @@ const paymentSchema = new mongoose.Schema(
     // risk_level (1 = risky: admin must check before confirming).
     gatewayCardType: { type: String, maxlength: 80 },
     riskLevel: { type: Number },
+
+    // Credit carried over from the office records at registration (the
+    // seat's openingCredit). Counts as credit, never as cash received:
+    // cash reports and totals use CASH_PAYMENT (utils/paymentFilters.js).
+    // No receipt. At most one per member (transactionId "OPENING-<memberId>").
+    isOpeningCredit: { type: Boolean },
   },
   {
     timestamps: true,

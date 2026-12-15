@@ -13,6 +13,7 @@ import mongoose from "mongoose";
 import MonthlyCharge from "../models/MonthlyCharge.js";
 import ExtraCharge from "../models/ExtraCharge.js";
 import Payment from "../models/Payment.js";
+import { CASH_PAYMENT } from "../utils/paymentFilters.js";
 import PaymentAllocation from "../models/PaymentAllocation.js";
 import { getCurrentFee, getPrepayPlan } from "./feeService.js";
 import { getMemberCreditBalance } from "./creditService.js";
@@ -140,7 +141,7 @@ export const getMemberFullDashboardData = async (memberId) => {
       .limit(12)
       .lean(),
 
-    Payment.findOne({ member: memberObjectId, status: "completed" })
+    Payment.findOne({ member: memberObjectId, ...CASH_PAYMENT })
       .sort({ paidAt: -1 })
       .select("amount paidAt receiptNumber")
       .lean(),

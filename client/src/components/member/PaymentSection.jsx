@@ -89,6 +89,7 @@ const PROVIDER_LABELS = { bkash: "bKash", nagad: "Nagad", rocket: "Rocket", upay
 
 // How a payment was made, for the history list ("Online", "bKash", "Bank deposit").
 const channelOf = (payment, t) => {
+  if (payment.isOpeningCredit) return t("channel.openingCredit");
   if (payment.gateway !== "manual") return t("channel.online");
   if (payment.method === "cash") return t("channel.cash");
   if (payment.method === "bank_transfer") return t("report.method.bank");

@@ -62,13 +62,20 @@ const EMPTY_FORM = {
   membershipNo: "",
   phone: "",
   paidThroughMonth: "",
+  openingCredit: "",
 };
 
-const SAMPLE_CSV = `membershipNo,phone,paidThroughMonth
-001,+8801712345678,2026-03
-002,+8801812345678,2026-05
-003,+14155552671,2025-12
-004,+8801912345678,2026-01`;
+// openingCredit (optional): advance paid at the office, in whole taka.
+// Use it with the current month as paidThroughMonth (row 004).
+const SAMPLE_CSV = `membershipNo,phone,paidThroughMonth,openingCredit
+001,+8801712345678,2026-03,
+002,+8801812345678,2026-05,0
+003,+14155552671,2025-12,
+004,+8801912345678,2026-12,9000`;
+
+const OPENING_CREDIT_PATTERN = /^\d+$/;
+
+const formatTaka = (value) => `৳${Number(value || 0).toLocaleString("en-US")}`;
 
 const monthLabel = (value) => {
   if (!value) return "—";
@@ -244,6 +251,9 @@ export default function ManageMemberSeats() {
       phone: seat.registeredPhone || "",
       paidThroughMonth:
         seat.paidThroughMonth || "",
+      openingCredit: seat.openingCredit
+        ? String(seat.openingCredit)
+        : "",
     });
 
     setShowForm(true);
@@ -311,8 +321,15 @@ export default function ManageMemberSeats() {
       return false;
     }
 
-    // A future month is allowed (paid in advance at the office). The
-    // server enforces the upper limit and its message is shown as is.
+    // The server checks the month range and the credit ceiling and its
+    // message is shown as is; here only the format.
+    const openingCredit = form.openingCredit.trim();
+    if (openingCredit && !OPENING_CREDIT_PATTERN.test(openingCredit)) {
+      toast.error(
+        "Opening credit must be a whole number of taka.",
+      );
+      return false;
+    }
 
     return true;
   };
@@ -356,6 +373,9 @@ export default function ManageMemberSeats() {
         phone: normalizedPhone,
         paidThroughMonth:
           form.paidThroughMonth.trim(),
+        openingCredit: Number(
+          form.openingCredit.trim() || 0,
+        ),
       };
 
       const config = {
@@ -970,8 +990,11 @@ export default function ManageMemberSeats() {
               <p className="mt-3 text-xs leading-5 text-slate-500">
                 Membership numbers contain digits only.
                 Phone numbers should use an international
-                format. paidThroughMonth uses YYYY-MM; a member
-                who paid in advance may be up to 5 years ahead.
+                format. paidThroughMonth uses YYYY-MM and
+                cannot be a future month. Optional
+                openingCredit: advance paid at the office in
+                whole taka (empty = 0); it becomes the member's
+                credit when they register.
               </p>
             </div>
 
@@ -1210,7 +1233,7 @@ export default function ManageMemberSeats() {
               onSubmit={handleSave}
               className="mt-5"
             >
-              <div className="grid gap-4 md:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <Field
                   label="Membership number"
                   required
@@ -1288,13 +1311,39 @@ export default function ManageMemberSeats() {
                     className={inputClass}
                   />
                 </Field>
+
+                <Field
+                  label="Opening credit (৳)"
+                  hint="Advance paid at the office. Optional."
+                >
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={9}
+                    value={
+                      form.openingCredit
+                    }
+                    onChange={(event) =>
+                      updateForm(
+                        "openingCredit",
+                        event.target.value.replace(
+                          /\D/g,
+                          "",
+                        ),
+                      )
+                    }
+                    placeholder="0"
+                    className={inputClass}
+                  />
+                </Field>
               </div>
 
               {editingSeat && (
                 <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
                   This seat is still unclaimed, so the
-                  registered phone and paid-through month
-                  may be corrected. Once claimed, these
+                  registered phone, paid-through month and
+                  opening credit may be corrected. Once claimed, these
                   provisioning fields become permanently
                   locked.
                 </div>
@@ -1483,6 +1532,11 @@ export default function ManageMemberSeats() {
                                   seat.paidThroughMonth,
                                 )}
                               </span>
+                              {seat.openingCredit > 0 && (
+                                <span className="mt-0.5 block text-[11px] text-emerald-700">
+                                  Credit {formatTaka(seat.openingCredit)}
+                                </span>
+                              )}
                             </td>
 
                             <td className="px-4 py-3.5">

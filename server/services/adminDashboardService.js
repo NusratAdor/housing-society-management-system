@@ -20,7 +20,7 @@ import ExtraCharge   from "../models/ExtraCharge.js";
 import Payment       from "../models/Payment.js";
 import PendingQuestion from "../models/PendingQuestion.js";
 import ServiceRequest  from "../models/ServiceRequest.js";
-import { NEEDS_RECONCILE } from "../utils/paymentFilters.js";
+import { NEEDS_RECONCILE, CASH_PAYMENT } from "../utils/paymentFilters.js";
 import {
   getDhakaDateParts,
   getStartOfDhakaDay,
@@ -44,7 +44,7 @@ const getMonthlyDueByMemberMap = async () => {
 
 const sumCompleted = (match = {}) =>
   Payment.aggregate([
-    { $match: { status: "completed", ...match } },
+    { $match: { ...CASH_PAYMENT, ...match } },
     { $group: { _id: null, total: { $sum: "$amount" } } },
   ]);
 
@@ -116,7 +116,7 @@ export const getMonthlyCollectionTrend = async (months = 12) => {
   const cutoff = getStartOfDhakaMonth(year, month - months + 1);
 
   const trend = await Payment.aggregate([
-    { $match: { status: "completed", paidAt: { $gte: cutoff } } },
+    { $match: { ...CASH_PAYMENT, paidAt: { $gte: cutoff } } },
     {
       $group: {
         _id: {
@@ -245,7 +245,7 @@ export const getExtraChargeAnalytics = async () => {
 
 export const getRecentPayments = async (limit = 10) => {
   return Payment
-    .find({ status: "completed" })
+    .find(CASH_PAYMENT)
     .populate("member", "name email membershipNo")
     .sort({ paidAt: -1 })
     .limit(limit)

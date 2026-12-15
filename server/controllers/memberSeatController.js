@@ -22,6 +22,11 @@ import {
 } from "../utils/phoneUtils.js";
 import { importMemberSeats } from "../services/memberSeatImportService.js";
 import { checkLatestPaidThrough } from "../utils/paidThroughMonth.js";
+import {
+  parseOpeningCredit,
+  getOpeningCreditLimit,
+  checkOpeningCreditLimit,
+} from "../services/openingCreditService.js";
 
 import { writeAuditLog } from "../services/auditService.js";
 import { runInTransactionWithRetry } from "../utils/transactionRetry.js";
@@ -47,7 +52,7 @@ const normalizePaidThroughMonth = (value) => {
 
 // CSV fields are intentionally simple:
 //
-// membershipNo,phone,paidThroughMonth
+// membershipNo,phone,paidThroughMonth[,openingCredit]   (openingCredit optional)
 //
 // None of these fields should contain commas, so a small parser is
 // sufficient and avoids bringing a full CSV dependency into the
@@ -147,7 +152,7 @@ export const getAllSeats = async (req, res) => {
   try {
     const seats = await MemberSeat.find({})
       .select(
-        "membershipNo registeredPhone paidThroughMonth " +
+        "membershipNo registeredPhone paidThroughMonth openingCredit " +
           "joinDate isClaimed claimedAt isRetired retiredAt",
       )
       .sort({ membershipNo: 1 })
@@ -211,7 +216,7 @@ const sendSeatError = (res, label, error, fallback) => {
   return res.status(500).json({ success: false, message: fallback });
 };
 
-const parseSeatInput = ({ membershipNo, phone, paidThroughMonth }) => {
+const parseSeatInput = ({ membershipNo, phone, paidThroughMonth, openingCredit }) => {
   const number = normalizeMembershipNo(membershipNo);
   const paidThrough = normalizePaidThroughMonth(paidThroughMonth);
 
@@ -231,12 +236,30 @@ const parseSeatInput = ({ membershipNo, phone, paidThroughMonth }) => {
   if (!PAID_THROUGH_PATTERN.test(paidThrough)) {
     return { error: "paidThroughMonth must be in YYYY-MM format" };
   }
-  // A future month is allowed (paid in advance at the office), up to the
-  // 5-year limit. See utils/paidThroughMonth.js.
+  // Not later than the current month; advance goes in openingCredit.
   const tooLate = checkLatestPaidThrough(paidThrough);
   if (tooLate) return { error: tooLate };
 
-  return { membershipNo: number, phone: normalizedPhone, paidThroughMonth: paidThrough };
+  const credit = parseOpeningCredit(openingCredit);
+  if (credit.error) return { error: credit.error };
+
+  return {
+    membershipNo: number,
+    phone: normalizedPhone,
+    paidThroughMonth: paidThrough,
+    openingCredit: credit.value,
+  };
+};
+
+// Checks that need the database: fee history range and the credit ceiling.
+// Two small reads, only when needed.
+const checkSeatAgainstFees = async (input) => {
+  const earliestError = await checkEarliestPaidThrough(input.paidThroughMonth);
+  if (earliestError) return earliestError;
+  if (input.openingCredit > 0) {
+    return checkOpeningCreditLimit(input.openingCredit, await getOpeningCreditLimit());
+  }
+  return null;
 };
 
 // ─── POST /api/admin/seats ───────────────────────────────────────────────────
@@ -245,7 +268,7 @@ const parseSeatInput = ({ membershipNo, phone, paidThroughMonth }) => {
 export const createSeat = async (req, res) => {
   try {
     const input = parseSeatInput(req.body ?? {});
-    if (!input.error) input.error = await checkEarliestPaidThrough(input.paidThroughMonth);
+    if (!input.error) input.error = await checkSeatAgainstFees(input);
 
 //     {
 //   "membershipNo": "1025",
@@ -272,6 +295,7 @@ export const createSeat = async (req, res) => {
             membershipNo: input.membershipNo,
             registeredPhone: input.phone,
             paidThroughMonth: input.paidThroughMonth,
+            openingCredit: input.openingCredit,
             isClaimed: false,
             isRetired: false,
           },
@@ -284,7 +308,11 @@ export const createSeat = async (req, res) => {
         performedBy: req.clerkUserId,
         targetId: created._id,
         description: `Member seat ${created.membershipNo} created`,
-        after: { membershipNo: created.membershipNo, paidThroughMonth: created.paidThroughMonth },
+        after: {
+          membershipNo: created.membershipNo,
+          paidThroughMonth: created.paidThroughMonth,
+          openingCredit: created.openingCredit,
+        },
         session,
         required: true,
       });
@@ -313,7 +341,7 @@ export const createSeat = async (req, res) => {
 export const updateSeat = async (req, res) => {
   try {
     const input = parseSeatInput(req.body ?? {});
-    if (!input.error) input.error = await checkEarliestPaidThrough(input.paidThroughMonth);
+    if (!input.error) input.error = await checkSeatAgainstFees(input);
     if (input.error) return res.status(400).json({ success: false, message: input.error });
 
     const seat = await runInTransactionWithRetry(async (session) => {
@@ -341,6 +369,7 @@ export const updateSeat = async (req, res) => {
             membershipNo: input.membershipNo,
             registeredPhone: input.phone,
             paidThroughMonth: input.paidThroughMonth,
+            openingCredit: input.openingCredit,
           },
         },
         { new: true, session },
@@ -353,8 +382,16 @@ export const updateSeat = async (req, res) => {
         performedBy: req.clerkUserId,
         targetId: updated._id,
         description: `Member seat ${existing.membershipNo} updated`,
-        before: { membershipNo: existing.membershipNo, paidThroughMonth: existing.paidThroughMonth },
-        after: { membershipNo: updated.membershipNo, paidThroughMonth: updated.paidThroughMonth },
+        before: {
+          membershipNo: existing.membershipNo,
+          paidThroughMonth: existing.paidThroughMonth,
+          openingCredit: existing.openingCredit ?? 0,
+        },
+        after: {
+          membershipNo: updated.membershipNo,
+          paidThroughMonth: updated.paidThroughMonth,
+          openingCredit: updated.openingCredit,
+        },
         metadata: { registeredPhoneChanged: existing.registeredPhone !== updated.registeredPhone },
         session,
         required: true,

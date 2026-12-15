@@ -8,8 +8,8 @@
 // Usage: node scripts/seedInitialFee.js <amount>
 //   node scripts/seedInitialFee.js 500
 //
-// If the fee was different in some past period, add those changes from the
-// admin panel (Fee settings) BEFORE members register.
+// If the fee history has more than one fee or starts before 2020, use
+// scripts/seedFeeHistory.js instead (e.g. 2015-07=100 2021-07=300).
 
 import "dotenv/config";
 import mongoose from "mongoose";

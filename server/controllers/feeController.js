@@ -23,8 +23,8 @@ import { httpError } from "../utils/httpError.js";
 import { isWholeTaka } from "../utils/money.js";
 import { getDhakaDateParts } from "../utils/dateTime.js";
 import MonthlyCharge from "../models/MonthlyCharge.js";
+import { MAX_MONTHLY_FEE } from "../configs/paymentConfig.js";
 
-const MAX_MONTHLY_FEE = 10_000; // typo guard, not a business rule
 
 // ─── GET /api/settings/monthly-fee ───────────────────────────────────────────
 

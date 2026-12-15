@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { wholeTakaValidator } from "../utils/money.js";
 
 const memberSeatSchema = new mongoose.Schema(
   {
@@ -61,6 +62,17 @@ const memberSeatSchema = new mongoose.Schema(
     // Set automatically when registration succeeds.
     // Admin does not enter this.
     // ─────────────────────────────────────────────────────────────
+    // Advance the member paid at the office before the switch to this
+    // system (whole taka). At registration it becomes normal credit (one
+    // Payment with isOpeningCredit: true), used month by month at that
+    // month's fee. Never cash in reports. 0 = no advance.
+    openingCredit: {
+      type: Number,
+      default: 0,
+      min: [0, "Opening credit cannot be negative"],
+      validate: wholeTakaValidator,
+    },
+
     joinDate: {
       type: Date,
       default: null,

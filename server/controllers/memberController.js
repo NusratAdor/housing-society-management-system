@@ -23,6 +23,8 @@ import {
   requestAdminAccess,
 } from "../services/memberService.js";
 import { generateBackdatedCharges } from "../services/memberSeatService.js";
+import { createOpeningCreditDeposit } from "../services/openingCreditService.js";
+import { reconcileMemberCredit } from "../services/creditService.js";
 import { normalizePhone } from "../utils/phoneUtils.js";
 import { clerkClient } from "@clerk/express";
 import { writeAuditLog } from "../services/auditService.js";
@@ -119,10 +121,13 @@ export const createMemberProfile = async (req, res) => {
   }
   const verifiedEmail = primaryEmail.emailAddress.trim().toLowerCase();
 
-  // ── One transaction: member + seat claim + backdated charges + audit ──
+  // ── One transaction: member + seat claim + backdated charges +
+  //    opening credit + audit. All or nothing. ──
   // The callback may run again after a transient conflict, so it must hold
   // only database work.
+  let needsCreditSettle = false;
   const member = await runInTransactionWithRetry(async (session) => {
+    needsCreditSettle = false; // the callback may run again after a conflict
     // Rule: staff can never be a Member (by Clerk account OR by email,
     // which also covers a pending staff invite for this email).
     const staffConflict = await StaffAccount.exists({
@@ -231,16 +236,27 @@ export const createMemberProfile = async (req, res) => {
       session,
     });
 
+    // Advance paid at the office becomes normal credit, once. The seat was
+    // claimed atomically above, so this runs at most once per seat.
+    const openingCredit = claimedSeat.openingCredit || 0;
+    if (openingCredit > 0) {
+      await createOpeningCreditDeposit({ memberId: created._id, amount: openingCredit, session });
+      needsCreditSettle = backfill.created > 0;
+    }
+
     // The registered phone is a credential, so it is NOT written to the audit log.
     await writeAuditLog({
       action: "MEMBER_REGISTERED",
       performedBy: clerkUserId,
       targetId: created._id,
-      description: `Member ${created.name} (${cleanMembership}) registered and claimed their seat`,
+      description:
+        `Member ${created.name} (${cleanMembership}) registered and claimed their seat` +
+        (openingCredit > 0 ? `; opening credit ৳${openingCredit} carried over` : ""),
       after: { membershipNo: cleanMembership, status: "active" },
       metadata: {
         paidThroughMonth: seat.paidThroughMonth,
         backdatedMonths: backfill.created,
+        openingCredit,
       },
       session,
       required: true,
@@ -248,6 +264,17 @@ export const createMemberProfile = async (req, res) => {
 
     return created;
   });
+
+  // Back-dated months and opening credit both exist (member registered after
+  // the office cut-over month): settle them now so the dashboard is right at
+  // once. Its own transaction; if it fails, the hourly credit sweep settles it.
+  if (needsCreditSettle) {
+    try {
+      await reconcileMemberCredit(member._id, { notify: false });
+    } catch (error) {
+      console.error(`[Register] Opening credit settle deferred for ${member._id}:`, error.message);
+    }
+  }
 
   return res.status(201).json({ success: true, message: "Profile created", member });
 };

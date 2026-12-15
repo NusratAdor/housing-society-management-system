@@ -17,6 +17,7 @@
 import mongoose from "mongoose";
 import Member from "../models/Member.js";
 import Payment from "../models/Payment.js";
+import { CASH_PAYMENT } from "../utils/paymentFilters.js";
 import PaymentAllocation from "../models/PaymentAllocation.js";
 import MonthlyCharge from "../models/MonthlyCharge.js";
 import ExtraCharge from "../models/ExtraCharge.js";
@@ -89,7 +90,7 @@ export const getMemberReportData = async ({ memberId, startDate, endDate }) => {
 
       Payment.find({
         member: memberObjectId,
-        status: "completed",
+        ...CASH_PAYMENT,
         paidAt: { $gte: startDate, $lte: endOfDay },
       })
         .sort({ paidAt: 1 })
@@ -274,7 +275,7 @@ export const getAdminReportData = async ({ startDate, endDate }) => {
   const endOfDay = endDate; // already the last millisecond of the Dhaka end day
 
   const payments = await Payment.find({
-    status: "completed",
+    ...CASH_PAYMENT,
     paidAt: { $gte: startDate, $lte: endOfDay },
   })
     .populate("member", "name email membershipNo plots")
@@ -507,7 +508,10 @@ export const getMemberStatementData = async ({ memberId, startDate, endDate }) =
       .select("label amount createdAt")
       .lean(),
     Payment.find({ member: memberObjectId, status: "completed" })
-      .select("amount advanceAmount receiptNumber paidAt pendingMonthlyIds pendingExtraIds gateway method provider")
+      .select(
+        "amount advanceAmount receiptNumber paidAt pendingMonthlyIds pendingExtraIds " +
+          "gateway method provider isOpeningCredit",
+      )
       .lean(),
     PaymentAllocation.find({ member: memberObjectId })
       .select("payment chargeId amount allocatedAt")
@@ -533,6 +537,18 @@ export const getMemberStatementData = async ({ memberId, startDate, endDate }) =
   }
 
   for (const p of payments) {
+    // Office advance carried over at registration: credit, not cash received.
+    if (p.isOpeningCredit) {
+      events.push({
+        at: p.paidAt,
+        order: 1,
+        description: "Opening credit (office records)",
+        note: `Advance paid at the office before joining, added to credit ${p.amount.toLocaleString("en-US")}`,
+        creditDelta: p.amount,
+      });
+      continue;
+    }
+
     const toCredit = p.advanceAmount || 0;
     const applied = p.amount - toCredit;
     events.push({
@@ -663,6 +679,9 @@ export const getSingleReceiptData = async ({ paymentId, memberId }) => {
 
   if (payment.status !== "completed") {
     throw new Error("Receipts can only be generated for completed payments");
+  }
+  if (payment.isOpeningCredit) {
+    throw new Error("Opening credit from the office records has no receipt");
   }
 
   const allocations = getDirectAllocations(

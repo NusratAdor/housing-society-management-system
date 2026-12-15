@@ -14,6 +14,7 @@ import MonthlyCharge     from "../models/MonthlyCharge.js";
 import ExtraCharge       from "../models/ExtraCharge.js";
 import Payment           from "../models/Payment.js";
 import PaymentAllocation from "../models/PaymentAllocation.js";
+import { CASH_PAYMENT } from "../utils/paymentFilters.js";
 import { getCurrentFee } from "./feeService.js";
 
 // ─── getMemberDueBreakdown ────────────────────────────────────────────────
@@ -55,7 +56,7 @@ export const getMemberDueBreakdown = async (memberId) => {
 
 // member's last completed payment -> lastPayment
     Payment
-      .findOne({ member: memberObjectId, status: "completed" })
+      .findOne({ member: memberObjectId, ...CASH_PAYMENT })
       .sort({ paidAt: -1 })
       .lean(),
       // { _id: "pay_old", amount: 500, status: "completed", paidAt: "2026-07-10T10:00:00.000Z" }

@@ -61,6 +61,7 @@ import cron from "node-cron";
 
 import Member from "../models/Member.js";
 import Payment from "../models/Payment.js";
+import { CASH_PAYMENT } from "../utils/paymentFilters.js";
 import EmailQueueItem from "../models/EmailQueueItem.js";
 
 import { createMonthlyChargesForMonth } from "../services/chargeService.js";
@@ -972,7 +973,7 @@ const CONFIRMATION_GRACE_MS = 2 * 60 * 1000;
 export const ensureConfirmationEmails = async () => {
   const now = Date.now();
   const recent = await Payment.find({
-    status: "completed",
+    ...CASH_PAYMENT,
     confirmedAt: {
       $gte: new Date(now - CONFIRMATION_LOOKBACK_MS),
       $lte: new Date(now - CONFIRMATION_GRACE_MS),

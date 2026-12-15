@@ -191,6 +191,7 @@
   },
   "channel": {
     "online": "Online",
-    "cash": "Cash (office)"
+    "cash": "Cash (office)",
+    "openingCredit": "Opening credit (office records)"
   }
 }

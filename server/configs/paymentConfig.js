@@ -2,6 +2,9 @@ import { normalizeBdMobile } from "../utils/phoneUtils.js";
 
 // Max months of fees a member may hold as prepaid credit at once.
 export const MAX_PREPAY_MONTHS = 12;
+
+// Highest monthly fee accepted anywhere (typo guard, not a business rule).
+export const MAX_MONTHLY_FEE = 10_000;
 // ─── Payment channels ───────────────────────────────────────────────────────
 // PAYMENTS_ONLINE_ENABLED: "true" only once the SSLCommerz merchant account is
 // live (or on the trial server for sandbox tests). Anything else = off, and
