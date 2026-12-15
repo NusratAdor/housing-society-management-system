@@ -33,7 +33,10 @@ import {
   normalizePhone,
   isValidPhone,
 } from "../utils/phoneUtils.js";
-import { getDhakaDateParts } from "../utils/dateTime.js";
+import {
+  getLatestAllowedPaidThroughMonth,
+  checkLatestPaidThrough,
+} from "../utils/paidThroughMonth.js";
 import { getEarliestPaidThroughMonth } from "./feeService.js";
 
 const PAID_THROUGH_MONTH_REGEX =
@@ -58,16 +61,6 @@ const normalizeHeader = (value) => {
     .toLowerCase();
 };
 
-const getCurrentMonth = () => {
-  const { year, month } = getDhakaDateParts();
-
-  return `${year}-${String(month).padStart(2, "0")}`;
-};
-
-const isFuturePaidThroughMonth = (value) => {
-  return value > getCurrentMonth();
-};
-
 const normalizeRowKeys = (row) => {
   const normalized = {};
 
@@ -78,7 +71,12 @@ const normalizeRowKeys = (row) => {
   return normalized;
 };
 
-const validateRow = (row, line, earliestPaidThrough = null) => {
+const validateRow = (
+  row,
+  line,
+  earliestPaidThrough = null,
+  latestPaidThrough = getLatestAllowedPaidThroughMonth(),
+) => {
   const errors = [];
 
   const membershipNo = normalizeMembershipNo(
@@ -124,10 +122,9 @@ const validateRow = (row, line, earliestPaidThrough = null) => {
     errors.push(
       "paidThroughMonth must be in YYYY-MM format",
     );
-  } else if (isFuturePaidThroughMonth(paidThroughMonth)) {
-    errors.push(
-      "paidThroughMonth cannot be in the future",
-    );
+  } else if (paidThroughMonth > latestPaidThrough) {
+    // Future months are allowed (paid in advance), up to the 5-year limit.
+    errors.push(checkLatestPaidThrough(paidThroughMonth, latestPaidThrough));
   } else if (earliestPaidThrough && paidThroughMonth < earliestPaidThrough) {
     errors.push(
       `paidThroughMonth cannot be before ${earliestPaidThrough} (fee history starts the month after)`,
@@ -177,6 +174,8 @@ export const importMemberSeats = async ({
   const normalizedRows = [];
   const errors = [];
   const earliestPaidThrough = await getEarliestPaidThroughMonth(session);
+  // Computed once, so every row of one import is checked against the same month.
+  const latestPaidThrough = getLatestAllowedPaidThroughMonth();
 
   for (let index = 0; index < rows.length; index += 1) {
     const line = index + 2; // row 1 is the header
@@ -187,6 +186,7 @@ export const importMemberSeats = async ({
       normalizedInput,
       line,
       earliestPaidThrough,
+      latestPaidThrough,
     );
 
     if (result.errors.length > 0) {

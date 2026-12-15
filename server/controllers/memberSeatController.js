@@ -21,7 +21,7 @@ import {
   isValidPhone,
 } from "../utils/phoneUtils.js";
 import { importMemberSeats } from "../services/memberSeatImportService.js";
-import { getDhakaDateParts } from "../utils/dateTime.js";
+import { checkLatestPaidThrough } from "../utils/paidThroughMonth.js";
 
 import { writeAuditLog } from "../services/auditService.js";
 import { runInTransactionWithRetry } from "../utils/transactionRetry.js";
@@ -43,16 +43,6 @@ const normalizeMembershipNo = (value) => {
 
 const normalizePaidThroughMonth = (value) => {
   return String(value ?? "").trim();
-};
-
-const getCurrentMonth = () => {
-  const { year, month } = getDhakaDateParts();
-
-  return `${year}-${String(month).padStart(2, "0")}`;
-};
-
-const isFuturePaidThroughMonth = (value) => {
-  return value > getCurrentMonth();
 };
 
 // CSV fields are intentionally simple:
@@ -241,9 +231,10 @@ const parseSeatInput = ({ membershipNo, phone, paidThroughMonth }) => {
   if (!PAID_THROUGH_PATTERN.test(paidThrough)) {
     return { error: "paidThroughMonth must be in YYYY-MM format" };
   }
-  if (isFuturePaidThroughMonth(paidThrough)) {
-    return { error: "paidThroughMonth cannot be in the future" };
-  }
+  // A future month is allowed (paid in advance at the office), up to the
+  // 5-year limit. See utils/paidThroughMonth.js.
+  const tooLate = checkLatestPaidThrough(paidThrough);
+  if (tooLate) return { error: tooLate };
 
   return { membershipNo: number, phone: normalizedPhone, paidThroughMonth: paidThrough };
 };

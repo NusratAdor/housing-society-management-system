@@ -70,14 +70,6 @@ const SAMPLE_CSV = `membershipNo,phone,paidThroughMonth
 003,+14155552671,2025-12
 004,+8801912345678,2026-01`;
 
-const getCurrentMonth = () => {
-  const now = new Date();
-
-  return `${now.getFullYear()}-${String(
-    now.getMonth() + 1,
-  ).padStart(2, "0")}`;
-};
-
 const monthLabel = (value) => {
   if (!value) return "—";
 
@@ -319,14 +311,8 @@ export default function ManageMemberSeats() {
       return false;
     }
 
-    if (
-      paidThroughMonth > getCurrentMonth()
-    ) {
-      toast.error(
-        "Paid-through month cannot be in the future.",
-      );
-      return false;
-    }
+    // A future month is allowed (paid in advance at the office). The
+    // server enforces the upper limit and its message is shown as is.
 
     return true;
   };
@@ -984,8 +970,8 @@ export default function ManageMemberSeats() {
               <p className="mt-3 text-xs leading-5 text-slate-500">
                 Membership numbers contain digits only.
                 Phone numbers should use an international
-                format. paidThroughMonth uses YYYY-MM and
-                cannot be a future month.
+                format. paidThroughMonth uses YYYY-MM; a member
+                who paid in advance may be up to 5 years ahead.
               </p>
             </div>
 
