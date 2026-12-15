@@ -21,6 +21,7 @@ const auditLogSchema = new mongoose.Schema(
       required: true,
       enum: [
         "FEE_CHANGED",
+        "FEE_CHANGE_CANCELLED",
         "CHARGE_CREATED",
         "CHARGE_CANCELLED",
         "PAYMENT_APPROVED",

@@ -274,13 +274,22 @@ export const getMemberReportData = async ({ memberId, startDate, endDate }) => {
 export const getAdminReportData = async ({ startDate, endDate }) => {
   const endOfDay = endDate; // already the last millisecond of the Dhaka end day
 
-  const payments = await Payment.find({
-    ...CASH_PAYMENT,
-    paidAt: { $gte: startDate, $lte: endOfDay },
-  })
-    .populate("member", "name email membershipNo plots")
-    .sort({ paidAt: 1 })
-    .lean();
+  // Opening credit (office advance carried over at registration) is not cash
+  // in this period: shown as its own line so it can be matched with the
+  // office's old books, never added to "Total collected".
+  const [payments, openingAgg] = await Promise.all([
+    Payment.find({
+      ...CASH_PAYMENT,
+      paidAt: { $gte: startDate, $lte: endOfDay },
+    })
+      .populate("member", "name email membershipNo plots")
+      .sort({ paidAt: 1 })
+      .lean(),
+    Payment.aggregate([
+      { $match: { isOpeningCredit: true, paidAt: { $gte: startDate, $lte: endOfDay } } },
+      { $group: { _id: null, total: { $sum: "$amount" }, members: { $sum: 1 } } },
+    ]),
+  ]);
 
   const allocations =
     payments.length > 0
@@ -375,6 +384,10 @@ export const getAdminReportData = async ({ startDate, endDate }) => {
       totalDuesApplied: totalCollection - totalAdvance,
       totalPayments: payments.length,
       membersWhoPaid: memberRows.length,
+      openingCredit: {
+        total: openingAgg[0]?.total ?? 0,
+        members: openingAgg[0]?.members ?? 0,
+      },
       periodStart: startDate,
       periodEnd: endOfDay,
     },

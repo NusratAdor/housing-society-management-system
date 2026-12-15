@@ -126,6 +126,15 @@ const REPORTS = {
       { label: "Extra charges", value: money(d.summary.totalExtra) },
       { label: "Added to credit", value: money(d.summary.totalAdvance) },
       { label: "Payments", value: d.summary.totalPayments },
+      // Office advance carried over at registration: shown, never counted as cash.
+      ...(d.summary.openingCredit?.total > 0
+        ? [
+            {
+              label: `Opening credit carried over (not cash, ${d.summary.openingCredit.members} members)`,
+              value: money(d.summary.openingCredit.total),
+            },
+          ]
+        : []),
     ],
     rows: (d) => d.payments,
     rowKey: (p) => p._id,

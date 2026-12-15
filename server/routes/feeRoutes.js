@@ -7,6 +7,7 @@ import {
   getFeeHistoryHandler,
   updateMonthlyFee,
   getFeeForMonthHandler,
+  cancelFeeChange,
 } from "../controllers/feeController.js";
 
 const router = express.Router();
@@ -18,6 +19,7 @@ router.get("/monthly-fee", getMonthlyFee);
 // ── Admin only ────────────────────────────────────────────────────────────────
 router.get("/fee-history",     protect, isAdmin, getFeeHistoryHandler);
 router.put("/monthly-fee",     protect, isAdmin, updateMonthlyFee);
+router.delete("/fee-history/:id", protect, isAdmin, cancelFeeChange);
 
 // Dev/testing utility — verify fee lookup correctness
 // Example: GET /api/settings/fee-for-month?month=3&year=2025

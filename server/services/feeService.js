@@ -260,30 +260,23 @@ export const getPrepayPlan = async ({
 // }
 
 // ─── createFeeRecord ─────────────────────────────────────────────────────────
-// effectFromNext: true → effective the 1st of NEXT Dhaka month (default)
-//                 false → the 1st of the CURRENT Dhaka month
-// FeeHistory is append-only: a duplicate effective date is rejected.
-// Pass `session` to run inside the caller's transaction.
+// Effective from the 1st of `effectiveMonth` ({ month, year }). The caller
+// validates the month range (feeController). A duplicate effective date is
+// rejected. Pass `session` to run inside the caller's transaction.
 
 export const createFeeRecord = async ({
   amount,
   reason,
   createdBy,
-  effectFromNext = true,
+  effectiveMonth,
   session = null,
 }) => {
-  const { year, month } = getDhakaDateParts();
-
-  // Date.UTC(year, 12, 1) rolls over to January of next year.
-  const monthIdx = effectFromNext ? month : month - 1;
-  const effectiveFrom = new Date(Date.UTC(year, monthIdx, 1));
+  const effectiveFrom = new Date(Date.UTC(effectiveMonth.year, effectiveMonth.month - 1, 1));
 
   const duplicateMessage = (existingAmount) =>
     `A fee change is already recorded effective ${effectiveFrom.toISOString().slice(0, 10)}` +
     (existingAmount !== undefined ? ` (৳${existingAmount})` : "") +
-    `. FeeHistory is append-only. To correct a mistake, set the ` +
-    `corrected amount effective next month, or make a deliberate, manually-audited ` +
-    `correction directly if this one truly needs to change.`;
+    `. If it is a scheduled change that is wrong, cancel it in Fee History first.`;
 
   const existingQuery = FeeHistory.findOne({ effectiveFrom });
   if (session) existingQuery.session(session);

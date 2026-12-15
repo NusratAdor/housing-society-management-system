@@ -1,29 +1,31 @@
-// server/controllers/settingsController.js
+// server/controllers/feeController.js
 //
-// HTTP layer only — reads req, calls feeService, sends res.
-//
-// CHANGE (this pass):
-//   - A fee change is now a transaction: FeeHistory record + required
-//     FEE_CHANGED audit commit together (it was never audited).
-//   - Members get one broadcast notification after commit (idempotent).
-//   - Setting the very first fee no longer fails: getCurrentFee() throws when
-//     no fee exists yet.
-//   - Amount is validated as a finite number with a sanity ceiling.
+// HTTP layer only: reads req, calls the fee services, sends res.
+// The rules and transactions live in services/feeChangeService.js.
+//   - PUT  /monthly-fee: new fee from a chosen month (current-if-unbilled
+//     or up to 5 years ahead), with its audit in one transaction.
+//   - DELETE /fee-history/:id: cancel a change whose month has not started.
+//   - Members get one broadcast notice after commit (idempotent).
 
+import { getCurrentFee, getFeeForMonth } from "../services/feeService.js";
 import {
-  getCurrentFee,
-  getFeeHistory,
-  createFeeRecord,
-  getFeeForMonth,
-} from "../services/feeService.js";
-import { writeAuditLog } from "../services/auditService.js";
-import { notifyFeeChanged } from "../services/paymentNotificationService.js";
-import { runInTransactionWithRetry } from "../utils/transactionRetry.js";
-import { httpError } from "../utils/httpError.js";
+  parseEffectiveMonth,
+  scheduleFeeChange,
+  cancelScheduledFeeChange,
+  getFeeHistoryWithStatus,
+} from "../services/feeChangeService.js";
+import {
+  notifyFeeChanged,
+  notifyFeeChangeCancelled,
+} from "../services/paymentNotificationService.js";
 import { isWholeTaka } from "../utils/money.js";
-import { getDhakaDateParts } from "../utils/dateTime.js";
-import MonthlyCharge from "../models/MonthlyCharge.js";
 import { MAX_MONTHLY_FEE } from "../configs/paymentConfig.js";
+
+const MONTH_NAMES = [
+  "", "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+const monthName = ({ month, year }) => `${MONTH_NAMES[month]} ${year}`;
 
 
 // ─── GET /api/settings/monthly-fee ───────────────────────────────────────────
@@ -51,7 +53,7 @@ export const getMonthlyFee = async (req, res) => {
 
 export const getFeeHistoryHandler = async (req, res) => {
   try {
-    const history = await getFeeHistory();
+    const history = await getFeeHistoryWithStatus();
     return res.status(200).json({ success: true, history });
   } catch (error) {
     console.error("getFeeHistory error:", error.message);
@@ -74,107 +76,46 @@ export const getFeeHistoryHandler = async (req, res) => {
 
 
 // ─── PUT /api/settings/monthly-fee ───────────────────────────────────────────
-// Body: amount (required), reason (optional), effectFrom ("next" | "current")
+// Body: amount (required), effectiveMonth "YYYY-MM" (required), reason (optional)
+// The fee starts on the 1st of effectiveMonth. Rules: feeChangeService.js.
+//   { "amount": 400, "effectiveMonth": "2028-01", "reason": "AGM decision" }
 
 export const updateMonthlyFee = async (req, res) => {
   try {
-    const { amount, reason, effectFrom } = req.body;
+    const { amount, reason, effectiveMonth } = req.body ?? {};
     const newAmount = Number(amount);
-    // effectFrom 'next' or 'current'
-    // newAmount = 600
-
-//     {
-//   "amount": 600,
-//   "reason": "Inflation adjustment",
-//   "effectFrom": "next"
-// }
 
     if (!isWholeTaka(newAmount) || newAmount < 1 || newAmount > MAX_MONTHLY_FEE) {
       return res.status(400).json({
         success: false,
-        message: "Amount must be a whole number of taka (no decimals)",
+        message: `Amount must be a whole number of taka from 1 to ${MAX_MONTHLY_FEE}`,
       });
     }
 
-    if (effectFrom && !["next", "current"].includes(effectFrom)) {
-      return res.status(400).json({
-        success: false,
-        message: "effectFrom must be 'next' or 'current'",
-      });
-    }
-
-    // First-ever fee: nothing to compare against.
-    let previousFee = null;
-    try {
-      previousFee = await getCurrentFee();
-    } catch {
-      previousFee = null;
-    }
+    const month = parseEffectiveMonth(effectiveMonth);
+    if (month.error) return res.status(400).json({ success: false, message: month.error });
 
     const cleanReason = typeof reason === "string" ? reason.trim().slice(0, 500) : "";
 
-    let record;
+    let result;
     try {
-      record = await runInTransactionWithRetry(async (session) => {
-        // FIX F35: once this month has been billed, its fee is history.
-        // Changing it now would leave the same month at two prices (charges
-        // already created keep the old fee, later ones get the new fee).
-        if (effectFrom === "current") {
-          const { month, year } = getDhakaDateParts();
-          const billed = await MonthlyCharge.exists({ month, year }).session(session);
-          if (billed) {
-            throw httpError(
-              409,
-              "This month's charges are already created, so its fee can no longer change. " +
-                "Set the new fee from next month.",
-            );
-          }
-        }
-
-        const created = await createFeeRecord({
-          amount: newAmount,
-          reason: cleanReason,
-          createdBy: req.clerkUserId,
-          effectFromNext: effectFrom !== "current",
-          session,
-        });
-
-        await writeAuditLog({
-          action: "FEE_CHANGED",
-          performedBy: req.clerkUserId,
-          targetId: created._id,
-          description:
-            `Monthly fee ${previousFee === null ? "set" : `changed from ৳${previousFee}`} ` +
-            `to ৳${created.amount}, effective ${created.effectiveFrom.toISOString().slice(0, 10)}.`,
-          before: previousFee === null ? undefined : { amount: previousFee },
-          after: { amount: created.amount, effectiveFrom: created.effectiveFrom },
-          metadata: { reason: cleanReason || null },
-          session,
-          required: true,
-        });
-
-        return created;
+      result = await scheduleFeeChange({
+        amount: newAmount,
+        reason: cleanReason,
+        effectiveMonth: month,
+        createdBy: req.clerkUserId,
       });
-    } catch (createError) {
-      if (createError.statusCode === 409) {
-        return res.status(409).json({ success: false, message: createError.message });
+    } catch (error) {
+      if (error.statusCode) {
+        return res.status(error.statusCode).json({ success: false, message: error.message });
       }
-      const isDuplicateKey       = createError.code === 11000;
-      const isAppendOnlyConflict = createError.message?.includes("already recorded");
-
-      if (isDuplicateKey || isAppendOnlyConflict) {
-        return res.status(409).json({
-          success: false,
-          message: isAppendOnlyConflict
-            ? createError.message
-            : "A fee change is already recorded for this effective date.",
-        });
-      }
-      throw createError;
+      throw error;
     }
 
-    // After commit, best-effort. Only when the amount actually changed.
-    if (previousFee !== null && previousFee !== record.amount) {
+    const { record, previousFee } = result;
+
+    // After commit, best-effort (idempotent). Not for the very first fee.
+    if (previousFee !== null) {
       await notifyFeeChanged({
         recordId: record._id,
         previousFee,
@@ -184,12 +125,10 @@ export const updateMonthlyFee = async (req, res) => {
     }
 
     return res.status(201).json({
-      success:       true,
-      monthlyFee:    record.amount,
+      success: true,
+      monthlyFee: record.amount,
       effectiveFrom: record.effectiveFrom,
-      message: effectFrom === "current"
-        ? `Fee updated to ৳${record.amount} — effective this month`
-        : `Fee updated to ৳${record.amount} — effective from next month`,
+      message: `Fee set to ৳${record.amount} from ${monthName(month)}`,
     });
   } catch (error) {
     console.error("updateMonthlyFee error:", error.message);
@@ -197,15 +136,46 @@ export const updateMonthlyFee = async (req, res) => {
   }
 };
 
+// ─── DELETE /api/settings/fee-history/:id ────────────────────────────────────
+// Cancels a scheduled change whose month has not started. Body: reason (optional)
 
-// return res.status(201).json({
-//   success: true,
-//   monthlyFee: 600,
-//   effectiveFrom: "2026-12-01T00:00:00.000Z",
-//   message: "Fee updated to ৳600 — effective from next month"
-// });
+export const cancelFeeChange = async (req, res) => {
+  try {
+    let result;
+    try {
+      result = await cancelScheduledFeeChange({
+        id: req.params.id,
+        reason: req.body?.reason,
+        cancelledBy: req.clerkUserId,
+      });
+    } catch (error) {
+      if (error.statusCode) {
+        return res.status(error.statusCode).json({ success: false, message: error.message });
+      }
+      throw error;
+    }
 
+    const { record, previousFee, feeAfter } = result;
 
+    // Members were told about this change only if it changed the fee.
+    if (previousFee !== null && previousFee !== record.amount) {
+      await notifyFeeChangeCancelled({
+        recordId: record._id,
+        cancelledFee: record.amount,
+        feeAfter,
+        effectiveFrom: new Date(record.effectiveFrom),
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Scheduled change to ৳${record.amount} cancelled. The fee from that month is ৳${feeAfter}.`,
+    });
+  } catch (error) {
+    console.error("cancelFeeChange error:", error.message);
+    return res.status(500).json({ success: false, message: "Server error" });
+  }
+};
 
 // ─── GET /api/settings/fee-for-month ─────────────────────────────────────────
 
@@ -221,10 +191,10 @@ export const getFeeForMonthHandler = async (req, res) => {
       });
     }
 
-    if (!year || year < 2020) {
+    if (!year || year < 2000 || year > 2100) {
       return res.status(400).json({
         success: false,
-        message: "year must be 2020 or later",
+        message: "year must be between 2000 and 2100",
       });
     }
 

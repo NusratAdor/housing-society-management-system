@@ -682,6 +682,14 @@ export const drawAdminReport = async ({ payments, summary, byChannel = [] }) => 
     { label: "Added to credit", value: bdt(summary.totalAdvance), level: 1 },
     { label: "Total collected", value: bdt(summary.totalCollection), total: true },
   ], { width: 420 });
+  if (summary.openingCredit?.total > 0) {
+    drawSummary(doc, [
+      {
+        label: `Opening credit carried over, not cash (${count(summary.openingCredit.members)} members)`,
+        value: bdt(summary.openingCredit.total),
+      },
+    ], { width: 420 });
+  }
 
   // Reconciliation: match each line with the cash book, MFS/bank statement
   // or the SSLCommerz settlement report.

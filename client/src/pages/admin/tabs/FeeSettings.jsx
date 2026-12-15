@@ -1,9 +1,10 @@
 // client/src/pages/admin/tabs/FeeSettings.jsx
-// Admin sets the monthly maintenance fee.
-// Effective-from defaults to next month (safe for members already paid).
+// Admin sets the monthly maintenance fee from a chosen month (1st of it).
+// Allowed: this month (only before its charges exist) up to 5 years ahead.
+// The server enforces every rule; the month limits here are only UX.
 // Dev-only manual trigger for testing the cron job.
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { motion } from "framer-motion";
 import { toast } from "react-hot-toast";
 import { DollarSign, AlertCircle, Loader2 } from "lucide-react";
@@ -12,19 +13,54 @@ import { useAppContext } from "../../../context/AppContext";
 import ConfirmActionDialog from "../../../components/admin/ConfirmActionDialog";
 import { formatAmount, formatTaka } from "../../../utils/formatMoney";
 import { getApiErrorMessage } from "../../../utils/apiError";
+import { getDhakaDateInputValue } from "../../../utils/formatDate";
+
+const MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+const SCHEDULE_MONTHS = 60; // same 5-year window as the server
+
+const toIndex = ({ year, month }) => year * 12 + (month - 1);
+const fromIndex = (index) => ({ year: Math.floor(index / 12), month: (index % 12) + 1 });
+const toKey = ({ year, month }) => `${year}-${String(month).padStart(2, "0")}`;
+
+// Current Dhaka month and the allowed window, as month indexes.
+const getWindow = () => {
+  const [y, m] = getDhakaDateInputValue().split("-").map(Number);
+  const first = toIndex({ year: y, month: m });
+  return { first, last: first + SCHEDULE_MONTHS };
+};
+
+const selectClass =
+  "w-full p-2.5 border border-gray-300 rounded-lg text-sm bg-white " +
+  "focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-primary)]";
 
 export default function FeeSettings({ onFeeChanged }) {
   const { axios, getToken } = useAppContext();
 
+  // Fixed for the life of the page, so the selects never shift under the admin.
+  const window5y = useMemo(getWindow, []);
+  const years = useMemo(() => {
+    const out = [];
+    for (let y = fromIndex(window5y.first).year; y <= fromIndex(window5y.last).year; y += 1) out.push(y);
+    return out;
+  }, [window5y]);
+
   const [currentFee,  setCurrentFee]  = useState(null);
   const [amount,      setAmount]      = useState("");
   const [reason,      setReason]      = useState("");
-  const [effectFrom,  setEffectFrom]  = useState("next");
+  // Default: next month (safe: this month's charges are usually created already).
+  const [effective,   setEffective]   = useState(() => fromIndex(window5y.first + 1));
   const [loading,     setLoading]     = useState(true);
   const [submitting,  setSubmitting]  = useState(false);
   const [triggering,  setTriggering]  = useState(false);
   // FE-FIX-020: a fee change affects every member's future dues — confirm first.
   const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const effectiveIndex = toIndex(effective);
+  const isThisMonth = effectiveIndex === window5y.first;
+  const effectiveLabel = `${MONTHS[effective.month - 1]} ${effective.year}`;
 
   const fetchCurrentFee = useCallback(async () => {
     try {
@@ -34,7 +70,8 @@ export default function FeeSettings({ onFeeChanged }) {
         setAmount(String(data.monthlyFee));
       }
     } catch {
-      toast.error("Failed to load current fee");
+      // First setup: no fee yet. The form still works.
+      setCurrentFee(null);
     } finally {
       setLoading(false);
     }
@@ -42,10 +79,21 @@ export default function FeeSettings({ onFeeChanged }) {
 
   useEffect(() => { fetchCurrentFee(); }, [fetchCurrentFee]);
 
+  // Changing the year keeps the month when allowed, otherwise the nearest allowed one.
+  const changeYear = (year) => {
+    const index = Math.min(Math.max(toIndex({ year, month: effective.month }), window5y.first), window5y.last);
+    setEffective(fromIndex(index));
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!amount || isNaN(amount) || Number(amount) < 1) {
-      toast.error("Enter a valid fee amount");
+    const value = Number(amount);
+    if (!Number.isInteger(value) || value < 1) {
+      toast.error("Enter the fee as a whole number of taka");
+      return;
+    }
+    if (effectiveIndex < window5y.first || effectiveIndex > window5y.last) {
+      toast.error("Choose a month from this month up to 5 years ahead");
       return;
     }
     setConfirmOpen(true);
@@ -58,7 +106,7 @@ export default function FeeSettings({ onFeeChanged }) {
       const token = await getToken();
       const { data } = await axios.put(
         "/api/settings/monthly-fee",
-        { amount: Number(amount), reason: reason.trim(), effectFrom },
+        { amount: Number(amount), reason: reason.trim(), effectiveMonth: toKey(effective) },
         { headers: { Authorization: `Bearer ${token}` } }
       );
       if (data.success) {
@@ -125,7 +173,7 @@ export default function FeeSettings({ onFeeChanged }) {
             Current Monthly Fee
           </p>
           <p className="text-3xl font-bold text-emerald-800 font-playfair">
-            ৳{formatAmount(currentFee)}
+            {currentFee === null ? "Not set" : `৳${formatAmount(currentFee)}`}
           </p>
         </div>
       </motion.div>
@@ -135,20 +183,23 @@ export default function FeeSettings({ onFeeChanged }) {
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.05 }}
-        className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm"
+        className="bg-white border border-gray-200 rounded-xl p-4 sm:p-6 shadow-sm"
       >
         <h3 className="font-playfair text-base font-semibold text-gray-800 mb-5">
-          Update Monthly Fee
+          Change Monthly Fee
         </h3>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1.5">
+            <label htmlFor="fee-amount" className="block text-xs font-medium text-gray-500 mb-1.5">
               New Fee Amount (BDT) *
             </label>
             <input
+              id="fee-amount"
               type="number"
+              inputMode="numeric"
               min="1"
+              step="1"
               value={amount}
               onChange={e => setAmount(e.target.value)}
               className="w-full p-2.5 border border-gray-300 rounded-lg text-sm
@@ -158,12 +209,55 @@ export default function FeeSettings({ onFeeChanged }) {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1.5">
+            <p className="block text-xs font-medium text-gray-500 mb-1.5">
+              Effective From * <span className="text-gray-400 font-normal">(starts on the 1st)</span>
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <select
+                aria-label="Month"
+                value={effective.month}
+                onChange={(e) => setEffective({ year: effective.year, month: Number(e.target.value) })}
+                className={selectClass}
+              >
+                {MONTHS.map((name, i) => {
+                  const index = toIndex({ year: effective.year, month: i + 1 });
+                  return (
+                    <option
+                      key={name}
+                      value={i + 1}
+                      disabled={index < window5y.first || index > window5y.last}
+                    >
+                      {name}
+                    </option>
+                  );
+                })}
+              </select>
+              <select
+                aria-label="Year"
+                value={effective.year}
+                onChange={(e) => changeYear(Number(e.target.value))}
+                className={selectClass}
+              >
+                {years.map((y) => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+            </div>
+            <p className="text-xs text-gray-400 mt-1.5">
+              From {effectiveLabel}, every new monthly charge uses this fee.
+              Months before it keep their old price.
+            </p>
+          </div>
+
+          <div>
+            <label htmlFor="fee-reason" className="block text-xs font-medium text-gray-500 mb-1.5">
               Reason
               <span className="text-gray-400 font-normal ml-1">(optional)</span>
             </label>
             <input
+              id="fee-reason"
               type="text"
+              maxLength={500}
               value={reason}
               onChange={e => setReason(e.target.value)}
               placeholder="e.g. Annual revision approved by committee"
@@ -172,56 +266,12 @@ export default function FeeSettings({ onFeeChanged }) {
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1.5">
-              Effective From *
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              {[
-                {
-                  value: "next",
-                  label: "Next Month",
-                  sub:   "Safe — members who already paid this month are unaffected",
-                },
-                {
-                  value: "current",
-                  label: "This Month",
-                  sub:   "Use only when setting the fee for the first time",
-                },
-              ].map(opt => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setEffectFrom(opt.value)}
-                  className={`text-left p-3 rounded-xl border text-sm
-                    transition-all ${
-                    effectFrom === opt.value
-                      ? "border-[var(--color-brand-primary)] bg-blue-50"
-                      : "border-gray-200 hover:border-gray-300"
-                  }`}
-                >
-                  <p className={`font-semibold ${
-                    effectFrom === opt.value
-                      ? "text-[var(--color-brand-primary)]"
-                      : "text-gray-700"
-                  }`}>
-                    {opt.label}
-                  </p>
-                  <p className="text-xs text-gray-400 mt-0.5 leading-relaxed">
-                    {opt.sub}
-                  </p>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {effectFrom === "current" && (
+          {isThisMonth && (
             <div className="flex items-start gap-2 p-3 bg-amber-50 border
               border-amber-200 rounded-lg text-xs text-amber-700">
               <AlertCircle className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
-              This month's charges not yet generated will use the new fee.
-              Members who already have a charge this month are unaffected —
-              their charges were locked at creation time.
+              This month is accepted only before this month's charges are created
+              (normally only at first setup). Otherwise choose next month or later.
             </div>
           )}
 
@@ -232,7 +282,7 @@ export default function FeeSettings({ onFeeChanged }) {
           >
             {submitting
               ? <><Loader2 className="h-4 w-4 animate-spin" /> Saving…</>
-              : "Update Fee"
+              : "Save Fee Change"
             }
           </Button>
         </form>
@@ -244,16 +294,16 @@ export default function FeeSettings({ onFeeChanged }) {
         description={
           <>
             <p>
-              {formatTaka(currentFee)} → <strong>{formatTaka(amount)}</strong>,
-              effective{" "}
-              <strong>{effectFrom === "current" ? "this month" : "next month"}</strong>.
+              {currentFee === null ? "New fee" : formatTaka(currentFee)} →{" "}
+              <strong>{formatTaka(amount)}</strong>, from <strong>{effectiveLabel}</strong>.
             </p>
             <p className="mt-2">
-              This applies to every member's monthly dues from that month.
+              Every member's monthly charge from that month uses the new fee.
+              Until that month starts, you can cancel it in Fee History.
             </p>
           </>
         }
-        confirmLabel="Update fee"
+        confirmLabel="Save fee change"
         busy={submitting}
         onConfirm={submitFeeChange}
         onCancel={() => setConfirmOpen(false)}

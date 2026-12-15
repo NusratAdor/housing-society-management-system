@@ -5,6 +5,10 @@ export const MAX_PREPAY_MONTHS = 12;
 
 // Highest monthly fee accepted anywhere (typo guard, not a business rule).
 export const MAX_MONTHLY_FEE = 10_000;
+
+// How far ahead a fee change can be scheduled (5 years, rolling from the
+// current Dhaka month).
+export const MAX_FEE_SCHEDULE_MONTHS = 60;
 // ─── Payment channels ───────────────────────────────────────────────────────
 // PAYMENTS_ONLINE_ENABLED: "true" only once the SSLCommerz merchant account is
 // live (or on the trial server for sandbox tests). Anything else = off, and
