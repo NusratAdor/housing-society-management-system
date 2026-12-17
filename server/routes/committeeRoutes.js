@@ -1,7 +1,7 @@
 // routes/committeeRoutes.js
 import express from "express";
 import { protect } from "../middleware/authMiddleware.js";
-import { isAdmin } from "../middleware/adminMiddleware.js";
+import { canManageContent } from "../middleware/staffMiddleware.js";
 import upload from "../middleware/imageUploadMiddleware.js";
 import { validateObjectId } from "../middleware/validateObjectId.js";
 import { verifyUploadedFiles } from "../middleware/verifyUpload.js";
@@ -20,7 +20,8 @@ router.get("/", getCommitteeMembers);
 router.get("/:id", validateObjectId(), getCommitteeMemberById);
 
 // Admin only
-router.use(protect, isAdmin);
+// Admin or Content Manager (content, no money).
+router.use(protect, canManageContent);
 router.post("/", upload.single("photo"), verifyUploadedFiles, createCommitteeMember);
 router.put("/:id", validateObjectId(), upload.single("photo"), verifyUploadedFiles, updateCommitteeMember);
 router.delete("/:id", validateObjectId(), deleteCommitteeMember);

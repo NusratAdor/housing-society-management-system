@@ -342,7 +342,7 @@ const App = () => {
             <Route
               path="reports"
               element={
-                <ProtectedRoute allowedRoles={["admin"]}>
+                <ProtectedRoute allowedRoles={["admin", "content_manager"]}>
                   <Reports />
                 </ProtectedRoute>
               }
@@ -351,7 +351,7 @@ const App = () => {
             <Route
               path="reports/:reportKey"
               element={
-                <ProtectedRoute allowedRoles={["admin"]}>
+                <ProtectedRoute allowedRoles={["admin", "content_manager"]}>
                   <ReportPage />
                 </ProtectedRoute>
               }
@@ -360,7 +360,7 @@ const App = () => {
             <Route
               path="manage-events"
               element={
-                <ProtectedRoute allowedRoles={["admin"]}>
+                <ProtectedRoute allowedRoles={["admin", "content_manager"]}>
                   <ManageEvents />
                 </ProtectedRoute>
               }
@@ -368,7 +368,7 @@ const App = () => {
             <Route
               path="manage-seats"
               element={
-                <ProtectedRoute allowedRoles={["admin"]}>
+                <ProtectedRoute allowedRoles={["admin", "content_manager"]}>
                   <ManageMemberSeats />
                 </ProtectedRoute>
               }
@@ -376,7 +376,7 @@ const App = () => {
             <Route
               path="manage-committee"
               element={
-                <ProtectedRoute allowedRoles={["admin"]}>
+                <ProtectedRoute allowedRoles={["admin", "content_manager"]}>
                   <ManageCommittee />
                 </ProtectedRoute>
               }

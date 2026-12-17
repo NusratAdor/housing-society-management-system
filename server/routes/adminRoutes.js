@@ -4,6 +4,7 @@
 import express from "express";
 import { protect } from "../middleware/authMiddleware.js";
 import { isAdmin } from "../middleware/adminMiddleware.js";
+import { canManageContent } from "../middleware/staffMiddleware.js";
 
 import {
   getAllMembers,
@@ -43,10 +44,12 @@ import { getServiceRequests, markRequestDone, updateGuestHouseRate } from "../co
 
 const router = express.Router();
 
-router.use(protect, isAdmin);
+// ── Member seats: Admin or Content Manager ───────────────────────────────────
+// Mounted BEFORE the admin-only guard below, with its own guard.
+router.use("/seats", protect, canManageContent, memberSeatRoutes);
 
-// ── Member seats ──────────────────────────────────────────────────────────────
-router.use("/seats", memberSeatRoutes);
+// Everything below: Admin only.
+router.use(protect, isAdmin);
 
 // ── Member management ─────────────────────────────────────────────────────────
 router.get("/members", getAllMembers);

@@ -371,3 +371,16 @@ export const serveAdminReport = (key) => async (req, res) => {
     return sendReportError(res, `adminReport:${key}`, error);
   }
 };
+
+// GET /api/reports/admin/members
+// The statement report's member picker needs only these four fields, so
+// report users (Admin, Content Manager) do not get the full member records
+// (addresses, nominee, account ids) that /api/admin/members returns.
+export const listMembersForReports = async (req, res) => {
+  const members = await Member.find()
+    .select("name membershipNo status")
+    .collation({ locale: "en", numericOrdering: true }) // "2" before "10"
+    .sort({ membershipNo: 1 })
+    .lean();
+  return res.status(200).json({ success: true, members });
+};

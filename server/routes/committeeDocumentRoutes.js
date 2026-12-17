@@ -9,7 +9,7 @@
 
 import express from "express";
 import { protect } from "../middleware/authMiddleware.js";
-import { isAdmin } from "../middleware/adminMiddleware.js";
+import { canManageContent } from "../middleware/staffMiddleware.js";
 import pdfUpload from "../middleware/pdfUploadMiddleware.js";
 import { verifyUploadedFiles } from "../middleware/verifyUpload.js";
 import { validateObjectId } from "../middleware/validateObjectId.js";
@@ -24,7 +24,8 @@ const router = express.Router();
 
 router.get("/", getCommitteeDocuments);
 
-router.use(protect, isAdmin);
+// Admin or Content Manager (content, no money).
+router.use(protect, canManageContent);
 router.post("/", pdfUpload.single("file"), verifyUploadedFiles, createCommitteeDocument);
 router.put("/:id", validateObjectId(), pdfUpload.single("file"), verifyUploadedFiles, updateCommitteeDocument);
 router.delete("/:id", validateObjectId(), deleteCommitteeDocument);
