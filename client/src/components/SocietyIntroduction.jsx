@@ -14,7 +14,9 @@ import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import { ArrowRight, Users, CalendarCheck } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
-import heroImg from "../assets/heroImage6.webp";
+// The society gate (same photo as the home hero, graded a little brighter
+// because it is shown without any overlay).
+import heroImg from "../assets/societyGate.webp";
 
 const SocietyIntroduction = () => {
   const { t } = useTranslation("home");
@@ -82,7 +84,10 @@ const SocietyIntroduction = () => {
             <img
               src={heroImg}
               alt={t("intro.imageAlt")}
-              className="w-full h-[380px] md:h-[440px] object-cover"
+              // As tall as possible while the whole sign ("GOVERNMENT
+              // OFFICERS' ... SOCIETY") still fits; the outer nets are cropped.
+              // object-position keeps the GOHS pillar in the middle.
+              className="block w-full aspect-[43/20] object-cover object-[52.5%_center]"
             />
           </div>
 

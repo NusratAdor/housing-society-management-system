@@ -2,7 +2,7 @@ import express from "express";
 import rateLimit from "express-rate-limit";
 import { protect } from "../middleware/authMiddleware.js";
 import { requireActiveMember } from "../middleware/memberStatusMiddleware.js";
-import { createRequest } from "../controllers/serviceRequestController.js";
+import { createRequest, getServiceRates } from "../controllers/serviceRequestController.js";
 
 const router = express.Router();
 
@@ -15,6 +15,7 @@ const createLimiter = rateLimit({
   message: { success: false, message: "Too many requests. Please try again later." },
 });
 
+router.get("/rates", getServiceRates);
 router.post("/", protect, requireActiveMember, createLimiter, createRequest);
 
 export default router;

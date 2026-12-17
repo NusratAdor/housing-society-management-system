@@ -14,7 +14,7 @@ import {
   Bell,
   MessageCircle,
   Image,
-  ShieldCheck,
+  ClipboardList,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getLocale } from "../../utils/locale";
@@ -27,6 +27,17 @@ const NAV_ITEMS = (t) => [
   { path: "notices", label: t("tabs.notices"), icon: Bell },
   { path: "faqs", label: t("tabs.faqs"), icon: MessageCircle },
 ];
+
+// Links to member-facing pages of the main site (they open outside the
+// dashboard shell): service requests (guest house, water, electrical) and
+// the gallery.
+const COMMUNITY_LINKS = (t) => [
+  { to: "/our-services", label: t("sidebar.services"), icon: ClipboardList },
+  { to: "/gallery", label: t("sidebar.gallery"), icon: Image },
+];
+
+const linkBase =
+  "relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-colors duration-150 text-left group";
 
 export default function DashboardSidebar({ memberProfile, joinDate }) {
   const { t, i18n } = useTranslation("dashboard");
@@ -48,8 +59,6 @@ export default function DashboardSidebar({ memberProfile, joinDate }) {
       )
     : null;
 
-
-    
 
   return (
     <aside
@@ -86,7 +95,7 @@ export default function DashboardSidebar({ memberProfile, joinDate }) {
             <p className="text-sm font-semibold text-sidebar-foreground truncate leading-tight">
               {memberProfile?.name ?? "Member"}
             </p>
-            <p className="text-[11px] text-sidebar-foreground/50 truncate mt-0.5 font-mono">
+            <p className="text-xs text-sidebar-foreground/50 truncate mt-0.5 font-mono">
               {memberProfile?.membershipNo ?? ""}
             </p>
           </div>
@@ -104,15 +113,13 @@ export default function DashboardSidebar({ memberProfile, joinDate }) {
                 e.preventDefault();
                 dashboardNavigate(fullPath);
               }}
-              className={({ isActive }) => `
-                relative w-full flex items-center gap-3 px-3 py-2.5
-                rounded-xl text-sm transition-colors duration-150 text-left group
-                ${
+              className={({ isActive }) =>
+                `${linkBase} ${
                   isActive
                     ? "bg-sidebar-accent text-sidebar-primary font-semibold"
-                    : "   text-sidebar-foreground-muted font-medium hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                }
-              `}
+                    : "text-sidebar-foreground-muted font-medium hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                }`
+              }
             >
               {({ isActive }) => (
                 <>
@@ -123,9 +130,9 @@ export default function DashboardSidebar({ memberProfile, joinDate }) {
                     />
                   )}
                   <Icon
-                    style={{ width: 16, height: 16 }}
                     strokeWidth={isActive ? 2.2 : 1.6}
-                    className={`flex-shrink-0 transition-colors ${
+                    aria-hidden="true"
+                    className={`h-4 w-4 flex-shrink-0 transition-colors ${
                       isActive
                         ? "text-sidebar-primary"
                         : "text-sidebar-icon-muted group-hover:text-sidebar-foreground"
@@ -138,52 +145,46 @@ export default function DashboardSidebar({ memberProfile, joinDate }) {
           );
         })}
 
-        <div className="pt-2 pb-1">
-          <p className="text-[10px] text-sidebar-icon-muted uppercase tracking-widest font-medium px-3">
+        <div className="pt-4 pb-1">
+          <p className="text-xs text-sidebar-icon-muted uppercase tracking-wider font-medium px-3">
             {t("sidebar.community")}
           </p>
         </div>
 
-        <Link
-          to="/gallery"
-          className="relative w-full flex items-center gap-3 px-3 py-2.5
-            rounded-xl text-sm transition-colors duration-150 text-left group
-            text-sidebar-foreground-muted font-medium hover:bg-sidebar-accent hover:text-sidebar-foreground"
-        >
-          <Image
-            style={{ width: 16, height: 16 }}
-            strokeWidth={1.6}
-            className="flex-shrink-0 text-sidebar-foreground/40 group-hover:text-sidebar-foreground/80 transition-colors"
-          />
-          <span className="truncate">{t("sidebar.gallery")}</span>
-        </Link>
+        {COMMUNITY_LINKS(t).map(({ to, label, icon: Icon }) => (
+          <Link
+            key={to}
+            to={to}
+            className={`${linkBase} text-sidebar-foreground-muted font-medium hover:bg-sidebar-accent hover:text-sidebar-foreground`}
+          >
+            <Icon
+              strokeWidth={1.6}
+              aria-hidden="true"
+              className="h-4 w-4 flex-shrink-0 text-sidebar-icon-muted group-hover:text-sidebar-foreground transition-colors"
+            />
+            <span className="truncate">{label}</span>
+          </Link>
+        ))}
       </nav>
 
-      <div className="px-4 pb-5 pt-3 border-t border-sidebar-border space-y-2.5">
+      {/* "Member since" only. The old "Member · Verified" badge was removed:
+          every account that reaches the dashboard is a verified member, so it
+          never told anyone anything. */}
+      <div className="px-4 pb-5 pt-3 border-t border-sidebar-border">
         <div className="px-3 py-2.5 rounded-xl bg-white/5 border border-sidebar-border">
           <p
-            className="text-[10px] text-sidebar-foreground/40 uppercase tracking-widest
+            className="text-xs text-sidebar-foreground/50 uppercase tracking-wider
             font-medium mb-1"
           >
             {t("sidebar.memberSince")}
           </p>
           {memberSinceStr ? (
-            <p className="text-xs font-semibold text-sidebar-foreground/90">
+            <p className="text-sm font-semibold text-sidebar-foreground/90">
               {memberSinceStr}
             </p>
           ) : (
             <div className="h-3.5 bg-white/10 rounded animate-pulse" />
           )}
-        </div>
-
-        <div
-          className="flex items-center gap-1.5 px-3 py-2
-          bg-emerald-500/10 border border-emerald-500/20 rounded-xl"
-        >
-          <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 flex-shrink-0" />
-          <span className="text-[11px] font-semibold text-emerald-300">
-            {t("sidebar.memberVerified")}
-          </span>
         </div>
       </div>
     </aside>

@@ -13,7 +13,7 @@
   "fields": {
     "name": "পূর্ণ নাম",
     "phone": "ফোন নম্বর",
-    "phoneHint": "প্রয়োজনে আন্তর্জাতিক ফরম্যাট ব্যবহার করুন।",
+    "phoneHint": "যেমন 01712345678। বাংলাদেশের বাইরের নম্বর হলে + ও দেশের কোড দিয়ে শুরু করুন।",
     "designation": "পদবি",
     "membershipNo": "সদস্য নম্বর",
     "permanentAddress": "স্থায়ী ঠিকানা",
@@ -22,7 +22,9 @@
     "plotSize": "প্লটের আকার",
     "nomineeName": "নমিনির নাম",
     "nomineePhone": "নমিনির যোগাযোগ নম্বর",
-    "nomineeEmail": "নমিনির ইমেইল"
+    "nomineeEmail": "নমিনির ইমেইল",
+    "optional": "ঐচ্ছিক",
+    "requiredNote": "আবশ্যক ঘর"
   },
   "plot": {
     "add": "+ প্লট যোগ করুন",
@@ -38,6 +40,7 @@
   },
   "errors": {
     "nameRequired": "পূর্ণ নাম আবশ্যক",
+    "phoneRequired": "ফোন নম্বর আবশ্যক",
     "phoneInvalid": "সঠিক ফোন নম্বর লিখুন",
     "designationRequired": "পদবি আবশ্যক",
     "permanentAddressRequired": "স্থায়ী ঠিকানা আবশ্যক",
@@ -48,6 +51,7 @@
     "plotNoRequired": "প্লট নম্বর আবশ্যক",
     "plotSizeInvalid": "সঠিক প্লটের আকার নির্বাচন করুন",
     "nomineeNameRequired": "নমিনির নাম আবশ্যক",
+    "nomineePhoneRequired": "নমিনির ফোন নম্বর আবশ্যক",
     "nomineePhoneInvalid": "নমিনির সঠিক ফোন নম্বর লিখুন",
     "nomineeEmailInvalid": "নমিনির সঠিক ইমেইল লিখুন"
   },

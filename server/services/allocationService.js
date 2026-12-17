@@ -96,13 +96,19 @@ export const allocatePayment = async ({
         // Credit held BEFORE this payment becomes credit, read inside this
     // transaction so the statement is consistent with the money movements.
     // (A "processing" payment is not counted as credit yet.)
-    const creditBefore =
-      (payment.advanceAmount || 0) > 0
-        ? await getMemberCreditBalance(payment.member, session)
-        : 0;
+    // Always read: a charge cleared meanwhile turns into credit below (F37),
+    // so this payment may add credit even if it was not an advance payment.
+    const creditBefore = await getMemberCreditBalance(payment.member, session);
 
     // ── Step 2: Allocate monthly charges — full amount only ──────────────
     const allocationDocs = [];
+
+    // FIX F37: money that was really received must never leave the ledger.
+    // If a selected charge was cleared in the meantime (e.g. by the credit
+    // sweep, or the admin cancelled an extra charge), the part of this
+    // payment meant for it becomes the member's credit ("unapplied cash"),
+    // in this same transaction, and is recorded in the audit below.
+    const convertedToCredit = [];
 
     for (const id of selectedMonthlyIds) {
       const chargeId = new mongoose.Types.ObjectId(id);
@@ -117,9 +123,14 @@ export const allocatePayment = async ({
         );
       }
       if (charge.status !== "Unpaid") {
-        throw new Error(
-          `MonthlyCharge ${id} has status "${charge.status}" — already processed`,
-        );
+        convertedToCredit.push({
+          chargeType: "monthly",
+          chargeId: id,
+          label: `${charge.month}/${charge.year}`,
+          amount: charge.amount,
+          chargeStatus: charge.status,
+        });
+        continue;
       }
 
       charge.status = "Paid";
@@ -150,18 +161,23 @@ export const allocatePayment = async ({
           `ExtraCharge ${id} does not belong to this payment's member`,
         );
       }
-      if (charge.status !== "Unpaid") {
-        throw new Error(
-          `ExtraCharge ${id} has status "${charge.status}" — already processed`,
-        );
-      }
-
       const payAmount = Object.prototype.hasOwnProperty.call(
         extraChargeAmounts,
         id,
       )
         ? Number(extraChargeAmounts[id])
         : charge.amount;
+
+      if (charge.status !== "Unpaid") {
+        convertedToCredit.push({
+          chargeType: "extra",
+          chargeId: id,
+          label: charge.label,
+          amount: payAmount,
+          chargeStatus: charge.status,
+        });
+        continue;
+      }
 
       if (payAmount !== charge.amount) {
         throw new Error(`ExtraCharge ${id} must be paid in full`);
@@ -180,6 +196,11 @@ export const allocatePayment = async ({
         amount: payAmount,
         allocatedAt: now,
       });
+    }
+
+    const convertedTotal = convertedToCredit.reduce((sum, c) => sum + c.amount, 0);
+    if (convertedTotal > 0) {
+      payment.advanceAmount = (payment.advanceAmount || 0) + convertedTotal;
     }
 
     // ── Step 3b: verify the money invariant ────────────────────────────
@@ -220,7 +241,10 @@ export const allocatePayment = async ({
         (payment.advanceAmount > 0
           ? ` (incl. ৳${payment.advanceAmount} advance)`
           : "") +
-        ` (${payment.transactionId}). Receipt: ${receiptNumber}`,
+        ` (${payment.transactionId}). Receipt: ${receiptNumber}` +
+        (convertedTotal > 0
+          ? `. ৳${convertedTotal} moved to credit: selected charge(s) were already cleared.`
+          : ""),
 
       before: {
         status: "processing",
@@ -238,6 +262,15 @@ export const allocatePayment = async ({
         advanceAmount: payment.advanceAmount,
         chargesPortion: payment.amount - payment.advanceAmount,
         directAllocationCount: allocationDocs.length,
+        // Channel + maker/checker (one audit format for every channel).
+        source: payment.gateway ?? "sslcommerz",
+        method: payment.method ?? null,
+        provider: payment.provider ?? null,
+        externalRef: payment.externalRef ?? null,
+        receiptBookNo: payment.receiptBookNo ?? null,
+        recordedBy: payment.recordedBy ?? null,
+        selfApproved: Boolean(payment.recordedBy && payment.recordedBy === confirmedBy),
+        ...(convertedToCredit.length > 0 ? { convertedToCredit } : {}),
       },
 
       session,
@@ -246,6 +279,13 @@ export const allocatePayment = async ({
 
 
 
-           return { receiptNumber, allocations, paidAt: now, creditBefore };
+    return {
+      receiptNumber,
+      allocations,
+      paidAt: now,
+      creditBefore,
+      advanceAmount: payment.advanceAmount || 0,
+      convertedToCredit,
+    };
   });
 };

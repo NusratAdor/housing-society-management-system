@@ -65,6 +65,8 @@
   },
 
   "actions": {
+    "edit": "Edit profile",
+    "cancel": "Cancel",
     "save": "Save changes",
     "saving": "Saving...",
     "saved": "Changes saved",

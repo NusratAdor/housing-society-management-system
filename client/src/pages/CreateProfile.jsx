@@ -1,6 +1,6 @@
 // client/src/pages/CreateProfile.jsx
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { toast } from "react-hot-toast";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "@clerk/clerk-react";
@@ -9,7 +9,7 @@ import { normalizePhone, isValidPhone } from "../utils/phoneUtils";
 import { useAppContext } from "../context/AppContext";
 import { useTranslation } from "react-i18next";
 import usePageTitle from "../hooks/usePageTitle";
-import { Trash2 } from "lucide-react";
+import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
 import StaffAccessRevokedScreen from "../components/StaffAccessRevokedScreen";
 import AccountLoadErrorScreen from "../components/AccountLoadErrorScreen";
 import { getApiErrorMessage } from "../utils/apiError";
@@ -44,10 +44,86 @@ const normalizePlotNo = (value) => {
   return value.trim().toUpperCase();
 };
 
-const validateEmail = (value) => {
-  if (!value.trim()) return false;
+// Optional email: empty is fine, anything typed must look like an email.
+const isValidOptionalEmail = (value) =>
+  !value.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+// All errors for the current form, in the order the fields appear (the
+// first one is focused on submit). Keys: "name", "plot.0.plotNo",
+// "nominee.email" ... The server checks the same rules again.
+const getFormErrors = (form, t) => {
+  const errors = {};
+
+  if (!form.name.trim()) errors.name = t("errors.nameRequired");
+  if (!form.phone.trim()) errors.phone = t("errors.phoneRequired");
+  else if (!isValidPhone(form.phone)) errors.phone = t("errors.phoneInvalid");
+  if (!form.designation.trim()) errors.designation = t("errors.designationRequired");
+
+  if (!form.membershipNo.trim()) {
+    errors.membershipNo = t("errors.membershipNoRequired");
+  } else if (!/^\d+$/.test(form.membershipNo.trim())) {
+    errors.membershipNo = t("errors.membershipNoDigits");
+  }
+
+  if (!form.permanentAddress.trim()) errors.permanentAddress = t("errors.permanentAddressRequired");
+  if (!form.presentAddress.trim()) errors.presentAddress = t("errors.presentAddressRequired");
+
+  if (!form.plots.length) errors.plots = t("errors.plotsRequired");
+  form.plots.forEach((plot, index) => {
+    if (!plot.plotNo.trim()) errors[`plot.${index}.plotNo`] = t("errors.plotNoRequired");
+    if (!PLOT_SIZES.includes(Number(plot.plotSize))) errors[`plot.${index}.plotSize`] = t("errors.plotSizeInvalid");
+  });
+
+  if (!form.nominee.name.trim()) errors["nominee.name"] = t("errors.nomineeNameRequired");
+  if (!form.nominee.phone.trim()) errors["nominee.phone"] = t("errors.nomineePhoneRequired");
+  else if (!isValidPhone(form.nominee.phone)) errors["nominee.phone"] = t("errors.nomineePhoneInvalid");
+  if (!isValidOptionalEmail(form.nominee.email)) errors["nominee.email"] = t("errors.nomineeEmailInvalid");
+
+  return errors;
+};
+
+// "nominee.email" → "cp-nominee-email" (input id); the error text uses "-error".
+const fieldId = (key) => `cp-${key.replace(/\./g, "-")}`;
+
+// Current value of a field by its error key ("plot.0.plotNo" → form.plots[0].plotNo).
+const valueOf = (form, key) => {
+  const plot = key.match(/^plot\.(\d+)\.(\w+)$/);
+  if (plot) return form.plots[Number(plot[1])]?.[plot[2]] ?? "";
+  if (key.startsWith("nominee.")) return form.nominee[key.slice(8)] ?? "";
+  return form[key] ?? "";
+};
+
+// Defined outside the page component: a component created inside it would
+// be a new type on every render, and React would rebuild the inputs and
+// lose the cursor while typing.
+const Label = ({ name, children, optionalText }) => (
+  <label htmlFor={fieldId(name)} className="mb-1.5 block text-sm font-medium text-slate-700">
+    {children}
+    {optionalText ? (
+      <span className="ml-1 font-normal text-slate-400">({optionalText})</span>
+    ) : (
+      <span className="ml-0.5 text-red-500" aria-hidden="true">*</span>
+    )}
+  </label>
+);
+
+// A group of fields: a heading and white space separate the groups (no
+// divider lines), the usual "stacked form" layout of settings / sign-up
+// pages. aria-labelledby lets screen readers announce the group name.
+const Section = ({ title, hint, action, children }) => {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId}>
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <div>
+          <h2 id={headingId} className="text-base font-semibold text-slate-900">{title}</h2>
+          {hint && <p className="mt-0.5 text-sm text-slate-500">{hint}</p>}
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
 };
 
 const CreateProfile = () => {
@@ -71,8 +147,71 @@ const CreateProfile = () => {
   usePageTitle(t("pageTitle"));
 
   const [form, setForm] = useState(INITIAL_FORM);
-  const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
+
+  // Error timing follows common form guidance (GOV.UK Design System,
+  // Shopify Polaris): "reward early, punish late".
+  //   - Leaving a field you typed in shows its error if the value is wrong
+  //     (e.g. a short phone number). Tabbing past an empty field does not
+  //     shout "required" before the user has had a chance to fill it.
+  //   - Once a field shows an error, it re-checks while typing and the
+  //     error disappears as soon as the value is right.
+  //   - Pressing Create shows the message under every wrong field and
+  //     moves the cursor to the first one (its message is read out by
+  //     screen readers through aria-describedby).
+  const [shownKeys, setShownKeys] = useState(() => new Set());
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+
+  const allErrors = useMemo(() => getFormErrors(form, t), [form, t]);
+  const errors = useMemo(() => {
+    if (submitAttempted) return allErrors;
+    return Object.fromEntries(Object.entries(allErrors).filter(([key]) => shownKeys.has(key)));
+  }, [allErrors, submitAttempted, shownKeys]);
+
+  const onFieldBlur = useCallback(
+    (key, event) => {
+      // Leaving the field by pressing Create: let the submit show the
+      // errors. Showing one here would push the button down between
+      // mouse-down and mouse-up, and the click would be lost.
+      if (event?.relatedTarget?.type === "submit") return;
+      if (!String(valueOf(form, key)).trim()) return;
+      setShownKeys((previous) => (previous.has(key) ? previous : new Set(previous).add(key)));
+    },
+    [form],
+  );
+
+  // Props shared by every input: id, blur check, screen-reader links.
+  const fieldProps = (key) => ({
+    id: fieldId(key),
+    onBlur: (event) => onFieldBlur(key, event),
+    "aria-invalid": errors[key] ? true : undefined,
+    "aria-describedby": errors[key] ? `${fieldId(key)}-error` : undefined,
+  });
+
+  const renderError = (name) =>
+    errors[name] ? (
+      <p id={`${fieldId(name)}-error`} className="mt-1.5 flex items-start gap-1.5 text-sm text-red-600">
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>{errors[name]}</span>
+      </p>
+    ) : null;
+
+  // Input look shared by every field (same style as the profile page).
+  const controlClass = (key, extra = "") =>
+    [
+      "w-full rounded-xl border bg-white px-4 py-2.5 text-sm text-slate-800 outline-none transition",
+      "placeholder:text-slate-400",
+      errors[key]
+        ? "border-red-500 focus:border-red-500 focus:ring-4 focus:ring-red-500/10"
+        : "border-slate-200 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10",
+      extra,
+    ].join(" ");
+
+  const focusField = (key) => {
+    const element = document.getElementById(fieldId(key));
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
 
   /*
    * ------------------------------------------------------------
@@ -118,15 +257,6 @@ const CreateProfile = () => {
       ...previous,
       [field]: value,
     }));
-
-    setErrors((previous) => {
-      if (!previous[field]) return previous;
-
-      const next = { ...previous };
-      delete next[field];
-
-      return next;
-    });
   }, []);
 
   const updateNomineeField = useCallback((field, value) => {
@@ -137,15 +267,6 @@ const CreateProfile = () => {
         [field]: value,
       },
     }));
-
-    setErrors((previous) => {
-      if (!previous[`nominee.${field}`]) return previous;
-
-      const next = { ...previous };
-      delete next[`nominee.${field}`];
-
-      return next;
-    });
   }, []);
 
   /*
@@ -167,17 +288,6 @@ const CreateProfile = () => {
         ...previous,
         plots,
       };
-    });
-
-    setErrors((previous) => {
-      const key = `plot.${index}.${field}`;
-
-      if (!previous[key]) return previous;
-
-      const next = { ...previous };
-      delete next[key];
-
-      return next;
     });
   }, []);
 
@@ -213,65 +323,15 @@ const CreateProfile = () => {
    * ------------------------------------------------------------
    */
 
+  // On submit: show every error and move to the first wrong field.
   const validateForm = useCallback(() => {
-    const nextErrors = {};
+    setSubmitAttempted(true);
+    const firstKey = Object.keys(allErrors)[0];
+    if (!firstKey) return true;
 
-    if (!form.name.trim()) {
-      nextErrors.name = t("errors.nameRequired");
-    }
-
-    if (!isValidPhone(form.phone)) {
-      nextErrors.phone = t("errors.phoneInvalid");
-    }
-
-    if (!form.designation.trim()) {
-      nextErrors.designation = t("errors.designationRequired");
-    }
-
-    if (!form.permanentAddress.trim()) {
-      nextErrors.permanentAddress = t("errors.permanentAddressRequired");
-    }
-
-    if (!form.presentAddress.trim()) {
-      nextErrors.presentAddress = t("errors.presentAddressRequired");
-    }
-
-    if (!form.membershipNo.trim()) {
-      nextErrors.membershipNo = t("errors.membershipNoRequired");
-    } else if (!/^\d+$/.test(form.membershipNo.trim())) {
-      nextErrors.membershipNo = t("errors.membershipNoDigits");
-    }
-
-    if (!form.plots.length) {
-      nextErrors.plots = t("errors.plotsRequired");
-    }
-
-    form.plots.forEach((plot, index) => {
-      if (!plot.plotNo.trim()) {
-        nextErrors[`plot.${index}.plotNo`] = t("errors.plotNoRequired");
-      }
-
-      if (!PLOT_SIZES.includes(Number(plot.plotSize))) {
-        nextErrors[`plot.${index}.plotSize`] = t("errors.plotSizeInvalid");
-      }
-    });
-
-    if (!form.nominee.name.trim()) {
-      nextErrors["nominee.name"] = t("errors.nomineeNameRequired");
-    }
-
-    if (!isValidPhone(form.nominee.phone)) {
-      nextErrors["nominee.phone"] = t("errors.nomineePhoneInvalid");
-    }
-
-    if (!validateEmail(form.nominee.email)) {
-      nextErrors["nominee.email"] = t("errors.nomineeEmailInvalid");
-    }
-
-    setErrors(nextErrors);
-
-    return Object.keys(nextErrors).length === 0;
-  }, [form, t]);
+    requestAnimationFrame(() => focusField(firstKey));
+    return false;
+  }, [allErrors]);
 
   /*
    * ------------------------------------------------------------
@@ -289,10 +349,7 @@ const CreateProfile = () => {
 
       if (loading) return;
 
-      if (!validateForm()) {
-        toast.error(t("toast.fixFields"));
-        return;
-      }
+      if (!validateForm()) return;
 
       setLoading(true);
 
@@ -318,7 +375,7 @@ const CreateProfile = () => {
           nominee: {
             name: form.nominee.name.trim(),
             phone: normalizePhone(form.nominee.phone),
-            email: form.nominee.email.trim().toLowerCase(),
+            email: form.nominee.email.trim().toLowerCase() || undefined,
           },
         };
 
@@ -408,277 +465,158 @@ const CreateProfile = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 px-4 py-10">
-      <form
-        onSubmit={onSubmitHandler}
-        className="mx-auto w-full max-w-3xl rounded-xl bg-white p-6 shadow-lg sm:p-8"
-      >
-        <h2 className="mb-2 text-center text-2xl font-semibold">
-          {t("title")}
-        </h2>
+    <div className="min-h-screen bg-slate-50 px-4 py-8 sm:py-12">
+      <div className="mx-auto w-full max-w-3xl">
+        <div className="mb-6 text-center">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{t("title")}</h1>
+          <p className="mt-1 text-sm text-slate-500">{t("subtitle")}</p>
+        </div>
 
-        <p className="mb-8 text-center text-sm text-gray-500">
-          {t("subtitle")}
-        </p>
-
-        {/* -------------------------------------------------- */}
-        {/* Personal Information */}
-        {/* -------------------------------------------------- */}
-
-        <section className="mb-8">
-          <h3 className="mb-4 text-lg font-semibold text-gray-800">
-            {t("sections.personal")}
-          </h3>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.name")}
-              </label>
-
-              <input
-                type="text"
-                value={form.name}
-                onChange={(e) => updateField("name", e.target.value)}
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors.name
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {errors.name && (
-                <p className="mt-1 text-sm text-red-500">{errors.name}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.phone")}
-              </label>
-
-              <input
-                type="tel"
-                value={form.phone}
-                onChange={(e) => updateField("phone", e.target.value)}
-                placeholder="+8801712345678"
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors.phone
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              <p className="mt-1 text-xs text-gray-500">
-                {t("fields.phoneHint")}
-              </p>
-
-              {errors.phone && (
-                <p className="mt-1 text-sm text-red-500">{errors.phone}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.designation")}
-              </label>
-
-              <input
-                type="text"
-                value={form.designation}
-                onChange={(e) => updateField("designation", e.target.value)}
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors.designation
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {errors.designation && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors.designation}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.membershipNo")}
-              </label>
-
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                value={form.membershipNo}
-                onChange={(e) => updateField("membershipNo", e.target.value)}
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors.membershipNo
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {errors.membershipNo && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors.membershipNo}
-                </p>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* -------------------------------------------------- */}
-        {/* Address */}
-        {/* -------------------------------------------------- */}
-
-        <section className="mb-8">
-          <h3 className="mb-4 text-lg font-semibold text-gray-800">{t("sections.address")}</h3>
-
-          <div className="grid grid-cols-1 gap-4">
-            <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.permanentAddress")}
-              </label>
-
-              <textarea
-                value={form.permanentAddress}
-                onChange={(e) =>
-                  updateField("permanentAddress", e.target.value)
-                }
-                rows={3}
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors.permanentAddress
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {errors.permanentAddress && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors.permanentAddress}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.presentAddress")}
-              </label>
-
-              <textarea
-                value={form.presentAddress}
-                onChange={(e) => updateField("presentAddress", e.target.value)}
-                rows={3}
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors.presentAddress
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {errors.presentAddress && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors.presentAddress}
-                </p>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* -------------------------------------------------- */}
-        {/* Plots */}
-        {/* -------------------------------------------------- */}
-
-        <section className="mb-8">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h3 className="text-lg font-semibold text-gray-800">
-                {t("sections.plots")}
-              </h3>
-
-              <p className="text-sm text-gray-500">
-                {t("sections.plotsHint")}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={addPlot}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-            >
-              {t("plot.add")}
-            </button>
-          </div>
-
-          <div className="space-y-4">
-            <div className="hidden gap-2 pb-1 text-sm text-gray-700 sm:flex">
-              <div className="grid flex-1 grid-cols-2 gap-2">
-                <span>{t("fields.plotNo")}</span>
-                <span>{t("fields.plotSize")}</span>
+        <form
+          onSubmit={onSubmitHandler}
+          noValidate
+          className="space-y-9 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8"
+        >
+          <Section title={t("sections.personal")}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <Label name="name">{t("fields.name")}</Label>
+                <input
+                  type="text"
+                  autoComplete="name"
+                  {...fieldProps("name")}
+                  value={form.name}
+                  onChange={(e) => updateField("name", e.target.value)}
+                  className={controlClass("name")}
+                />
+                {renderError("name")}
               </div>
-              <span className="w-10 shrink-0" aria-hidden="true" />
-            </div>
 
-            <div className="space-y-2">
+              <div>
+                <Label name="phone">{t("fields.phone")}</Label>
+                <input
+                  type="tel"
+                  autoComplete="tel"
+                  inputMode="tel"
+                  {...fieldProps("phone")}
+                  value={form.phone}
+                  onChange={(e) => updateField("phone", e.target.value)}
+                  placeholder="01712345678"
+                  className={controlClass("phone")}
+                />
+                {errors.phone ? renderError("phone") : (
+                  <p className="mt-1.5 text-xs text-slate-500">{t("fields.phoneHint")}</p>
+                )}
+              </div>
+
+              <div>
+                <Label name="designation">{t("fields.designation")}</Label>
+                <input
+                  type="text"
+                  {...fieldProps("designation")}
+                  value={form.designation}
+                  onChange={(e) => updateField("designation", e.target.value)}
+                  className={controlClass("designation")}
+                />
+                {renderError("designation")}
+              </div>
+
+              <div>
+                <Label name="membershipNo">{t("fields.membershipNo")}</Label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  {...fieldProps("membershipNo")}
+                  value={form.membershipNo}
+                  onChange={(e) => updateField("membershipNo", e.target.value)}
+                  className={controlClass("membershipNo")}
+                />
+                {renderError("membershipNo")}
+              </div>
+            </div>
+          </Section>
+
+          <Section title={t("sections.address")}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <Label name="permanentAddress">{t("fields.permanentAddress")}</Label>
+                <textarea
+                  rows={3}
+                  {...fieldProps("permanentAddress")}
+                  value={form.permanentAddress}
+                  onChange={(e) => updateField("permanentAddress", e.target.value)}
+                  className={controlClass("permanentAddress", "resize-y")}
+                />
+                {renderError("permanentAddress")}
+              </div>
+
+              <div>
+                <Label name="presentAddress">{t("fields.presentAddress")}</Label>
+                <textarea
+                  rows={3}
+                  {...fieldProps("presentAddress")}
+                  value={form.presentAddress}
+                  onChange={(e) => updateField("presentAddress", e.target.value)}
+                  className={controlClass("presentAddress", "resize-y")}
+                />
+                {renderError("presentAddress")}
+              </div>
+            </div>
+          </Section>
+
+          <Section
+            title={t("sections.plots")}
+            hint={t("sections.plotsHint")}
+            action={
+              <button
+                type="button"
+                onClick={addPlot}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                {t("plot.add").replace(/^\+\s*/, "")}
+              </button>
+            }
+          >
+            <div className="space-y-3">
               {form.plots.map((plot, index) => (
                 <div key={index} className="flex items-start gap-2">
-                  <div className="grid flex-1 gap-2 sm:grid-cols-2">
+                  <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
+                      <label htmlFor={fieldId(`plot.${index}.plotNo`)} className="mb-1.5 block text-sm font-medium text-slate-700">
+                        {t("fields.plotNo")}
+                        <span className="ml-0.5 text-red-500" aria-hidden="true">*</span>
+                      </label>
                       <input
                         type="text"
-                        aria-label={t("plot.numberLabel", { n: index + 1 })}
+                        {...fieldProps(`plot.${index}.plotNo`)}
                         value={plot.plotNo}
-                        onChange={(e) =>
-                          updatePlot(index, "plotNo", e.target.value)
-                        }
-                        placeholder="AD-10 / AD/10 / AD 10"
-                        required
-                        className={`w-full rounded-lg border px-3 py-2 uppercase outline-none ${
-                          errors[`plot.${index}.plotNo`]
-                            ? "border-red-500"
-                            : "border-gray-300 focus:border-indigo-500"
-                        }`}
+                        onChange={(e) => updatePlot(index, "plotNo", e.target.value)}
+                        placeholder="AD-10"
+                        className={controlClass(`plot.${index}.plotNo`, "uppercase")}
                       />
-                      {errors[`plot.${index}.plotNo`] && (
-                        <p className="mt-1 text-sm text-red-500">
-                          {errors[`plot.${index}.plotNo`]}
-                        </p>
-                      )}
+                      {renderError(`plot.${index}.plotNo`)}
                     </div>
 
                     <div>
+                      <label htmlFor={fieldId(`plot.${index}.plotSize`)} className="mb-1.5 block text-sm font-medium text-slate-700">
+                        {t("fields.plotSize")}
+                        <span className="ml-0.5 text-red-500" aria-hidden="true">*</span>
+                      </label>
                       <select
-                        aria-label={t("plot.sizeLabel", { n: index + 1 })}
+                        {...fieldProps(`plot.${index}.plotSize`)}
                         value={plot.plotSize}
-                        onChange={(e) =>
-                          updatePlot(index, "plotSize", e.target.value)
-                        }
-                        required
-                        className={`w-full rounded-lg border bg-white px-3 py-2 outline-none ${
-                          errors[`plot.${index}.plotSize`]
-                            ? "border-red-500"
-                            : "border-gray-300 focus:border-indigo-500"
-                        }`}
+                        onChange={(e) => updatePlot(index, "plotSize", e.target.value)}
+                        className={controlClass(`plot.${index}.plotSize`)}
                       >
                         <option value="">{t("plot.selectSize")}</option>
                         {PLOT_SIZES.map((size) => (
                           <option key={size} value={size}>
-                            {size} 
+                            {size}
                           </option>
                         ))}
                       </select>
-                      {errors[`plot.${index}.plotSize`] && (
-                        <p className="mt-1 text-sm text-red-500">
-                          {errors[`plot.${index}.plotSize`]}
-                        </p>
-                      )}
+                      {renderError(`plot.${index}.plotSize`)}
                     </div>
                   </div>
 
@@ -688,121 +626,74 @@ const CreateProfile = () => {
                     disabled={form.plots.length === 1}
                     aria-label={t("plot.removeLabel", { n: index + 1 })}
                     title={t("plot.remove")}
-                    className="flex h-[42px] w-10 shrink-0 items-center justify-center rounded-lg text-gray-400 transition hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-400"
+                    className="mt-7 flex h-[42px] w-10 shrink-0 items-center justify-center rounded-xl text-slate-400 transition hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
               ))}
             </div>
+            {errors.plots && renderError("plots")}
+          </Section>
+
+          <Section title={t("sections.nominee")}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <Label name="nominee.name">{t("fields.nomineeName")}</Label>
+                <input
+                  type="text"
+                  {...fieldProps("nominee.name")}
+                  value={form.nominee.name}
+                  onChange={(e) => updateNomineeField("name", e.target.value)}
+                  className={controlClass("nominee.name")}
+                />
+                {renderError("nominee.name")}
+              </div>
+
+              <div>
+                <Label name="nominee.phone">{t("fields.nomineePhone")}</Label>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  {...fieldProps("nominee.phone")}
+                  value={form.nominee.phone}
+                  onChange={(e) => updateNomineeField("phone", e.target.value)}
+                  placeholder="01712345678"
+                  className={controlClass("nominee.phone")}
+                />
+                {renderError("nominee.phone")}
+              </div>
+
+              <div className="sm:col-span-2">
+                <Label name="nominee.email" optionalText={t("fields.optional")}>{t("fields.nomineeEmail")}</Label>
+                <input
+                  type="email"
+                  autoComplete="email"
+                  {...fieldProps("nominee.email")}
+                  value={form.nominee.email}
+                  onChange={(e) => updateNomineeField("email", e.target.value)}
+                  className={controlClass("nominee.email")}
+                />
+                {renderError("nominee.email")}
+              </div>
+            </div>
+          </Section>
+
+          <div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              {loading ? t("actions.creating") : t("actions.create")}
+            </button>
+            <p className="mt-3 text-center text-xs text-slate-500">
+              <span className="text-red-500">*</span> {t("fields.requiredNote")}
+            </p>
           </div>
-
-          {errors.plots && (
-            <p className="mt-2 text-sm text-red-500">{errors.plots}</p>
-          )}
-        </section>
-
-        {/* -------------------------------------------------- */}
-        {/* Nominee */}
-        {/* -------------------------------------------------- */}
-
-        <section className="mb-8">
-          <h3 className="mb-4 text-lg font-semibold text-gray-800">
-            {t("sections.nominee")}
-          </h3>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.nomineeName")}
-              </label>
-
-              <input
-                type="text"
-                value={form.nominee.name}
-                onChange={(e) => updateNomineeField("name", e.target.value)}
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors["nominee.name"]
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {errors["nominee.name"] && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors["nominee.name"]}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.nomineePhone")}
-              </label>
-
-              <input
-                type="tel"
-                value={form.nominee.phone}
-                onChange={(e) => updateNomineeField("phone", e.target.value)}
-                placeholder="+8801712345678"
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors["nominee.phone"]
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {errors["nominee.phone"] && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors["nominee.phone"]}
-                </p>
-              )}
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-sm text-gray-700">
-                {t("fields.nomineeEmail")}
-              </label>
-
-              <input
-                type="email"
-                value={form.nominee.email}
-                onChange={(e) => updateNomineeField("email", e.target.value)}
-                required
-                className={`w-full rounded-lg border px-3 py-2 outline-none ${
-                  errors["nominee.email"]
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-indigo-500"
-                }`}
-              />
-
-              {errors["nominee.email"] && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors["nominee.email"]}
-                </p>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* -------------------------------------------------- */}
-        {/* Submit */}
-        {/* -------------------------------------------------- */}
-
-        <button
-          type="submit"
-          disabled={loading}
-          className={`w-full rounded-lg py-3 font-medium text-white transition ${
-            loading
-              ? "cursor-not-allowed bg-gray-400"
-              : "bg-indigo-600 hover:bg-indigo-700"
-          }`}
-        >
-          {loading ? t("actions.creating") : t("actions.create")}
-        </button>
-      </form>
+        </form>
+      </div>
     </div>
   );
 };

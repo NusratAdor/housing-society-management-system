@@ -61,9 +61,11 @@ import cron from "node-cron";
 
 import Member from "../models/Member.js";
 import Payment from "../models/Payment.js";
+import { CASH_PAYMENT } from "../utils/paymentFilters.js";
 import EmailQueueItem from "../models/EmailQueueItem.js";
 
 import { createMonthlyChargesForMonth } from "../services/chargeService.js";
+import { settleOpenSession } from "../services/sslCommerzService.js";
 import { getMemberDueBreakdown } from "../services/paymentService.js";
 
 import {
@@ -82,7 +84,12 @@ import {
 
 import { notifyDueReminder } from "../services/paymentNotificationService.js";
 
-import { getDhakaDateParts, getStartOfDhakaMonth } from "../utils/dateTime.js";
+import {
+  getDhakaDateParts,
+  getDhakaHour,
+  getStartOfDhakaMonth,
+  toMonthKey,
+} from "../utils/dateTime.js";
 import Counter from "../models/Counter.js";
 
 import MonthlyCharge from "../models/MonthlyCharge.js";
@@ -91,6 +98,7 @@ import {
   reconcileMemberCredit,
   getMemberCreditBalance,
 } from "../services/creditService.js";
+import { keepStorageActive } from "../services/documentStorageService.js";
 
 
 
@@ -115,6 +123,23 @@ const CREDIT_APPLIED_DAILY_CAP = 50;
 
 // Permanent errors (bad address, invalid request): give up after this many.
 const MAX_RETRY_ATTEMPTS = 3;
+
+// Backoff after a failed attempt: 5, 10, 20, 40, then every 60 minutes.
+// Before: every failed item was retried every 5 minutes (≈276 calls per item
+// over a 23 h outage) and failing items sat at the head of every batch.
+const RETRY_BASE_MINUTES = 5;
+const RETRY_MAX_MINUTES = 60;
+const retryDelayMs = (attempt) =>
+  Math.min(RETRY_BASE_MINUTES * 2 ** (attempt - 1), RETRY_MAX_MINUTES) * 60 * 1000;
+
+// Only items whose backoff has passed (or that never failed) are due.
+const dueNow = () => ({ nextAttemptAt: { $not: { $gt: new Date() } } });
+
+// "rahim.uddin@gmail.com" -> "ra***@gmail.com" (logs are not a mailbox list).
+const maskEmail = (email) => {
+  const [user = "", domain = ""] = String(email ?? "").split("@");
+  return domain ? `${user.slice(0, 2)}***@${domain}` : "***";
+};
 
 // Transient errors (outage, rate limit): keep retrying while the queue item is
 // younger than this. MUST stay below 24 h — Resend forgets an idempotency key
@@ -148,6 +173,13 @@ const CONFIRMATION_TYPES = ["payment_confirmation", "advance_confirmation"];
 // If the application is later scaled to multiple instances, this should
 // be replaced with distributed coordination rather than relying on this flag.
 let emailDispatchRunning = false;
+
+const QUIET_HOURS_START = 21; // 9 PM Dhaka
+const QUIET_HOURS_END = 8; // 8 AM Dhaka
+export const isQuietHour = (date = new Date()) => {
+  const hour = getDhakaHour(date);
+  return hour >= QUIET_HOURS_START || hour < QUIET_HOURS_END;
+};
 
 const getLastDayOfMonth = (year, month) => {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -235,7 +267,7 @@ const markQueueItemSent = async (item) => {
   }
 
   console.error(
-    `[EmailQueue] Email to ${item.to} (type=${item.type}) WAS accepted by Resend ` +
+    `[EmailQueue] Email to ${maskEmail(item.to)} (type=${item.type}) WAS accepted by Resend ` +
       `but could not be recorded as sent. It stays pending and will be ` +
       `re-submitted with the same idempotency key (no second delivery).`,
   );
@@ -256,17 +288,44 @@ const markQueueItemSkipped = (item, reason) =>
 // If that month is no longer Unpaid (member paid, credit covered it, charge
 // removed) the "Action required: pay X" email must not go out.
 // Returns true when unknown, so an old/odd row is still sent as before.
-const isCreditShortfallStillDue = async (item) => {
+// Send-time truth for a credit-shortfall email. Returns null when it must
+// not be sent any more, otherwise the LIVE recipient and numbers:
+//   - month already paid / charge removed           -> null
+//   - member no longer active                         -> null
+//   - credit now 0 (a normal due: the reminder covers it) or credit now
+//     covers the fee (it is being applied)           -> null
+//   - otherwise remaining = fee − credit NOW (credit may have changed since
+//     the email was queued, e.g. a payment turned into credit)
+const getLiveShortfallPayload = async (item) => {
   const chargeId =
     item.payload?.chargeId ??
     (typeof item.dedupeKey === "string" && item.dedupeKey.startsWith("CREDIT_SHORT:")
       ? item.dedupeKey.slice("CREDIT_SHORT:".length)
       : null);
 
-  if (!chargeId || !mongoose.isValidObjectId(chargeId)) return true;
+  // Legacy item without a charge reference: send as queued.
+  if (!chargeId || !mongoose.isValidObjectId(chargeId)) return {};
 
-  const charge = await MonthlyCharge.findById(chargeId).select("status").lean();
-  return charge?.status === "Unpaid";
+  const charge = await MonthlyCharge.findById(chargeId)
+    .select("status member amount")
+    .lean();
+  if (charge?.status !== "Unpaid") return null;
+
+  const member = await Member.findById(charge.member).select("status email name").lean();
+  if (member?.status !== "active" || !member.email) return null;
+
+  const creditBalance = await getMemberCreditBalance(charge.member);
+  if (creditBalance <= 0 || creditBalance >= charge.amount) return null;
+
+  return {
+    to: member.email,
+    payload: {
+      name: member.name,
+      feeAmount: charge.amount,
+      creditBalance,
+      amount: charge.amount - creditBalance,
+    },
+  };
 };
 
 
@@ -307,6 +366,9 @@ const recordSendFailure = async (item, error) => {
           status: shouldRetry ? "pending" : "failed",
           retryCount: nextRetryCount,
           error: error.message,
+          ...(shouldRetry
+            ? { nextAttemptAt: new Date(now.getTime() + retryDelayMs(nextRetryCount)) }
+            : {}),
         },
         // Set once; an earlier value is kept.
         $min: { firstAttemptAt },
@@ -320,7 +382,7 @@ const recordSendFailure = async (item, error) => {
   }
 
   console.error(
-    `[EmailQueue] Send failed for ${item.to} ` +
+    `[EmailQueue] Send failed for ${maskEmail(item.to)} ` +
       `(type=${item.type}, attempt=${nextRetryCount}, ` +
       `${transient ? "transient" : "permanent"}, ` +
       `${shouldRetry ? "will retry" : "gave up"}):`,
@@ -343,15 +405,24 @@ const sendQueueItem = async (item) => {
 
 
       if (!live) {
-        await markQueueItemSkipped(item, "No dues outstanding at send time");
+        await markQueueItemSkipped(item, "No dues outstanding (or member inactive) at send time");
         return null; // neither sent nor failed
       }
-      emailItem = { ...item, payload: { ...item.payload, ...live } };
+      const { to, ...livePayload } = live;
+      emailItem = { ...item, to, payload: { ...item.payload, ...livePayload } };
     }
 
-    if (item.type === "credit_shortfall" && !(await isCreditShortfallStillDue(item))) {
-      await markQueueItemSkipped(item, "Month no longer unpaid at send time");
-      return null;
+    if (item.type === "credit_shortfall") {
+      const live = await getLiveShortfallPayload(item);
+      if (!live) {
+        await markQueueItemSkipped(item, "Shortfall no longer applies at send time");
+        return null;
+      }
+      emailItem = {
+        ...item,
+        to: live.to ?? item.to,
+        payload: { ...item.payload, ...(live.payload ?? {}) },
+      };
     }
 
     await deliverQueueItem(emailItem);
@@ -414,6 +485,11 @@ const computeCreditShortfall = (
 // What the member owes RIGHT NOW. Queued reminders can wait hours for the
 // daily budget; the member may have paid in between.
 const getLiveReminderPayload = async (memberId) => {
+  // A member removed after the reminder was queued must not get it, and a
+  // changed email (Clerk sync) must be used.
+  const member = await Member.findById(memberId).select("status email").lean();
+  if (member?.status !== "active" || !member.email) return null;
+
   const [breakdown, creditBalance] = await Promise.all([
     getMemberDueBreakdown(memberId),  
 
@@ -422,6 +498,7 @@ const getLiveReminderPayload = async (memberId) => {
   if (breakdown.totalDue === 0) return null;
 
   return {
+    to: member.email,
     totalDue: breakdown.totalDue,
     totalMonthlyDue: breakdown.totalMonthlyDue,
     totalExtraDue: breakdown.totalExtraDue,
@@ -575,9 +652,7 @@ export const queueDueReminders = async () => {
         // (another run got there first). That is not an error.
         const created = await enqueueEmail({
           to: member.email,
-          subject:
-            `⏰ Payment Reminder — ` +
-            `৳${breakdown.totalDue.toLocaleString()} Due`,
+          subject: `Payment reminder: ৳${breakdown.totalDue.toLocaleString()} due`,
           type: "due_reminder",
           dedupeKey,
           payload: {
@@ -607,7 +682,7 @@ export const queueDueReminders = async () => {
       queueFailed++;
 
       console.error(
-        `[Cron] Failed to queue reminder for ${member.email}:`,
+        `[Cron] Failed to queue reminder for member ${member._id}:`,
         error.message,
       );
     }
@@ -729,6 +804,7 @@ export const runEmailDispatchCycle = async () => {
       type: {
         $in: CONFIRMATION_TYPES,
       },
+      ...dueNow(),
     })
       .sort({ createdAt: 1 })
       .limit(totalRemaining)
@@ -775,6 +851,15 @@ export const runEmailDispatchCycle = async () => {
     // 1b. CREDIT-APPLIED NOTICES (own daily cap, below confirmations)
     // ------------------------------------------------------------------------
 
+    // Quiet hours (Dhaka 21:00–08:00): payment confirmations go out at any
+    // hour (the member just paid and is waiting for the receipt), but
+    // "action required" credit notices and reminders wait for the morning.
+    // Nothing is lost: they stay pending and go out from 08:00. Also keeps
+    // the 00:05 billing run from emailing members at midnight.
+    if (isQuietHour()) {
+      return { sent, failed };
+    }
+
      const creditSentToday =
       (await getSentTodayCountByType("credit_applied")) +
       (await getSentTodayCountByType("credit_shortfall")); 
@@ -793,6 +878,7 @@ export const runEmailDispatchCycle = async () => {
       const pendingCreditNotices = await EmailQueueItem.find({
         status: "pending",
         type: { $in: ["credit_shortfall", "credit_applied"] },
+        ...dueNow(),
       })
         .sort({ createdAt: 1 })
         .limit(creditRoom)
@@ -841,6 +927,7 @@ export const runEmailDispatchCycle = async () => {
     const pendingReminders = await EmailQueueItem.find({
       status: "pending",
       type: "due_reminder",
+      ...dueNow(),
     })
       .sort({ createdAt: 1 })
       .limit(reminderRoom)
@@ -871,93 +958,247 @@ export const runEmailDispatchCycle = async () => {
   }
 };
 
+// ─── Confirmation email safety net (outbox reconciliation) ───────────────────
+// approvePayment queues the confirmation AFTER the money transaction commits.
+// If the process dies in that gap, or the queue write fails, the payment is
+// confirmed but no email would ever be queued. Every 5 minutes we look at
+// payments completed in the last 48 h (older than 2 min, so the normal path
+// has finished) and queue the missing ones. The unique dedupeKey makes a race
+// with the normal path harmless. The rebuilt email is the minimal receipt
+// (amount, receipt number, date): the "credit before" figure of the full
+// statement cannot be reconstructed later, and a receipt must never guess.
+const CONFIRMATION_LOOKBACK_MS = 48 * 60 * 60 * 1000;
+const CONFIRMATION_GRACE_MS = 2 * 60 * 1000;
+
+export const ensureConfirmationEmails = async () => {
+  const now = Date.now();
+  const recent = await Payment.find({
+    ...CASH_PAYMENT,
+    confirmedAt: {
+      $gte: new Date(now - CONFIRMATION_LOOKBACK_MS),
+      $lte: new Date(now - CONFIRMATION_GRACE_MS),
+    },
+  })
+    .select("_id member amount receiptNumber paidAt")
+    .lean();
+  if (recent.length === 0) return { queued: 0 };
+
+  const keys = recent.map((p) => `PAYMENT_CONFIRMED:${p._id}`);
+  const existing = await EmailQueueItem.find({ dedupeKey: { $in: keys } })
+    .select("dedupeKey")
+    .lean();
+  const have = new Set(existing.map((e) => e.dedupeKey));
+  const missing = recent.filter((p) => !have.has(`PAYMENT_CONFIRMED:${p._id}`));
+  if (missing.length === 0) return { queued: 0 };
+
+  const members = await Member.find({ _id: { $in: missing.map((p) => p.member) } })
+    .select("_id name email")
+    .lean();
+  const memberById = new Map(members.map((m) => [String(m._id), m]));
+
+  let queued = 0;
+  for (const payment of missing) {
+    const member = memberById.get(String(payment.member));
+    if (!member?.email) continue;
+    const created = await enqueueEmail({
+      to: member.email,
+      subject: `Payment Confirmed — Receipt ${payment.receiptNumber}`,
+      type: "payment_confirmation",
+      dedupeKey: `PAYMENT_CONFIRMED:${payment._id}`,
+      payload: {
+        name: member.name,
+        statement: {
+          kind: "standard",
+          amount: payment.amount,
+          receiptNumber: payment.receiptNumber,
+          paidAt: payment.paidAt,
+        },
+      },
+    });
+    if (created) queued++;
+  }
+  if (queued > 0) {
+    console.warn(`[EmailQueue] Re-queued ${queued} missing payment confirmation email(s)`);
+  }
+  return { queued };
+};
+
 export const recoverStaleProcessingPayments = async () => {
   const cutoff = new Date(Date.now() - STALE_PROCESSING_MINUTES * 60 * 1000);
 
-  const result = await Payment.updateMany(
-    {
-      status: "processing",
-      processingAt: {
-        $lt: cutoff,
-      },
-    },
-    {
-      $set: {
-        status: "verified",
-      },
-      $unset: {
-        processingAt: "",
-      },
-    },
+  // A stale lock goes back to where the claim came from: gateway payments to
+  // "verified" (the gateway already confirmed the money), manual ones to
+  // "pending" (still awaiting the admin's verification).
+  const gatewayResult = await Payment.updateMany(
+    { status: "processing", gateway: { $ne: "manual" }, processingAt: { $lt: cutoff } },
+    { $set: { status: "verified" }, $unset: { processingAt: "" } },
+  );
+  const manualResult = await Payment.updateMany(
+    { status: "processing", gateway: "manual", processingAt: { $lt: cutoff } },
+    { $set: { status: "pending" }, $unset: { processingAt: "" } },
   );
 
-  if (result.modifiedCount > 0) {
+  const released = (gatewayResult.modifiedCount || 0) + (manualResult.modifiedCount || 0);
+  if (released > 0) {
     console.warn(
-      `[Payments] Released ${result.modifiedCount} stale ` +
-        `"processing" payment(s) back to "verified"`,
+      `[Payments] Released ${released} stale "processing" payment(s) ` +
+        "(gateway → verified, manual → pending)",
     );
   }
-
-  return result.modifiedCount;
+  return released;
 };
 
+
+// An abandoned online session is closed only after asking SSLCommerz whether
+// it was paid (settleOpenSession): paid → "verified" (goes to the admin),
+// not paid → "failed" (the member can pay again), no answer → try again on
+// the next run. After 24 h without an answer it is closed anyway so a member
+// is never locked forever; a late gateway confirmation is still accepted
+// later (recordGatewayConfirmation / "Needs attention").
+const STALE_SESSION_BATCH = 25; // per 5-minute run; one gateway call each
+const FORCE_CLOSE_AFTER_MS = 24 * 60 * 60 * 1000;
 
 export const expireStalePendingPayments = async () => {
   const cutoff = new Date(Date.now() - STALE_PENDING_MINUTES * 60 * 1000);
 
-  const result = await Payment.updateMany(
-    { status: "pending", createdAt: { $lt: cutoff } },
-    { $set: { status: "failed" } },
-  );
+  // Only GATEWAY sessions. A manual (offline) report stays "pending" until
+  // an admin approves or rejects it.
+  const stale = await Payment.find({
+    status: "pending",
+    gateway: { $ne: "manual" },
+    createdAt: { $lt: cutoff },
+  })
+    .sort({ createdAt: 1 })
+    .limit(STALE_SESSION_BATCH)
+    .select("_id transactionId amount createdAt")
+    .lean();
 
-  if (result.modifiedCount > 0) {
-    console.info(
-      `[Payments] Expired ${result.modifiedCount} abandoned pending payment session(s)`,
-    );
+  const counts = { closed: 0, received: 0, waiting: 0, forced: 0 };
+  for (const session of stale) {
+    const outcome = await settleOpenSession(session, { source: "EXPIRY" });
+    if (outcome === "CANCELLED") counts.closed += 1;
+    else if (outcome === "PAID") counts.received += 1;
+    else if (Date.now() - new Date(session.createdAt).getTime() > FORCE_CLOSE_AFTER_MS) {
+      const forced = await Payment.updateOne(
+        { _id: session._id, status: "pending" },
+        { $set: { status: "failed" } },
+      );
+      counts.forced += forced.modifiedCount;
+      console.warn(`[Payments] Closed ${session.transactionId} after 24 h without a gateway answer`);
+    } else counts.waiting += 1;
   }
 
-  return result.modifiedCount;
+  if (stale.length > 0) {
+    console.info(
+      `[Payments] Open online sessions: ${counts.closed} closed (not paid), ${counts.received} received, ` +
+        `${counts.waiting} waiting for the gateway, ${counts.forced} closed after 24 h`,
+    );
+  }
+  return counts.closed + counts.forced;
 };
 
 // ============================================================================
 // CRON REGISTRATION
 // ============================================================================
 
+// ─── Monthly billing run ─────────────────────────────────────────────────────
+// WHEN (professional billing practice): the month's charges are created right
+// after the billing period starts — 00:05 Asia/Dhaka on the 1st. Five minutes
+// past midnight keeps clear of the exact boundary and of other midnight jobs.
+// Before this change the run was at 09:00, so for nine hours every member saw
+// the new month as "nothing due" and could prepay a month that was about to
+// be billed.
+//
+// CATCH-UP: the same check runs every hour at :05 and once at server start.
+// A per-month marker (Counter "monthly_charges_run:YYYY-MM", written only
+// after a successful run) makes those later runs a single cheap lookup.
+// So if the server or MongoDB is down at 00:05 on the 1st, billing happens at
+// the first hour it is back, not a day later. The run itself is idempotent
+// (unique {member, year, month} + upsert), so two instances during a deploy
+// cannot double-bill.
+const billingRunMarkerId = (monthKey) => `monthly_charges_run:${monthKey}`;
+let billingRunInProgress = false;
+
+export const runBillingCatchUp = async () => {
+  if (billingRunInProgress) return { skipped: "already running" };
+  billingRunInProgress = true;
+  try {
+    const { year, month } = getDhakaDateParts();
+    const markerId = billingRunMarkerId(toMonthKey({ month, year }));
+
+    if (await Counter.exists({ _id: markerId })) {
+      return { alreadyDone: true };
+    }
+
+    const result = await runMonthlyChargeJob(month, year);
+
+    await Counter.updateOne(
+      { _id: markerId },
+      { $setOnInsert: { seq: result.created } },
+      { upsert: true },
+    );
+    return result;
+  } finally {
+    billingRunInProgress = false;
+  }
+};
+
+const runBillingCycle = async ({ withCreditSweep }) => {
+  try {
+    await runBillingCatchUp();
+  } catch (error) {
+    console.error("[Cron] Monthly charge run failed (retries next hour):", error.message);
+  }
+
+  if (!withCreditSweep) return;
+  try {
+    await runCreditSweep();
+  } catch (error) {
+    console.error("[Cron] Credit sweep failed:", error.message);
+  }
+};
+
 const runDailyJobs = () => {
+  // Hourly at :05 (Dhaka). 00:05 on the 1st is the real monthly run; every
+  // other hour is a one-lookup catch-up. The credit sweep (safety net for a
+  // credit application that failed after an approval) runs once a day.
+  cron.schedule(
+    "5 * * * *",
+    () => runBillingCycle({ withCreditSweep: getDhakaHour() === 0 }),
+    { timezone: TIMEZONE },
+  );
 
+  // Server start: catch up immediately (covers downtime across 00:05).
+  runBillingCycle({ withCreditSweep: true });
 
+  // 03:30 (Dhaka) daily: keep the Supabase Free project active (see
+  // keepStorageActive). A failure is only logged; Supabase also emails the
+  // owners a week before pausing.
+  cron.schedule(
+    "30 3 * * *",
+    async () => {
+      try {
+        await keepStorageActive();
+      } catch (error) {
+        console.error("[Cron] Supabase keep-alive failed:", error.message);
+      }
+    },
+    { timezone: TIMEZONE },
+  );
+
+  // 09:00 (Dhaka): reminder queue, daytime on purpose. Members who owe on the
+  // reminder day (last day − 9) get one reminder; later days only catch up.
   cron.schedule(
     "0 9 * * *",
     async () => {
       const { year, month, day } = getDhakaDateParts();
-
       const lastDayOfMonth = getLastDayOfMonth(year, month);
+      const reminderDay = lastDayOfMonth - 9;
 
       console.info(
-        `[Cron] Daily payment job — ` +
-          `${String(day).padStart(2, "0")}/` +
-          `${String(month).padStart(2, "0")}/` +
-          `${year}`,
+        `[Cron] Daily reminder check — ` +
+          `${String(day).padStart(2, "0")}/${String(month).padStart(2, "0")}/${year}`,
       );
-
-      // ----------------------------------------------------------------------
-      // Monthly charge creation / catch-up
-      // ----------------------------------------------------------------------
-
-      try {
-        await runMonthlyChargeJob(month, year);
-      } catch (error) {
-        console.error("[Cron] Monthly charge job failed:", error.message);
-      }
-
-      try {
-        await runCreditSweep();
-      } catch (error) {
-        console.error("[Cron] Credit sweep failed:", error.message);
-      }
-
-
-      const reminderDay = lastDayOfMonth - 9;
 
       // FIX-E06: queue ONCE per month. On later days this is only a catch-up
       // (runMonthlyReminderQueue does nothing once the month is done).
@@ -973,8 +1214,6 @@ const runDailyJobs = () => {
       timezone: TIMEZONE,
     },
   );
-
-
 
   cron.schedule(
     "*/5 * * * *",
@@ -996,6 +1235,12 @@ const runDailyJobs = () => {
         await expireStalePendingPayments();
       } catch (error) {
         console.error("[Payments] Pending-expiry failed:", error.message);
+      }
+
+      try {
+        await ensureConfirmationEmails();
+      } catch (error) {
+        console.error("[EmailQueue] Confirmation safety net failed:", error.message);
       }
 
       // ----------------------------------------------------------------------

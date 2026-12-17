@@ -1,98 +1,141 @@
 // server/services/pdfService.js
 //
-// Official documents: receipt, member statement, collection report.
+// Official documents: receipt, payment history, account statement and the
+// admin reports (collection, outstanding dues, member directory).
 //
-// CHANGE (this pass): plain black-and-white, no colored bands or boxes.
-//   - Plots come from member.plotsLabel (Member has no plotNo).
-//   - Money lines always add up: Received = Monthly + Extra + Advance credit.
-//   - Credit applied is shown separately and is not counted as cash.
-//   - Dates are shown in Dhaka time, not the server timezone.
-//   - Footer drawn with a zero bottom margin so PDFKit does not add blank pages.
-//   - Exports and signatures are unchanged.
-//
+// Layout rules (same for every document, like a bank statement):
+//   - Black and white only, built-in Helvetica (prints and photocopies well).
+//   - Header: society name + document title on the left, document facts
+//     (number, date, period) on the right, one strong rule below.
+//   - Tables: grey header band, thin row lines, numbers right-aligned with
+//     2 decimals, totals row with a line above and a double line below.
+//   - Wide reports (collection, outstanding, directory) are A4 landscape.
+//   - Page 2+ repeats a small running header; every page has a footer with
+//     the generated time and "Page X of Y".
+//   - Plain words, no abbreviations in column headings.
 // "BDT" is used instead of the taka sign: built-in Helvetica has no glyph for it.
+//
+// Data contracts (what each draw* function receives) are unchanged.
 
 import PDFDocument from "pdfkit";
+import {
+  paymentMethodText,
+  paymentReference,
+  paymentChannelShort,
+} from "../utils/paymentChannel.js";
 
-const SOCIETY = "Government Officer's Housing Scheme";
-const A4 = [595.28, 841.89];
-const MARGIN = 50;
-const COL_WIDTH = A4[0] - MARGIN * 2;
-const PAGE_BOTTOM = A4[1] - 60;
+const SOCIETY = "Government Officers' Housing Scheme";
+const MARGIN = 45;
+const FOOTER_SPACE = 48; // reserved at the bottom of every page
 
 const BLACK = "#000000";
 const GRAY_TEXT = "#555555";
-const GRAY_LINE = "#BBBBBB";
-const GRAY_BG = "#F2F2F2";
+const GRAY_LINE = "#CCCCCC";
+const GRAY_BG = "#EFEFEF";
 
 const MONTH_NAMES = [
-  "",
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
+  "", "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
 ];
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 // ── Formatters ────────────────────────────────────────────────────────────────
 
-const fmt = (n) => `BDT ${Number(n || 0).toLocaleString("en-US")}`;  // "BDT 4,500"
-const num = (n) => Number(n || 0).toLocaleString("en-US");
-const dash = (n) => (Number(n || 0) === 0 ? "-" : num(n));
+// Money: "1,25,600.00" would be Indian grouping; reports use the
+// international "125,600.00" that Excel and banks print.
+// Formatters are built ONCE: creating an Intl formatter per row made a
+// large report (tens of thousands of rows) several times slower.
+const MONEY_FMT = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const COUNT_FMT = new Intl.NumberFormat("en-US");
+const DHAKA_FMT = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit", month: "numeric", year: "numeric",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  timeZone: "Asia/Dhaka",
+});
 
-const SHORT_MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
+const money = (n) => MONEY_FMT.format(Number(n || 0));
+const moneyOrDash = (n) => (Number(n || 0) === 0 ? "-" : money(n));
+const bdt = (n) => `BDT ${money(n)}`;
+const count = (n) => COUNT_FMT.format(Number(n || 0));
+// "1 member" / "2 members"
+const plural = (n, word) => `${count(n)} ${word}${Number(n) === 1 ? "" : "s"}`;
 
-// Fixed 3-letter months: newer ICU prints "Sept", which wraps in narrow columns.
-const fmtDate = (d) => {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", {
-      day: "2-digit",
-      month: "numeric",
-      year: "numeric",
-      timeZone: "Asia/Dhaka",
-    })
+// Dhaka date parts, independent of the server timezone.
+const dhakaParts = (d) =>
+  Object.fromEntries(
+    DHAKA_FMT
       .formatToParts(new Date(d))
       .filter((x) => x.type !== "literal")
       .map((x) => [x.type, x.value]),
   );
+
+// "12 Dec 2026" (fixed 3-letter months: newer ICU prints "Sept").
+const fmtDate = (d) => {
+  const p = dhakaParts(d);
   return `${p.day} ${SHORT_MONTHS[Number(p.month) - 1]} ${p.year}`;
 };
+// "12 Dec 2026, 19:56"
+const fmtDateTime = (d) => {
+  const p = dhakaParts(d);
+  return `${fmtDate(d)}, ${p.hour}:${p.minute}`;
+};
 
-const fmtDateLong = (d) =>
-  new Date(d).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "Asia/Dhaka",
-  });
+// "+8801712345678" → "01712345678", the way phone numbers are written in Bangladesh.
+const phoneText = (phone) => {
+  const s = String(phone ?? "");
+  return /^\+8801\d{9}$/.test(s) ? `0${s.slice(4)}` : s || "-";
+};
 
-const fmtDateTime = (d) =>
-  new Date(d).toLocaleString("en-GB", { timeZone: "Asia/Dhaka" });
+// Plots without a unit word: "BB-10 (size 10), C-4 (size 6.5)".
+const plotText = (plots = [], separator = ", ") =>
+  Array.isArray(plots) && plots.length > 0
+    ? plots.map((p) => `${p.plotNo} (size ${p.plotSize})`).join(separator)
+    : "-";
 
-const methodLabel = (gateway) =>
-  gateway === "manual" ? "Manual" : "Online (SSLCommerz)";
+// Amount in words, Bangladeshi style (lakh / crore), as printed on money
+// receipts: 125600.50 → "Taka One Lakh Twenty Five Thousand Six Hundred
+// and Fifty Paisa Only".
+const ONES = [
+  "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+  "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen",
+  "Eighteen", "Nineteen",
+];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+const belowHundred = (n) =>
+  n < 20 ? ONES[n] : `${TENS[Math.floor(n / 10)]}${n % 10 ? ` ${ONES[n % 10]}` : ""}`;
+const wholeInWords = (n) => {
+  if (n === 0) return "Zero";
+  const parts = [];
+  const crore = Math.floor(n / 10000000);
+  const lakh = Math.floor((n % 10000000) / 100000);
+  const thousand = Math.floor((n % 100000) / 1000);
+  const hundred = Math.floor((n % 1000) / 100);
+  const rest = n % 100;
+  if (crore) parts.push(`${wholeInWords(crore)} Crore`);
+  if (lakh) parts.push(`${belowHundred(lakh)} Lakh`);
+  if (thousand) parts.push(`${belowHundred(thousand)} Thousand`);
+  if (hundred) parts.push(`${ONES[hundred]} Hundred`);
+  if (rest) parts.push(belowHundred(rest));
+  return parts.join(" ");
+};
+const amountInWords = (amount) => {
+  const paisaTotal = Math.round(Number(amount || 0) * 100);
+  const taka = Math.floor(paisaTotal / 100);
+  const paisa = paisaTotal % 100;
+  return `Taka ${wholeInWords(taka)}${paisa ? ` and ${belowHundred(paisa)} Paisa` : ""} Only`;
+};
 
-// ── Document plumbing ─────────────────────────────────────────────────────────
+// "TrxID 8N7A6D5E4F" / "Receipt Book No 0001" / "" — the member's own reference.
+const referenceText = (p) => {
+  const ref = paymentReference(p);
+  return ref ? `${ref.label} ${ref.value}` : "";
+};
+
+// ── Page geometry ─────────────────────────────────────────────────────────────
+
+const contentWidth = (doc) => doc.page.width - MARGIN * 2;
+const pageBottom = (doc) => doc.page.height - FOOTER_SPACE - 10;
+const CONTINUED_TOP = MARGIN + 18; // page 2+: room for the running header
 
 const pdfToBuffer = (doc) =>
   new Promise((resolve, reject) => {
@@ -102,869 +145,891 @@ const pdfToBuffer = (doc) =>
     doc.on("error", (err) => reject(err));
   });
 
-const createDoc = () =>
+const createDoc = ({ landscape = false } = {}) =>
   new PDFDocument({
-    size: A4,
-    margins: { top: MARGIN, bottom: 50, left: MARGIN, right: MARGIN },
+    size: "A4",
+    layout: landscape ? "landscape" : "portrait",
+    margins: { top: MARGIN, bottom: FOOTER_SPACE, left: MARGIN, right: MARGIN },
     bufferPages: true,
   });
 
-const rule = (doc, y, color = GRAY_LINE, width = 0.5) => {
-  doc
-    .moveTo(MARGIN, y)
-    .lineTo(MARGIN + COL_WIDTH, y)
-    .lineWidth(width)
-    .strokeColor(color)
-    .stroke();
+const newPage = (doc) => {
+  doc.addPage();
+  doc.y = CONTINUED_TOP;
 };
 
 const ensureSpace = (doc, needed) => {
-  if (doc.y + needed > PAGE_BOTTOM) {
-    doc.addPage();
-    doc.y = MARGIN;
+  if (doc.y + needed > pageBottom(doc)) {
+    newPage(doc);
     return true;
   }
   return false;
 };
 
-// ── Building blocks ───────────────────────────────────────────────────────────
-
-const drawHeader = (doc, title, subtitle) => {
+const hline = (doc, y, { color = GRAY_LINE, width = 0.5, x1 = MARGIN, x2 } = {}) => {
   doc
-    .font("Helvetica-Bold")
-    .fontSize(10)
-    .fillColor(BLACK)
-    .text(SOCIETY.toUpperCase(), MARGIN, MARGIN, {
-      width: COL_WIDTH,
-      align: "center",
-      characterSpacing: 0.5,
-      lineBreak: false,
-    });
-
-  doc
-    .font("Helvetica-Bold")
-    .fontSize(18)
-    .text(title, MARGIN, MARGIN + 20, {
-      width: COL_WIDTH,
-      align: "center",
-      lineBreak: false,
-    });
-
-  if (subtitle) {
-    doc
-      .font("Helvetica")
-      .fontSize(9)
-      .fillColor(GRAY_TEXT)
-      .text(subtitle, MARGIN, MARGIN + 46, {
-        width: COL_WIDTH,
-        align: "center",
-        lineBreak: false,
-      });
-  }
-
-  rule(doc, MARGIN + 64, BLACK, 1);
-  doc.y = MARGIN + 78;
+    .moveTo(x1, y)
+    .lineTo(x2 ?? MARGIN + contentWidth(doc), y)
+    .lineWidth(width)
+    .strokeColor(color)
+    .stroke();
 };
 
-const drawFooter = (doc) => {
+// ── Building blocks ───────────────────────────────────────────────────────────
+
+// Left: society + title (+ optional line under the title).
+// Right: document facts, label/value pairs, right-aligned.
+const drawHeader = (doc, { title, subtitle, facts = [] }) => {
+  const width = contentWidth(doc);
+  const top = MARGIN;
+
+  doc.font("Helvetica-Bold").fontSize(9).fillColor(BLACK)
+    .text(SOCIETY.toUpperCase(), MARGIN, top, { characterSpacing: 0.4, lineBreak: false });
+  doc.font("Helvetica-Bold").fontSize(17)
+    .text(title, MARGIN, top + 15, { lineBreak: false });
+  let leftBottom = top + 36;
+  if (subtitle) {
+    doc.font("Helvetica").fontSize(9).fillColor(GRAY_TEXT)
+      .text(subtitle, MARGIN, top + 38, { lineBreak: false });
+    leftBottom = top + 50;
+  }
+
+  const factsWidth = 230;
+  const labelWidth = 90;
+  const fx = MARGIN + width - factsWidth;
+  let fy = top + 2;
+  for (const [label, value] of facts) {
+    doc.font("Helvetica").fontSize(8.5).fillColor(GRAY_TEXT)
+      .text(label, fx, fy, { width: labelWidth, lineBreak: false });
+    doc.font("Helvetica-Bold").fontSize(8.5).fillColor(BLACK)
+      .text(String(value ?? "-"), fx + labelWidth, fy, {
+        width: factsWidth - labelWidth, align: "right", lineBreak: false,
+      });
+    fy += 13;
+  }
+
+  const bottom = Math.max(leftBottom, fy) + 8;
+  hline(doc, bottom, { color: BLACK, width: 1.2 });
+  doc.y = bottom + 14;
+};
+
+// Every page: footer. Page 2+: small running header.
+const drawPageFrames = (doc, title) => {
   const range = doc.bufferedPageRange();
+  const generated = fmtDateTime(new Date());
 
   for (let i = 0; i < range.count; i++) {
     doc.switchToPage(range.start + i);
     // Writing below the bottom margin makes PDFKit add a blank page.
     doc.page.margins.bottom = 0;
+    const width = contentWidth(doc);
 
-    const y = A4[1] - 36;
-    rule(doc, y - 8, GRAY_LINE, 0.5);
-    doc
-      .font("Helvetica")
-      .fontSize(8)
-      .fillColor(GRAY_TEXT)
-      .text(
-        `${SOCIETY}  |  Generated ${fmtDateTime(new Date())}  |  Page ${i + 1} of ${range.count}`,
-        MARGIN,
-        y,
-        { width: COL_WIDTH, align: "center", lineBreak: false },
-      );
+    if (i > 0) {
+      doc.font("Helvetica").fontSize(7.5).fillColor(GRAY_TEXT)
+        .text(`${SOCIETY}  -  ${title}`, MARGIN, MARGIN - 14, { width, lineBreak: false });
+    }
+
+    const y = doc.page.height - 32;
+    hline(doc, y - 7);
+    doc.font("Helvetica").fontSize(7.5).fillColor(GRAY_TEXT)
+      .text(`${SOCIETY}  |  Generated ${generated}`, MARGIN, y, { width, lineBreak: false })
+      .text(`Page ${i + 1} of ${range.count}`, MARGIN, y, { width, align: "right", lineBreak: false });
   }
 };
 
-const drawSection = (doc, title) => {
-  ensureSpace(doc, 50);
-  const y = doc.y + 14;
-
-  doc
-    .font("Helvetica-Bold")
-    .fontSize(9)
-    .fillColor(BLACK)
-    .text(title.toUpperCase(), MARGIN, y, {
-      width: COL_WIDTH,
-      characterSpacing: 0.6,
-      lineBreak: false,
-    });
-
-  rule(doc, y + 14, BLACK, 0.8);
-  doc.y = y + 22;
+// Keeps a section title on the same page as the start of its content.
+const drawSection = (doc, title, { x = MARGIN, width } = {}) => {
+  const w = width ?? contentWidth(doc);
+  ensureSpace(doc, 110);
+  const y = doc.y + 6;
+  doc.font("Helvetica-Bold").fontSize(8.5).fillColor(BLACK)
+    .text(title.toUpperCase(), x, y, { width: w, characterSpacing: 0.5, lineBreak: false });
+  hline(doc, y + 13, { color: BLACK, width: 0.6, x1: x, x2: x + w });
+  doc.y = y + 20;
 };
 
-const drawKeyValues = (doc, rows) => {
+// Label / value rows inside a column. Returns the bottom y.
+const drawFieldList = (doc, rows, { x = MARGIN, width, labelWidth = 105, startY, alignValues } = {}) => {
+  const w = width ?? contentWidth(doc);
+  let y = startY ?? doc.y;
   for (const [label, value] of rows) {
-    ensureSpace(doc, 16);
-    const y = doc.y;
-
-    doc
-      .font("Helvetica")
-      .fontSize(9)
-      .fillColor(GRAY_TEXT)
-      .text(label, MARGIN, y, { width: 130, lineBreak: false });
-
-    doc
-      .fillColor(BLACK)
-      .text(String(value ?? "-"), MARGIN + 140, y, { width: COL_WIDTH - 140 });
-
-    doc.y = Math.max(doc.y, y + 15);
+    doc.font("Helvetica").fontSize(9).fillColor(GRAY_TEXT)
+      .text(label, x, y, { width: labelWidth - 6, lineBreak: false });
+    doc.font("Helvetica").fontSize(9).fillColor(BLACK);
+    const text = String(value ?? "-");
+    const h = doc.heightOfString(text, { width: w - labelWidth });
+    doc.text(text, x + labelWidth, y, { width: w - labelWidth, align: alignValues || "left" });
+    y += Math.max(h, 11) + 5;
   }
+  return y;
 };
 
-// Label on the left, amount on the right, hairline between rows.
-const drawAmountList = (doc, rows) => {
+// Two side-by-side blocks (e.g. RECEIVED FROM | PAYMENT DETAILS).
+const drawTwoBlocks = (doc, left, right) => {
+  const width = contentWidth(doc);
+  const gap = 24;
+  const colW = (width - gap) / 2;
+  ensureSpace(doc, 110);
+  const top = doc.y;
+
+  const block = (b, x) => {
+    doc.y = top;
+    drawSection(doc, b.title, { x, width: colW });
+    return drawFieldList(doc, b.rows, {
+      x, width: colW, labelWidth: b.labelWidth ?? 100, alignValues: b.alignValues,
+    });
+  };
+  const bottom = Math.max(block(left, MARGIN), block(right, MARGIN + colW + gap));
+  doc.y = bottom + 6;
+};
+
+// Summary lines: { label, value, level?: 1 (indented), total?: true }.
+const drawSummary = (doc, rows, { width } = {}) => {
+  const w = width ?? Math.min(contentWidth(doc), 360);
   for (const row of rows) {
     ensureSpace(doc, 20);
     const y = doc.y;
-
-    doc
-      .font(row.bold ? "Helvetica-Bold" : "Helvetica")
-      .fontSize(9)
-      .fillColor(BLACK)
-      .text(row.label, MARGIN, y + 5, {
-        width: COL_WIDTH - 150,
-        lineBreak: false,
-      })
-      .text(String(row.value), MARGIN + COL_WIDTH - 150, y + 5, {
-        width: 150,
-        align: "right",
-        lineBreak: false,
-      });
-
-    rule(doc, y + 19);
-    doc.y = y + 20;
+    if (row.total) hline(doc, y, { color: BLACK, width: 0.6, x2: MARGIN + w });
+    const indent = row.level ? 14 : 0;
+    doc.font(row.total ? "Helvetica-Bold" : "Helvetica").fontSize(9)
+      .fillColor(row.level ? GRAY_TEXT : BLACK)
+      .text(row.label, MARGIN + indent, y + 5, { width: w - 130 - indent, lineBreak: false });
+    doc.fillColor(BLACK)
+      .text(String(row.value), MARGIN + w - 130, y + 5, { width: 130, align: "right", lineBreak: false });
+    doc.y = y + 18;
   }
+  doc.y += 10;
 };
 
-const drawNote = (doc, text) => {
-  ensureSpace(doc, 30);
-  doc
-    .font("Helvetica")
-    .fontSize(8)
-    .fillColor(GRAY_TEXT)
-    .text(text, MARGIN, doc.y + 6, { width: COL_WIDTH });
-  doc.y += 6;
-};
-
-const drawTableHeader = (doc, columns, positions, tableWidth) => {
-  const y = doc.y;
-  const h = 22;
-
-  doc.rect(MARGIN, y, tableWidth, h).fill(GRAY_BG);
-
-  columns.forEach((col, i) => {
-    doc
-      .font("Helvetica-Bold")
-      .fontSize(8)
-      .fillColor(BLACK)
-      .text(col.label, positions[i] + 4, y + 7, {
-        width: col.width - 8,
-        align: col.align || "left",
-        lineBreak: false,
-      });
+const drawNotes = (doc, lines) => {
+  const list = lines.filter(Boolean);
+  if (list.length === 0) return;
+  const width = contentWidth(doc);
+  doc.font("Helvetica").fontSize(8);
+  const needed = list.reduce((s, l) => s + doc.heightOfString(l, { width: width - 14 }) + 3, 20);
+  ensureSpace(doc, needed);
+  let y = doc.y + 8;
+  doc.font("Helvetica-Bold").fontSize(8).fillColor(BLACK).text("Notes", MARGIN, y, { lineBreak: false });
+  y += 12;
+  list.forEach((line, i) => {
+    doc.font("Helvetica").fontSize(8).fillColor(GRAY_TEXT)
+      .text(`${i + 1}.`, MARGIN, y, { width: 14, lineBreak: false })
+      .text(line, MARGIN + 14, y, { width: width - 14 });
+    y = doc.y + 3;
   });
+  doc.y = y;
+};
 
-  doc
-    .moveTo(MARGIN, y + h)
-    .lineTo(MARGIN + tableWidth, y + h)
-    .lineWidth(0.8)
-    .strokeColor(BLACK)
-    .stroke();
+const drawEmpty = (doc, text) => {
+  ensureSpace(doc, 30);
+  doc.font("Helvetica").fontSize(9).fillColor(GRAY_TEXT)
+    .text(text, MARGIN, doc.y + 4, { width: contentWidth(doc) });
+  doc.y += 14;
+};
 
+// ── Table ─────────────────────────────────────────────────────────────────────
+// columns: [{ label, width, align? }]  — widths are scaled to the page width.
+// rows: [{ cells: [...], note?, bold?, total? }]
+
+const CELL_PAD_X = 5;
+const CELL_PAD_Y = 6;
+
+const layoutColumns = (doc, columns) => {
+  const sum = columns.reduce((s, c) => s + c.width, 0);
+  const scale = contentWidth(doc) / sum;
+  let x = MARGIN;
+  return columns.map((c) => {
+    const col = { ...c, x, width: c.width * scale };
+    x += col.width;
+    return col;
+  });
+};
+
+const drawTableHeader = (doc, cols) => {
+  doc.font("Helvetica-Bold").fontSize(7.5);
+  const h =
+    Math.max(...cols.map((c) => doc.heightOfString(c.label, { width: c.width - CELL_PAD_X * 2 }))) +
+    CELL_PAD_Y * 2;
+  const y = doc.y;
+  doc.rect(MARGIN, y, contentWidth(doc), h).fill(GRAY_BG);
+  for (const c of cols) {
+    doc.font("Helvetica-Bold").fontSize(7.5).fillColor(BLACK)
+      .text(c.label, c.x + CELL_PAD_X, y + CELL_PAD_Y, {
+        width: c.width - CELL_PAD_X * 2, align: c.align || "left",
+      });
+  }
+  hline(doc, y + h, { color: BLACK, width: 0.6 });
   doc.y = y + h;
 };
 
-// rows: [{ cells: [...], bold?, shade?, note? }]
 const drawTable = (doc, columns, rows) => {
-  let x = MARGIN;
-  const positions = columns.map((col) => {
-    const pos = x;
-    x += col.width;
-    return pos;
-  });
-  const tableWidth = x - MARGIN;
-
-  ensureSpace(doc, 60);
-  drawTableHeader(doc, columns, positions, tableWidth);
+  const cols = layoutColumns(doc, columns);
+  const width = contentWidth(doc);
+  ensureSpace(doc, 70);
+  drawTableHeader(doc, cols);
 
   for (const row of rows) {
-    doc.font(row.bold ? "Helvetica-Bold" : "Helvetica").fontSize(9);
-
-    const cellHeights = row.cells.map((cell, i) =>
-      doc.heightOfString(String(cell ?? ""), { width: columns[i].width - 8 }),
+    const font = row.bold || row.total ? "Helvetica-Bold" : "Helvetica";
+    doc.font(font).fontSize(8.5);
+    const cellH = Math.max(
+      ...row.cells.map((cell, i) =>
+        doc.heightOfString(String(cell ?? ""), { width: cols[i].width - CELL_PAD_X * 2 }),
+      ),
+      10,
     );
-    const mainHeight = Math.max(...cellHeights, 10);
-
-    let noteHeight = 0;
+    let noteH = 0;
     if (row.note) {
-      doc.font("Helvetica").fontSize(8);
-      noteHeight = doc.heightOfString(row.note, { width: tableWidth - 8 }) + 2;
+      doc.font("Helvetica").fontSize(7.5);
+      noteH = doc.heightOfString(row.note, { width: width - CELL_PAD_X * 2 }) + 3;
     }
+    const rowH = cellH + noteH + CELL_PAD_Y * 2;
 
-    const rowHeight = mainHeight + 12 + noteHeight;
-
-    if (doc.y + rowHeight > PAGE_BOTTOM) {
-      doc.addPage();
-      doc.y = MARGIN;
-      drawTableHeader(doc, columns, positions, tableWidth);
+    if (doc.y + rowH > pageBottom(doc)) {
+      newPage(doc);
+      drawTableHeader(doc, cols);
     }
-
     const y = doc.y;
 
-    if (row.shade) doc.rect(MARGIN, y, tableWidth, rowHeight).fill(GRAY_BG);
+    if (row.total) hline(doc, y, { color: BLACK, width: 0.8 });
 
     row.cells.forEach((cell, i) => {
-      doc
-        .font(row.bold ? "Helvetica-Bold" : "Helvetica")
-        .fontSize(9)
-        .fillColor(BLACK)
-        .text(String(cell ?? ""), positions[i] + 4, y + 6, {
-          width: columns[i].width - 8,
-          align: columns[i].align || "left",
+      doc.font(font).fontSize(8.5).fillColor(BLACK)
+        .text(String(cell ?? ""), cols[i].x + CELL_PAD_X, y + CELL_PAD_Y, {
+          width: cols[i].width - CELL_PAD_X * 2, align: cols[i].align || "left",
         });
     });
 
     if (row.note) {
-      doc
-        .font("Helvetica")
-        .fontSize(8)
-        .fillColor(GRAY_TEXT)
-        .text(row.note, MARGIN + 4, y + 6 + mainHeight + 2, {
-          width: tableWidth - 8,
+      doc.font("Helvetica").fontSize(7.5).fillColor(GRAY_TEXT)
+        .text(row.note, MARGIN + CELL_PAD_X, y + CELL_PAD_Y + cellH + 3, {
+          width: width - CELL_PAD_X * 2,
         });
     }
 
-    rule(doc, y + rowHeight);
-    doc.y = y + rowHeight;
+    if (row.total) {
+      // Accounting style: double line under the total.
+      hline(doc, y + rowH, { color: BLACK, width: 0.6 });
+      hline(doc, y + rowH + 2, { color: BLACK, width: 0.6 });
+      doc.y = y + rowH + 6;
+    } else {
+      hline(doc, y + rowH);
+      doc.y = y + rowH;
+    }
   }
+  doc.y += 4;
 };
 
 const describeItem = (item) =>
-  item.type === "extra" && item.purpose
-    ? `${item.description} — ${item.purpose}`
-    : item.description;
+  item.type === "extra" && item.purpose ? `${item.description} - ${item.purpose}` : item.description;
 
-// ─── drawReceipt ──────────────────────────────────────────────────────────────
+// ─── Receipt ──────────────────────────────────────────────────────────────────
 
 export const drawReceipt = async ({ payment, member, lineItems }) => {
   const doc = createDoc();
   const bufferPromise = pdfToBuffer(doc);
 
-  drawHeader(doc, "Official Receipt", `Receipt No: ${payment.receiptNumber}`);
-
-  drawSection(doc, "Member");
-  drawKeyValues(doc, [
-    ["Name", member.name],
-    ["Membership No", member.membershipNo],
-    ["Plot(s)", member.plotsLabel || "-"],
-  ]);
-
-  drawSection(doc, "Payment");
-  drawKeyValues(doc, [
-    ["Receipt No", payment.receiptNumber],
-    ["Transaction ID", payment.transactionId],
-    ["Payment Date", fmtDateLong(payment.paidAt)],
-    ["Method", methodLabel(payment.gateway)],
-  ]);
-
-  drawSection(doc, "Payment Breakdown");
-
-  const rows = lineItems.map((item) => ({
-    cells: [describeItem(item), fmt(item.amount)],
-  }));
-  rows.push({
-    cells: ["Total Paid", fmt(payment.amount)],
-    bold: true,
-    shade: true,
+  drawHeader(doc, {
+    title: "Payment Receipt",
+    facts: [
+      ["Receipt No", payment.receiptNumber],
+      ["Receipt Date", fmtDate(payment.paidAt)],
+    ],
   });
 
+  // Offline money reaches the society before the office accepts it:
+  // "Paid On" is when it was sent or handed over.
+  const reference = paymentReference(payment);
+  const sentOn =
+    payment.gateway === "manual" && payment.receivedAt ? fmtDate(payment.receivedAt) : null;
+  const paidOn = sentOn && sentOn !== fmtDate(payment.paidAt) ? sentOn : null;
+
+  drawTwoBlocks(
+    doc,
+    {
+      title: "Received From",
+      rows: [
+        ["Name", member.name],
+        ["Membership No", member.membershipNo],
+        ["Plot", plotText(member.plots)],
+      ],
+    },
+    {
+      title: "Payment Details",
+      rows: [
+        ["Paid By", paymentMethodText(payment)],
+        ...(reference ? [[reference.label, reference.value]] : []),
+        ...(paidOn ? [["Paid On", paidOn]] : []),
+      ],
+    },
+  );
+
+  drawSection(doc, "Payment For");
   drawTable(
     doc,
     [
-      { label: "DESCRIPTION", width: 345 },
-      { label: "AMOUNT", width: 150, align: "right" },
+      { label: "DESCRIPTION", width: 380 },
+      { label: "AMOUNT (BDT)", width: 115, align: "right" },
     ],
-    rows,
+    [
+      ...lineItems.map((item) => ({ cells: [describeItem(item), money(item.amount)] })),
+      { cells: ["Total Received", money(payment.amount)], total: true },
+    ],
   );
 
-  // Signature block
-  ensureSpace(doc, 100);
-  const sigY = doc.y + 56;
+  ensureSpace(doc, 60);
+  doc.y += 4;
+  drawFieldList(doc, [["Amount in words", amountInWords(payment.amount)]], { labelWidth: 105 });
 
-  doc.lineWidth(0.5).strokeColor(BLACK);
-  doc
-    .moveTo(MARGIN, sigY)
-    .lineTo(MARGIN + 150, sigY)
-    .stroke();
-  doc
-    .moveTo(A4[0] - MARGIN - 150, sigY)
-    .lineTo(A4[0] - MARGIN, sigY)
-    .stroke();
+  drawNotes(doc, [
+    "This is a computer-generated receipt. No signature is needed.",
+    "Please keep this receipt for your records.",
+  ]);
 
-  doc
-    .font("Helvetica")
-    .fontSize(8)
-    .fillColor(GRAY_TEXT)
-    .text("Authorised Signature", MARGIN, sigY + 5, { lineBreak: false })
-    .text("Member Signature", A4[0] - MARGIN - 150, sigY + 5, {
-      lineBreak: false,
-    });
-
-  doc
-    .fontSize(8)
-    .text(
-      "This is a computer-generated receipt and is valid without a physical signature.",
-      MARGIN,
-      sigY + 34,
-      { width: COL_WIDTH, align: "center" },
-    );
-
-  drawFooter(doc);
+  drawPageFrames(doc, "Payment Receipt");
   doc.end();
   return bufferPromise;
 };
 
-// ─── drawMemberReport ─────────────────────────────────────────────────────────
+// ─── Member: Payment History ──────────────────────────────────────────────────
+// Kept deliberately simple for members: what was paid, when, how, and for
+// what. The split into dues / credit lives in the "For" text, not in columns.
 
-export const drawMemberReport = async ({
-  member,
-  payments,
-  summary,
-  currentDueBreakdown,
-}) => {
+const monthKey = (i) => i.year * 12 + i.month;
+
+// "Sep 2026 to Nov 2026 (3 months), Gate repair, 500.00 added to credit"
+const forText = (p) => {
+  const items = Array.isArray(p.breakdown) ? p.breakdown : [];
+  if (items.length === 0) return p.covers || "-";
+
+  const months = items
+    .filter((i) => i.type === "monthly")
+    .sort((a, b) => monthKey(a) - monthKey(b));
+  const label = (i) => `${SHORT_MONTHS[i.month - 1]} ${i.year}`;
+  const consecutive = months.every((m, k) => k === 0 || monthKey(m) === monthKey(months[k - 1]) + 1);
+
+  const parts = [];
+  if (months.length > 2 && consecutive) {
+    parts.push(`${label(months[0])} to ${label(months.at(-1))} (${months.length} months)`);
+  } else if (months.length > 0) {
+    parts.push(months.map(label).join(", "));
+  }
+  parts.push(...items.filter((i) => i.type === "extra").map((i) => i.description));
+  if (p.advanceAmount > 0) parts.push(`Advance: ${money(p.advanceAmount)} added to credit`);
+  return parts.join(", ");
+};
+
+export const drawMemberReport = async ({ member, payments, summary, currentDueBreakdown }) => {
   const doc = createDoc();
   const bufferPromise = pdfToBuffer(doc);
+  const title = "Payment History";
 
-  drawHeader(
-    doc,
-    "Payment History Statement",
-    `${fmtDateLong(summary.periodStart)} to ${fmtDateLong(summary.periodEnd)}`,
-  );
-
-  drawSection(doc, "Member");
-  drawKeyValues(doc, [
-    ["Name", member.name],
-    ["Membership No", member.membershipNo],
-    ["Plot(s)", member.plotsLabel || "-"],
-  ]);
-
-  drawSection(doc, "Summary for the period");
-  drawAmountList(doc, [
-    { label: "Payments received", value: fmt(summary.totalPaid), bold: true },
-    { label: "   Applied to monthly dues", value: fmt(summary.totalMonthly) },
-    { label: "   Applied to extra charges", value: fmt(summary.totalExtra) },
-    { label: "   Added to advance credit", value: fmt(summary.totalAdvance) },
-    { label: "Number of payments", value: String(summary.paymentCount) },
-  ]);
+  drawHeader(doc, {
+    title,
+    facts: [
+      ["Membership No", member.membershipNo],
+      ["From", fmtDate(summary.periodStart)],
+      ["To", fmtDate(summary.periodEnd)],
+    ],
+  });
 
   const due = currentDueBreakdown || {};
-  drawSection(doc, "Account position at export date");
-  drawAmountList(doc, [
-    { label: "Monthly dues outstanding", value: fmt(due.totalMonthlyDue) },
-    { label: "Extra charges outstanding", value: fmt(due.totalExtraDue) },
-    { label: "Total outstanding", value: fmt(due.totalDue), bold: true },
-    { label: "Advance credit balance", value: fmt(summary.creditBalance) },
-  ]);
+  drawTwoBlocks(
+    doc,
+    {
+      title: "Member",
+      rows: [
+        ["Name", member.name],
+        ["Membership No", member.membershipNo],
+        ["Plot", plotText(member.plots)],
+      ],
+      labelWidth: 90,
+    },
+    {
+      title: "Your Account Today",
+      rows: [
+        ["Amount due", bdt(due.totalDue)],
+        ["Credit balance", bdt(summary.creditBalance)],
+      ],
+      labelWidth: 90,
+      alignValues: "right",
+    },
+  );
+
+  // The "Amount due" above must be explained on the same page: a member
+  // should never have to call the office to learn what a number is for.
+  const unpaidMonthly = due.unpaidMonthlyCharges || [];
+  const unpaidExtra = due.unpaidExtraCharges || [];
+  if (unpaidMonthly.length + unpaidExtra.length > 0) {
+    drawSection(doc, "What You Owe Now");
+    drawTable(
+      doc,
+      [
+        { label: "DESCRIPTION", width: 250 },
+        { label: "ADDED ON", width: 85 },
+        { label: "PAY BY", width: 80 },
+        { label: "AMOUNT (BDT)", width: 80, align: "right" },
+      ],
+      [
+        ...unpaidMonthly.map((c) => ({
+          cells: [
+            `Monthly fee — ${MONTH_NAMES[c.month]} ${c.year}`,
+            fmtDate(c.createdAt ?? Date.UTC(c.year, c.month - 1, 1)),
+            "-",
+            money(c.amount),
+          ],
+        })),
+        ...unpaidExtra.map((c) => ({
+          cells: [
+            c.purpose ? `${c.label} - ${c.purpose}` : c.label,
+            c.createdAt ? fmtDate(c.createdAt) : "-",
+            c.dueDate ? fmtDate(c.dueDate) : "-",
+            money(c.amount),
+          ],
+        })),
+        { cells: ["Total due", "", "", money(due.totalDue)], total: true },
+      ],
+    );
+  }
 
   drawSection(doc, "Payments");
-
   if (payments.length === 0) {
-    doc
-      .font("Helvetica")
-      .fontSize(9)
-      .fillColor(GRAY_TEXT)
-      .text("No completed payments in this period.", MARGIN, doc.y + 4, {
-        width: COL_WIDTH,
-      });
-    doc.y += 24;
+    drawEmpty(doc, "No payments in this period.");
   } else {
-    const columns = [
-      { label: "DATE", width: 65 },
-      { label: "RECEIPT NO", width: 100 },
-      { label: "RECEIVED", width: 80, align: "right" },
-      { label: "MONTHLY", width: 80, align: "right" },
-      { label: "EXTRA", width: 80, align: "right" },
-      { label: "TO CREDIT", width: 90, align: "right" },
-    ];
-
-    const rows = payments.map((p) => ({
-      cells: [
-        fmtDate(p.paidAt),
-        p.receiptNumber || "-",
-        fmt(p.amount),
-        fmt(p.monthlyApplied),
-        fmt(p.extraApplied),
-        fmt(p.advanceAmount),
+    drawTable(
+      doc,
+      [
+        { label: "DATE", width: 64 },
+        { label: "RECEIPT NO", width: 96 },
+        { label: "PAID BY", width: 66 },
+        { label: "FOR", width: 194 },
+        { label: "AMOUNT (BDT)", width: 75, align: "right" },
       ],
-      note: p.covers ? `Covers: ${p.covers}` : undefined,
-    }));
-
-    rows.push({
-      cells: [
-        "",
-        "Total",
-        fmt(summary.totalPaid),
-        fmt(summary.totalMonthly),
-        fmt(summary.totalExtra),
-        fmt(summary.totalAdvance),
+      [
+        ...payments.map((p) => ({
+          cells: [fmtDate(p.paidAt), p.receiptNumber || "-", paymentChannelShort(p), forText(p), money(p.amount)],
+          note: referenceText(p) || undefined,
+        })),
+        {
+          cells: [
+            "Total", "", "",
+            plural(summary.paymentCount, "payment"),
+            money(summary.totalPaid),
+          ],
+          total: true,
+        },
       ],
-      bold: true,
-      shade: true,
-    });
-
-    drawTable(doc, columns, rows);
+    );
   }
 
   const creditItems = summary.creditAppliedItems || [];
   if (creditItems.length > 0) {
-    drawSection(doc, "Monthly dues paid from existing credit");
-
-    const rows = creditItems.map((item) => ({
-      cells: [
-        fmtDate(item.date),
-        item.month ? `${MONTH_NAMES[item.month]} ${item.year}` : "-",
-        fmt(item.amount),
-      ],
-    }));
-    rows.push({
-      cells: ["", "Total credit applied", fmt(summary.creditAppliedTotal)],
-      bold: true,
-      shade: true,
-    });
-
+    drawSection(doc, "Monthly Dues Paid from Your Credit");
     drawTable(
       doc,
       [
         { label: "DATE", width: 90 },
-        { label: "MONTH", width: 245 },
-        { label: "CREDIT APPLIED", width: 160, align: "right" },
+        { label: "MONTH", width: 280 },
+        { label: "AMOUNT (BDT)", width: 125, align: "right" },
       ],
-      rows,
+      [
+        ...creditItems.map((item) => ({
+          cells: [
+            fmtDate(item.date),
+            item.month ? `${MONTH_NAMES[item.month]} ${item.year}` : "-",
+            money(item.amount),
+          ],
+        })),
+        { cells: ["Total", "", money(summary.creditAppliedTotal)], total: true },
+      ],
     );
   }
 
-  drawNote(
-    doc,
-    "Payments received = monthly dues + extra charges + advance credit. " +
-      "Credit applied to a month uses money received earlier; it is not new cash.",
-  );
+  drawNotes(doc, [
+    "Amounts are in BDT.",
+    "\"What You Owe Now\" is your account on the day this file was made, whatever period you chose.",
+    "Credit is money you paid in advance. It is used automatically when your next monthly fee is added.",
+    due.totalDue > 0 && summary.creditBalance > 0
+      ? `Your credit of ${bdt(summary.creditBalance)} is used first when you pay your dues.`
+      : null,
+    creditItems.length > 0
+      ? "Dues paid from credit are not new payments. That money is already counted in the payment where you added it."
+      : null,
+  ]);
 
-  drawFooter(doc);
+  drawPageFrames(doc, title);
   doc.end();
   return bufferPromise;
 };
 
-// ─── drawAdminReport ──────────────────────────────────────────────────────────
+// ─── Admin: Collection Report ─────────────────────────────────────────────────
 
-// ─── Collection & Payments ────────────────────────────────────────────────────
-
-export const drawAdminReport = async ({ payments, summary }) => {
-  const doc = createDoc();
+export const drawAdminReport = async ({ payments, summary, byChannel = [] }) => {
+  const doc = createDoc({ landscape: true });
   const bufferPromise = pdfToBuffer(doc);
+  const title = "Collection Report";
 
-  drawHeader(
-    doc,
-    "Collection & Payments",
-    `${fmtDateLong(summary.periodStart)} to ${fmtDateLong(summary.periodEnd)}`,
-  );
+  drawHeader(doc, {
+    title,
+    facts: [
+      ["From", fmtDate(summary.periodStart)],
+      ["To", fmtDate(summary.periodEnd)],
+    ],
+  });
 
-  drawSection(doc, "Summary for the period");
-  drawAmountList(doc, [
-    {
-      label: "Total collected (cash received)",
-      value: fmt(summary.totalCollection),
-      bold: true,
-    },
-    { label: "   Monthly dues", value: fmt(summary.totalMonthly) },
-    { label: "   Extra charges", value: fmt(summary.totalExtra) },
-    { label: "   Added to advance credit", value: fmt(summary.totalAdvance) },
-    { label: "Number of payments", value: String(summary.totalPayments) },
-    { label: "Members who paid", value: String(summary.membersWhoPaid) },
-  ]);
+  drawSection(doc, "Summary");
+  drawSummary(doc, [
+    { label: "Payments", value: count(summary.totalPayments) },
+    { label: "Members who made a payment", value: count(summary.membersWhoPaid) },
+  ], { width: 420 });
+  drawSummary(doc, [
+    { label: "For monthly dues", value: bdt(summary.totalMonthly), level: 1 },
+    { label: "For extra charges", value: bdt(summary.totalExtra), level: 1 },
+    { label: "Added to credit", value: bdt(summary.totalAdvance), level: 1 },
+    { label: "Total collected", value: bdt(summary.totalCollection), total: true },
+  ], { width: 420 });
+  if (summary.openingCredit?.total > 0) {
+    drawSummary(doc, [
+      {
+        label: `Opening credit carried over, not cash (${count(summary.openingCredit.members)} members)`,
+        value: bdt(summary.openingCredit.total),
+      },
+    ], { width: 420 });
+  }
+
+  // Reconciliation: match each line with the cash book, MFS/bank statement
+  // or the SSLCommerz settlement report.
+  if (byChannel.length > 0) {
+    drawSection(doc, "Collected by Payment Method");
+    drawTable(
+      doc,
+      [
+        { label: "PAYMENT METHOD", width: 520 },
+        { label: "PAYMENTS", width: 100, align: "right" },
+        { label: "AMOUNT (BDT)", width: 132, align: "right" },
+      ],
+      [
+        ...byChannel.map((c) => ({ cells: [c.label, count(c.count), money(c.amount)] })),
+        { cells: ["Total", count(summary.totalPayments), money(summary.totalCollection)], total: true },
+      ],
+    );
+  }
 
   drawSection(doc, "Payments");
-
   if (payments.length === 0) {
-    doc
-      .font("Helvetica")
-      .fontSize(9)
-      .fillColor(GRAY_TEXT)
-      .text("No completed payments in this period.", MARGIN, doc.y + 4, {
-        width: COL_WIDTH,
-      });
-    doc.y += 24;
+    drawEmpty(doc, "No payments in this period.");
   } else {
-    const rows = payments.map((p) => ({
-      cells: [
-        fmtDate(p.paidAt),
-        p.receiptNumber || "-",
-        `${p.member?.name || "-"} (${p.member?.membershipNo || "-"})`,
-        num(p.amount),
-        dash(p.monthlyApplied),
-        dash(p.extraApplied),
-        dash(p.advanceAmount),
-      ],
-    }));
-    rows.push({
-      cells: [
-        "",
-        "",
-        `Total (${payments.length} payments)`,
-        num(summary.totalCollection),
-        dash(summary.totalMonthly),
-        dash(summary.totalExtra),
-        dash(summary.totalAdvance),
-      ],
-      bold: true,
-      shade: true,
-    });
-
     drawTable(
       doc,
       [
         { label: "DATE", width: 62 },
-        { label: "RECEIPT NO", width: 90 },
-        { label: "MEMBER", width: 131 },
-        { label: "RECEIVED", width: 56, align: "right" },
-        { label: "MONTHLY", width: 56, align: "right" },
-        { label: "EXTRA", width: 50, align: "right" },
-        { label: "CREDIT", width: 50, align: "right" },
+        { label: "RECEIPT NO", width: 92 },
+        { label: "MEMBER", width: 150 },
+        { label: "PAID BY", width: 82 },
+        { label: "REFERENCE", width: 110 },
+        { label: "RECEIVED", width: 64, align: "right" },
+        { label: "MONTHLY DUES", width: 64, align: "right" },
+        { label: "EXTRA CHARGES", width: 64, align: "right" },
+        { label: "TO CREDIT", width: 64, align: "right" },
       ],
-      rows,
+      [
+        ...payments.map((p) => ({
+          cells: [
+            fmtDate(p.paidAt),
+            p.receiptNumber || "-",
+            `${p.member?.name || "-"} (${p.member?.membershipNo || "-"})`,
+            paymentChannelShort(p),
+            paymentReference(p)?.value || "-",
+            money(p.amount),
+            moneyOrDash(p.monthlyApplied),
+            moneyOrDash(p.extraApplied),
+            moneyOrDash(p.advanceAmount),
+          ],
+        })),
+        {
+          cells: [
+            "Total", "", plural(payments.length, "payment"), "", "",
+            money(summary.totalCollection),
+            moneyOrDash(summary.totalMonthly),
+            moneyOrDash(summary.totalExtra),
+            moneyOrDash(summary.totalAdvance),
+          ],
+          total: true,
+        },
+      ],
     );
   }
 
-  drawNote(
-    doc,
-    "Amounts in BDT. RECEIVED is cash received on the payment date, split into monthly dues, extra charges " +
-      "and CREDIT (advance added to the member's credit balance). Credit applied later to a monthly charge " +
-      "is not collected again. Transaction IDs are in the CSV export.",
-  );
+  drawNotes(doc, [
+    "Amounts are in BDT. Only money actually received in the period is counted.",
+    "Received = monthly dues + extra charges + money added to credit.",
+    "Dues later paid from a member's credit are not counted again.",
+    "Reference is the member's TrxID, bank slip number, office receipt book number, or the online transaction ID.",
+  ]);
 
-  drawFooter(doc);
+  drawPageFrames(doc, title);
   doc.end();
   return bufferPromise;
 };
 
-// ─── Member Directory ─────────────────────────────────────────────────────────
+// ─── Admin: Member Directory ──────────────────────────────────────────────────
 
-const STATUS_LABEL = {
-  active: "Active members",
-  removed: "Removed members",
-  all: "All members",
-};
-
-const plotLinesText = (plots = []) =>
-  Array.isArray(plots) && plots.length > 0
-    ? plots.map((p) => `${p.plotNo} - ${p.plotSize} `).join("\n")
-    : "-";
+const STATUS_LABEL = { active: "Active members", removed: "Removed members", all: "All members" };
 
 export const drawMemberDirectory = async ({ rows, summary }) => {
-  const doc = createDoc();
+  const doc = createDoc({ landscape: true });
   const bufferPromise = pdfToBuffer(doc);
+  const title = "Member Directory";
 
-  drawHeader(
-    doc,
-    "Member Directory",
-    `As of ${fmtDateLong(new Date())}  |  ${STATUS_LABEL[summary.status] || STATUS_LABEL.active}`,
-  );
+  drawHeader(doc, {
+    title,
+    facts: [
+      ["Showing", STATUS_LABEL[summary.status] || STATUS_LABEL.active],
+      ["As of", fmtDate(new Date())],
+    ],
+  });
 
   drawSection(doc, "Summary");
-  drawAmountList(doc, [
-    { label: "Members", value: String(summary.totalMembers), bold: true },
-    { label: "Plots", value: String(summary.totalPlots) },
-    { label: "Total plot area", value: `${summary.totalArea} ` },
-  ]);
+  drawSummary(doc, [
+    { label: "Members", value: count(summary.totalMembers) },
+    { label: "Plots", value: count(summary.totalPlots) },
+    { label: "Total plot size", value: String(summary.totalArea) },
+  ], { width: 420 });
 
   drawSection(doc, "Members");
-
   if (rows.length === 0) {
-    doc
-      .font("Helvetica")
-      .fontSize(9)
-      .fillColor(GRAY_TEXT)
-      .text("No members found.", MARGIN, doc.y + 4, { width: COL_WIDTH });
-    doc.y += 24;
+    drawEmpty(doc, "No members found.");
   } else {
-    const tableRows = rows.map((r) => ({
-      cells: [
-        r.membershipNo,
-        r.status === "removed" ? `${r.name} (removed)` : r.name,
-        r.phone || "-",
-        r.designation || "-",
-        plotLinesText(r.plots),
-        String(r.totalArea),
-      ],
-    }));
-    tableRows.push({
-      cells: [
-        "",
-        `Total (${rows.length} members)`,
-        "",
-        "",
-        `${summary.totalPlots} plots`,
-        String(summary.totalArea),
-      ],
-      bold: true,
-      shade: true,
-    });
-
     drawTable(
       doc,
       [
-        { label: "MEM. NO", width: 44 },
-        { label: "NAME", width: 100 },
-        { label: "PHONE", width: 88 },
-        { label: "DESIGNATION", width: 66 },
-        { label: "PLOT(S)", width: 137 },
-        { label: "AREA", width: 60, align: "right" },
+        { label: "MEMBERSHIP NO", width: 84 },
+        { label: "NAME", width: 131 },
+        { label: "PHONE", width: 92 },
+        { label: "EMAIL", width: 150 },
+        { label: "DESIGNATION", width: 110 },
+        { label: "PLOTS", width: 125 },
+        { label: "PLOT SIZE", width: 60, align: "right" },
       ],
-      tableRows,
+      [
+        ...rows.map((r) => ({
+          cells: [
+            r.membershipNo,
+            r.status === "removed" ? `${r.name} (removed)` : r.name,
+            phoneText(r.phone),
+            r.email || "-",
+            r.designation || "-",
+            plotText(r.plots, "\n"),
+            String(r.totalArea),
+          ],
+        })),
+        {
+          cells: [
+            "Total", plural(rows.length, "member"), "", "", "",
+            plural(summary.totalPlots, "plot"), String(summary.totalArea),
+          ],
+          total: true,
+        },
+      ],
     );
   }
 
-  
-  drawFooter(doc);
+  drawPageFrames(doc, title);
   doc.end();
   return bufferPromise;
 };
-// ─── Outstanding Dues ─────────────────────────────────────────────────────────
 
-const monthShort = (m) =>
-  [
-    "",
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-  ][m];
+// ─── Admin: Outstanding Dues ──────────────────────────────────────────────────
 
 export const drawOutstandingReport = async ({ rows, summary }) => {
-  const doc = createDoc();
+  const doc = createDoc({ landscape: true });
   const bufferPromise = pdfToBuffer(doc);
+  const title = "Outstanding Dues";
 
-  drawHeader(
-    doc,
-    "Outstanding Dues",
-    `As of ${fmtDateLong(new Date())}  |  Active members`,
-  );
+  drawHeader(doc, {
+    title,
+    facts: [
+      ["Showing", "Active members"],
+      ["As of", fmtDate(new Date())],
+    ],
+  });
 
   drawSection(doc, "Summary");
-  drawAmountList(doc, [
-    {
-      label: "Members with outstanding dues",
-      value: String(summary.membersWithDues),
-      bold: true,
-    },
-    { label: "   Monthly dues", value: fmt(summary.totalMonthly) },
-    { label: "   Extra charges", value: fmt(summary.totalExtra) },
-    {
-      label: "Total outstanding",
-      value: fmt(summary.totalOutstanding),
-      bold: true,
-    },
-  ]);
+  drawSummary(doc, [
+    { label: "Members with dues", value: count(summary.membersWithDues) },
+  ], { width: 420 });
+  drawSummary(doc, [
+    { label: "Monthly dues", value: bdt(summary.totalMonthly), level: 1 },
+    { label: "Extra charges", value: bdt(summary.totalExtra), level: 1 },
+    { label: "Total outstanding", value: bdt(summary.totalOutstanding), total: true },
+  ], { width: 420 });
 
   drawSection(doc, "Members");
-
   if (rows.length === 0) {
-    doc
-      .font("Helvetica")
-      .fontSize(9)
-      .fillColor(GRAY_TEXT)
-      .text("No member has outstanding dues.", MARGIN, doc.y + 4, {
-        width: COL_WIDTH,
-      });
-    doc.y += 24;
+    drawEmpty(doc, "No member has outstanding dues.");
   } else {
-    const tableRows = rows.map((r, i) => ({
-      cells: [
-        String(i + 1),
-        r.membershipNo,
-        r.name,
-        num(r.monthlyDue),
-        dash(r.extraDue),
-        num(r.totalDue),
-        r.oldestUnpaid
-          ? `${monthShort(r.oldestUnpaid.month)} ${r.oldestUnpaid.year}`
-          : "-",
-        dash(r.creditBalance),
-      ],
-    }));
-    tableRows.push({
-      cells: [
-        "",
-        "",
-        `Total (${rows.length} members)`,
-        num(summary.totalMonthly),
-        num(summary.totalExtra),
-        num(summary.totalOutstanding),
-        "",
-        "",
-      ],
-      bold: true,
-      shade: true,
-    });
-
     drawTable(
       doc,
       [
-        { label: "#", width: 24, align: "center" },
-        { label: "MEM. NO", width: 54 },
-        { label: "MEMBER", width: 118 },
-        { label: "MONTHLY", width: 60, align: "right" },
-        { label: "EXTRA", width: 56, align: "right" },
-        { label: "TOTAL", width: 62, align: "right" },
-        { label: "OLDEST DUE", width: 71, align: "right" },
-        { label: "CREDIT", width: 50, align: "right" },
+        { label: "#", width: 26, align: "right" },
+        { label: "MEMBERSHIP NO", width: 72 },
+        { label: "NAME", width: 160 },
+        { label: "PHONE", width: 92 },
+        { label: "UNPAID MONTHS", width: 62, align: "right" },
+        { label: "DUE SINCE", width: 66 },
+        { label: "MONTHLY DUES", width: 70, align: "right" },
+        { label: "EXTRA CHARGES", width: 70, align: "right" },
+        { label: "TOTAL DUE", width: 72, align: "right" },
+        { label: "CREDIT BALANCE", width: 62, align: "right" },
       ],
-      tableRows,
+      [
+        ...rows.map((r, i) => ({
+          cells: [
+            String(i + 1),
+            r.membershipNo,
+            r.name,
+            phoneText(r.phone),
+            r.unpaidMonths ? String(r.unpaidMonths) : "-",
+            r.oldestUnpaid ? `${SHORT_MONTHS[r.oldestUnpaid.month - 1]} ${r.oldestUnpaid.year}` : "-",
+            moneyOrDash(r.monthlyDue),
+            moneyOrDash(r.extraDue),
+            money(r.totalDue),
+            moneyOrDash(r.creditBalance),
+          ],
+        })),
+        {
+          cells: [
+            "", "Total", plural(rows.length, "member"), "", "", "",
+            moneyOrDash(summary.totalMonthly),
+            moneyOrDash(summary.totalExtra),
+            money(summary.totalOutstanding),
+            "",
+          ],
+          total: true,
+        },
+      ],
     );
   }
 
-  drawNote(
-    doc,
-    "Amounts in BDT. CREDIT is the member's available advance credit. It is shown separately and is " +
-      "not subtracted from the dues.",
-  );
+  drawNotes(doc, [
+    "Amounts are in BDT.",
+    "Due since is the oldest unpaid month.",
+    "Credit balance is shown for information. It is not subtracted from the dues; it is used automatically when the next monthly fee is billed.",
+  ]);
 
-  drawFooter(doc);
+  drawPageFrames(doc, title);
   doc.end();
   return bufferPromise;
 };
 
-// ─── Member Account Statement ─────────────────────────────────────────────────
+// ─── Admin: Member Account Statement ──────────────────────────────────────────
+// Read like a bank passbook: one amount per line, then the two balances
+// after that line. Due and credit stay separate (credit is never netted
+// against dues), and only real payments count as money received.
 
 export const drawStatement = async ({ member, rows, summary }) => {
   const doc = createDoc();
   const bufferPromise = pdfToBuffer(doc);
+  const title = "Account Statement";
 
-  drawHeader(
-    doc,
-    "Member Account Statement",
-    `${fmtDateLong(summary.periodStart)} to ${fmtDateLong(summary.periodEnd)}`,
-  );
+  drawHeader(doc, {
+    title,
+    facts: [
+      ["Membership No", member.membershipNo],
+      ["From", fmtDate(summary.periodStart)],
+      ["To", fmtDate(summary.periodEnd)],
+    ],
+  });
 
   drawSection(doc, "Member");
-  drawKeyValues(doc, [
+  doc.y = drawFieldList(doc, [
     ["Name", member.name],
     ["Membership No", member.membershipNo],
-    ["Phone", member.phone || "-"],
-    ["Plot(s)", member.plotsLabel || "-"],
-  ]);
+    ["Phone", phoneText(member.phone)],
+    ["Plot", plotText(member.plots)],
+  ]) + 6;
 
-  drawSection(doc, "Account summary");
-  drawAmountList(doc, [
-    { label: "Opening due", value: fmt(summary.openingDue) },
-    { label: "   + Charges", value: fmt(summary.charges) },
-    { label: "   - Paid from cash", value: fmt(summary.cashApplied) },
-    { label: "   - Paid from credit", value: fmt(summary.creditUsed) },
-    { label: "Closing due", value: fmt(summary.closingDue), bold: true },
-    { label: "Cash received in the period", value: fmt(summary.cash) },
-    { label: "   of which added to credit", value: fmt(summary.cashToCredit) },
+  drawTwoBlocks(
+    doc,
     {
-      label: "Credit balance at period end",
-      value: fmt(summary.closingCredit),
-      bold: true,
+      title: "Balance",
+      rows: [
+        ["Due at start", bdt(summary.openingDue)],
+        ["Due at end", bdt(summary.closingDue)],
+        ["Credit at start", bdt(summary.openingCredit)],
+        ["Credit at end", bdt(summary.closingCredit)],
+      ],
+      labelWidth: 100,
+      alignValues: "right",
     },
-  ]);
-
-  drawSection(doc, "Statement");
-
-  const tableRows = [
     {
-      cells: [
-        fmtDate(summary.periodStart),
-        "Opening balance",
-        "",
-        "",
-        "",
-        num(summary.openingDue),
-        num(summary.openingCredit),
+      title: "This Period",
+      rows: [
+        ["New charges", bdt(summary.charges)],
+        ["Money received", bdt(summary.cash)],
+        ["Paid from credit", bdt(summary.creditUsed)],
       ],
-      bold: true,
+      labelWidth: 100,
+      alignValues: "right",
     },
-    ...rows.map((r) => ({
-      cells: [
-        fmtDate(r.date),
-        r.description,
-        dash(r.charge),
-        dash(r.cash),
-        dash(r.creditUsed),
-        num(r.due),
-        num(r.creditBalance),
-      ],
-      note: r.note,
-    })),
-    {
-      cells: [
-        "",
-        "Period totals / closing balance",
-        num(summary.charges),
-        num(summary.cash),
-        num(summary.creditUsed),
-        num(summary.closingDue),
-        num(summary.closingCredit),
-      ],
-      bold: true,
-      shade: true,
-    },
-  ];
+  );
 
+  // Charge and Paid are separate columns, like Withdrawal / Deposit in a
+  // bank passbook. Paid holds real money only, so its total equals
+  // "Money received". A month paid from credit moves no money: its amount
+  // is written in the description and the balances show the effect.
+  drawSection(doc, "Transactions");
   drawTable(
     doc,
     [
-      { label: "DATE", width: 66 },
-      { label: "DESCRIPTION", width: 169 },
-      { label: "CHARGE", width: 52, align: "right" },
-      { label: "CASH", width: 52, align: "right" },
-      { label: "CR. USED", width: 52, align: "right" },
-      { label: "DUE", width: 52, align: "right" },
-      { label: "CR. BAL", width: 52, align: "right" },
+      { label: "DATE", width: 62 },
+      { label: "DESCRIPTION", width: 183 },
+      { label: "CHARGE", width: 62, align: "right" },
+      { label: "PAID", width: 62, align: "right" },
+      { label: "DUE", width: 63, align: "right" },
+      { label: "CREDIT", width: 63, align: "right" },
     ],
-    tableRows,
+    [
+      {
+        cells: [fmtDate(summary.periodStart), "Balance at start", "", "",
+          money(summary.openingDue), money(summary.openingCredit)],
+        bold: true,
+      },
+      ...rows.map((r) => ({
+        cells: [
+          fmtDate(r.date),
+          r.creditUsed ? `${r.description} (${money(r.creditUsed)})` : r.description,
+          moneyOrDash(r.charge),
+          moneyOrDash(r.cash),
+          money(r.due),
+          money(r.creditBalance),
+        ],
+        note: r.note,
+      })),
+      {
+        cells: [fmtDate(summary.periodEnd), "Total / balance at end",
+          money(summary.charges), money(summary.cash),
+          money(summary.closingDue), money(summary.closingCredit)],
+        total: true,
+      },
+    ],
   );
 
   const rec = summary.reconciliation;
-  const reconNote = !rec?.checked
-    ? ""
-    : rec.ok
-      ? " Closing balances agree with the live account at the time of generation."
-      : ` WARNING: closing balances differ from the live account (due ${rec.dueDifference}, credit ${rec.creditDifference}). Do not issue this statement; contact the system administrator.`;
+  drawNotes(doc, [
+    "Amounts are in BDT. Due and Credit show the balance after each line.",
+    "Charge is a new bill. It adds to Due.",
+    "Paid is money received. It lowers Due; any extra money goes to Credit.",
+    summary.creditUsed > 0
+      ? "\"Paid from credit\" uses money paid earlier, so nothing is written under Paid. It lowers both Due and Credit."
+      : null,
+    rows.length === 0 ? "No activity in this period." : null,
+    rec?.checked && rec.ok ? "The closing balance matches the member's account at the time of printing." : null,
+    rec?.checked && !rec.ok
+      ? `WARNING: the closing balance does not match the member's account (due ${rec.dueDifference}, credit ${rec.creditDifference}). Do not issue this statement. Contact the system administrator.`
+      : null,
+  ]);
 
-  drawNote(
-    doc,
-    "Amounts in BDT. CASH is money received. CR. USED is a month paid from the member's credit balance " +
-      "(not new money). DUE and CR. BAL are the amount owed and the credit balance after each line. " +
-      "Cancelled charges are not shown." +
-      reconNote +
-      (rows.length === 0 ? " No activity in this period." : ""),
-  );
-
-  drawFooter(doc);
+  drawPageFrames(doc, title);
   doc.end();
   return bufferPromise;
 };

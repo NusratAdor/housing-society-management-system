@@ -21,7 +21,6 @@ import badgeIcon from "./badgeIcon.svg";
 import menuIcon from "./menuIcon.svg";
 import closeMenu from "./closeMenu.svg";
 import guestsIcon from "./guestsIcon.svg";
-import regImage from "./regImage.png";
 import addIcon from "./addIcon.svg";
 import dashboardIcon from "./dashboardIcon.svg";
 import listIcon from "./listIcon.svg";
@@ -58,7 +57,6 @@ export const assets = {
   menuIcon,
   closeMenu,
   guestsIcon,
-  regImage,
   addIcon,
   dashboardIcon,
   listIcon,

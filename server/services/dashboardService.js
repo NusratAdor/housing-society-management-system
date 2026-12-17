@@ -13,10 +13,17 @@ import mongoose from "mongoose";
 import MonthlyCharge from "../models/MonthlyCharge.js";
 import ExtraCharge from "../models/ExtraCharge.js";
 import Payment from "../models/Payment.js";
+import { CASH_PAYMENT } from "../utils/paymentFilters.js";
 import PaymentAllocation from "../models/PaymentAllocation.js";
 import { getCurrentFee, getPrepayPlan } from "./feeService.js";
 import { getMemberCreditBalance } from "./creditService.js";
-import { MAX_PREPAY_MONTHS } from "../configs/paymentConfig.js";
+import {
+  MAX_PREPAY_MONTHS,
+  isOnlinePaymentEnabled,
+  getManualPaymentAccounts,
+} from "../configs/paymentConfig.js";
+import { getSeatPaidThrough } from "./memberSeatService.js";
+import { MEMBER_HIDDEN_PAYMENT_FIELDS } from "./paymentService.js";
 import {
   getDirectAllocations,
   buildAdvanceItem,
@@ -38,21 +45,63 @@ const MONTH_NAMES = [
   "December",
 ];
 
-// Dues are current through the newest month on record when it is "Paid".
-const computePaidThroughMonth = (last12MonthsDescending) => {
-  if (last12MonthsDescending.length === 0) return null;
+// Dues are current through the newest month on record when it is "Paid", or
+// through the seat's paidThroughMonth when that is later (a member who joined
+// paid through the current month has no charge for it yet). FIX F34.
+const computePaidThroughMonth = (last12MonthsDescending, seatPaidThrough = null) => {
+  const newest = last12MonthsDescending[0] ?? null;
+  if (newest && newest.status !== "Paid") return null;
 
-  const newest = last12MonthsDescending[0];
-  if (newest.status !== "Paid") return null;
+  const candidates = [newest, seatPaidThrough].filter(Boolean);
+  if (candidates.length === 0) return null;
+
+  const latest = candidates.reduce((a, b) =>
+    b.year * 12 + b.month > a.year * 12 + a.month ? b : a,
+  );
 
   return {
-    month: newest.month,
-    year: newest.year,
-    label: `${MONTH_NAMES[newest.month]} ${newest.year}`,
+    month: latest.month,
+    year: latest.year,
+    label: `${MONTH_NAMES[latest.month]} ${latest.year}`,
   };
 };
 
 // ─── getMemberFullDashboardData ───────────────────────────────────────────
+
+// A rejected manual report stays on the dashboard UNTIL IT IS RESOLVED, not
+// for a fixed number of days (the common pattern for blocking payment
+// problems, e.g. Shopify "critical" banners, Recurly failed-payment banners):
+//   - the member reports/pays again after the rejection, or
+//   - every charge it was meant to pay is no longer Unpaid (paid another way).
+// The rejection itself is kept forever in the transaction history.
+const getOpenRejection = async (memberObjectId) => {
+  const rejected = await Payment.findOne({
+    member: memberObjectId,
+    gateway: "manual",
+    status: "rejected",
+  })
+    .sort({ rejectedAt: -1 })
+    .select("_id amount provider method externalRef rejectedReason rejectedAt pendingMonthlyIds pendingExtraIds")
+    .lean();
+  if (!rejected) return null;
+
+  const monthlyIds = rejected.pendingMonthlyIds ?? [];
+  const extraIds = rejected.pendingExtraIds ?? [];
+  const [laterPayment, monthlyOpen, extraOpen] = await Promise.all([
+    Payment.exists({
+      member: memberObjectId,
+      createdAt: { $gt: rejected.rejectedAt },
+      status: { $in: ["pending", "verified", "processing", "completed"] },
+    }),
+    monthlyIds.length ? MonthlyCharge.exists({ _id: { $in: monthlyIds }, status: "Unpaid" }) : null,
+    extraIds.length ? ExtraCharge.exists({ _id: { $in: extraIds }, status: "Unpaid" }) : null,
+  ]);
+
+  if (laterPayment) return null;
+  const coveredCharges = monthlyIds.length + extraIds.length > 0;
+  if (coveredCharges && !monthlyOpen && !extraOpen) return null;
+  return rejected;
+};
 
 export const getMemberFullDashboardData = async (memberId) => {
   const memberObjectId = new mongoose.Types.ObjectId(memberId);
@@ -66,6 +115,9 @@ export const getMemberFullDashboardData = async (memberId) => {
     pendingPayment,
     awaitingConfirmationPayment,
     creditBalance,
+    seatPaidThrough,
+    manualSubmission,
+    lastRejectedManual,
   ] = await Promise.all([
     MonthlyCharge.find({
       member: memberObjectId,
@@ -89,14 +141,14 @@ export const getMemberFullDashboardData = async (memberId) => {
       .limit(12)
       .lean(),
 
-    Payment.findOne({ member: memberObjectId, status: "completed" })
+    Payment.findOne({ member: memberObjectId, ...CASH_PAYMENT })
       .sort({ paidAt: -1 })
       .select("amount paidAt receiptNumber")
       .lean(),
 
     getCurrentFee(),
 
-    Payment.findOne({ member: memberObjectId, status: "pending" })
+    Payment.findOne({ member: memberObjectId, status: "pending", gateway: { $ne: "manual" } })
       .sort({ createdAt: -1 })
       .select("_id amount createdAt transactionId")
       .lean(),
@@ -104,12 +156,28 @@ export const getMemberFullDashboardData = async (memberId) => {
     Payment.findOne({
       member: memberObjectId,
       status: { $in: ["verified", "processing"] },
+      gateway: { $ne: "manual" },
     })
       .sort({ verifiedAt: -1 })
       .select("_id amount verifiedAt transactionId")
       .lean(),
 
     getMemberCreditBalance(memberId),
+
+    getSeatPaidThrough(memberId),
+
+    // B6: a reported (manual) payment waiting for the office to check it.
+    Payment.findOne({
+      member: memberObjectId,
+      gateway: "manual",
+      status: { $in: ["pending", "processing"] },
+    })
+      .sort({ createdAt: -1 })
+      .select("_id amount method provider externalRef receiptBookNo receivedAt createdAt proofFile.mimeType")
+      .lean(),
+
+    // Why a report was not accepted, until the member resolves it.
+    getOpenRejection(memberObjectId),
   ]);
 
   const totalMonthlyDue = unpaidMonthlyCharges.reduce(
@@ -133,12 +201,13 @@ export const getMemberFullDashboardData = async (memberId) => {
         }
       : null;
 
-  const paidThroughMonth = computePaidThroughMonth(last12Months);
+  const paidThroughMonth = computePaidThroughMonth(last12Months, seatPaidThrough);
 
   // ── Prepay options: priced per month from FeeHistory, computed here ──
   const plan = await getPrepayPlan({
     newestCharge: last12Months[0] ?? null,
     creditBalance,
+    paidThrough: seatPaidThrough,
   });
 
   const changed = plan.fees.find((f) => f.amount !== currentFee);
@@ -208,6 +277,32 @@ export const getMemberFullDashboardData = async (memberId) => {
         }
       : null,
 
+    manualSubmission: manualSubmission
+      ? {
+          paymentId: String(manualSubmission._id),
+          amount: manualSubmission.amount,
+          method: manualSubmission.method,
+          provider: manualSubmission.provider,
+          externalRef: manualSubmission.externalRef ?? manualSubmission.receiptBookNo ?? null,
+          receivedAt: manualSubmission.receivedAt ?? null,
+          createdAt: manualSubmission.createdAt,
+          hasProof: !!manualSubmission.proofFile?.mimeType,
+        }
+      : null,
+
+    lastRejectedManual:
+      lastRejectedManual
+        ? {
+            paymentId: String(lastRejectedManual._id),
+            amount: lastRejectedManual.amount,
+            provider: lastRejectedManual.provider,
+            method: lastRejectedManual.method,
+            externalRef: lastRejectedManual.externalRef ?? null,
+            reason: lastRejectedManual.rejectedReason,
+            rejectedAt: lastRejectedManual.rejectedAt,
+          }
+        : null,
+
     creditBalance,
     creditShortfall: shortfallAmount,
     shortfall,
@@ -215,8 +310,15 @@ export const getMemberFullDashboardData = async (memberId) => {
     prepay: {
       options: plan.options,
       coveredThrough: plan.coveredThrough,
+      limit: plan.limit, // last month advance may cover (rolling 5 years)
     },
     upcomingFeeChange,
+
+    // Channels the member can use right now (B3). `online` = SSLCommerz.
+    paymentChannels: {
+      online: isOnlinePaymentEnabled(),
+      ...getManualPaymentAccounts(),
+    },
 
     unpaidMonthlyCharges,
     unpaidExtraCharges,
@@ -237,6 +339,7 @@ export const getMemberTransactionHistory = async (memberId, limit = 24) => {
   })
     .sort({ createdAt: -1 })
     .limit(limit)
+    .select(MEMBER_HIDDEN_PAYMENT_FIELDS)
     .lean();
 
   if (payments.length === 0) return [];

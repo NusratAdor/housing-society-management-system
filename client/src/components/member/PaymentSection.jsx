@@ -62,6 +62,8 @@ import {
   FileText,
   Sheet,
   CalendarRange,
+  Smartphone,
+  XCircle,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
@@ -76,6 +78,23 @@ import { downloadBlob, filenameFromResponse } from "../../utils/downLoadFile";
 import { API_BASE_URL } from "../../utils/axiosInstance";
 import { getApiErrorMessage } from "../../utils/apiError";
 import { getLocale } from "../../utils/locale";
+import ReportPaymentModal from "./ReportPaymentModal";
+
+// The server waits up to 15 s for the payment gateway, then answers.
+// The browser must wait longer than that, or it gives up first and shows
+// a timeout even when the server is about to reply.
+const CREATE_SESSION_TIMEOUT_MS = 30_000;
+
+const PROVIDER_LABELS = { bkash: "bKash", nagad: "Nagad", rocket: "Rocket", upay: "Upay" };
+
+// How a payment was made, for the history list ("Online", "bKash", "Bank deposit").
+const channelOf = (payment, t) => {
+  if (payment.isOpeningCredit) return t("channel.openingCredit");
+  if (payment.gateway !== "manual") return t("channel.online");
+  if (payment.method === "cash") return t("channel.cash");
+  if (payment.method === "bank_transfer") return t("report.method.bank");
+  return PROVIDER_LABELS[payment.provider] ?? t("report.method.mobile");
+};
 
 // Month name in the UI language (not the phone's locale). Built in UTC so
 // the device timezone can never shift it to the previous month.
@@ -131,7 +150,7 @@ const STATUS_STYLES = {
 
 const StatusBadge = ({ status }) => (
   <span
-    className={`inline-block px-2 py-0.5 text-[10px] font-semibold
+    className={`inline-block px-2 py-0.5 text-[11px] font-semibold
     rounded-full border ${STATUS_STYLES[status] || "bg-gray-100 text-gray-500"}`}
   >
     {status.charAt(0).toUpperCase() + status.slice(1)}
@@ -279,7 +298,7 @@ const ExportControl = ({ t }) => {
             className="w-72 bg-white border border-gray-200 rounded-xl shadow-xl p-4"
           >
             <p
-              className="text-[10px] font-semibold text-gray-400 uppercase
+              className="text-[11px] font-semibold text-gray-400 uppercase
               tracking-wide mb-3 flex items-center gap-1.5"
             >
               <CalendarRange className="h-3 w-3" />
@@ -287,7 +306,7 @@ const ExportControl = ({ t }) => {
             </p>
             <div className="grid grid-cols-2 gap-2 mb-3">
               <div>
-                <label className="block text-[10px] text-gray-400 mb-1">
+                <label className="block text-[11px] text-gray-400 mb-1">
                   {t("export.from")}
                 </label>
                 <input
@@ -301,7 +320,7 @@ const ExportControl = ({ t }) => {
                 />
               </div>
               <div>
-                <label className="block text-[10px] text-gray-400 mb-1">
+                <label className="block text-[11px] text-gray-400 mb-1">
                   {t("export.to")}
                 </label>
                 <input
@@ -368,6 +387,10 @@ export default function PaymentSection({ onPaymentSuccess }) {
   const [expandedPayment, setExpandedPayment] = useState(null);
   const [loadError, setLoadError] = useState(false);
   const [downloadingReceipt, setDownloadingReceipt] = useState(null);
+  // B6: null = closed; otherwise what the report covers.
+  const [reportTarget, setReportTarget] = useState(null);
+  // Cancel an unfinished online session: "idle" → "confirm" → "busy".
+  const [cancelStep, setCancelStep] = useState("idle");
 
   const fetchBreakdown = useCallback(async () => {
     try {
@@ -441,8 +464,6 @@ export default function PaymentSection({ onPaymentSuccess }) {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const maxPrepayMonths = breakdown?.maxPrepayMonths ?? 12;
-
   const realMonths = useMemo(
     () =>
       (breakdown?.unpaidMonthlyCharges ?? []).map((c) => ({
@@ -456,7 +477,20 @@ export default function PaymentSection({ onPaymentSuccess }) {
   const realMonthCount = realMonths.length;
 
   // Prepay options come from the backend, priced at each month's real fee.
-  const prepay = breakdown?.prepay ?? { coveredThrough: null, options: [] };
+  const prepay = breakdown?.prepay ?? { coveredThrough: null, options: [], limit: null };
+
+  // Up to 60 options: grouped by year (<optgroup>) so the native list stays
+  // easy to scan; the browser/phone picker scrolls it. `value` stays the
+  // option's position + 1, exactly as before.
+  const prepayGroups = useMemo(() => {
+    const groups = [];
+    prepay.options.forEach((o, i) => {
+      const last = groups.at(-1);
+      if (last?.year === o.year) last.items.push({ o, value: i + 1 });
+      else groups.push({ year: o.year, items: [{ o, value: i + 1 }] });
+    });
+    return groups;
+  }, [prepay.options]);
 
   // Prepay ahead is only meaningful once nothing real is left unpaid —
   // paying ahead while a real month is still due would silently violate
@@ -573,7 +607,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
           selectedExtraIds,
           advanceAmount: totalAdvanceAmount,
         },
-        { headers: { Authorization: `Bearer ${token}` } },
+        { headers: { Authorization: `Bearer ${token}` }, timeout: CREATE_SESSION_TIMEOUT_MS },
       );
       if (data.success && data.url && redirectToGateway(data.url)) {
         return; // leaving for the gateway; keep the button disabled
@@ -597,8 +631,22 @@ export default function PaymentSection({ onPaymentSuccess }) {
   const nextDueMonth = breakdown?.nextDueMonth ?? null;
   const paidThroughMonth = breakdown?.paidThroughMonth ?? null;
   const pendingPayment = breakdown?.pendingPayment ?? null;
+  const manualSubmission = breakdown?.manualSubmission ?? null;
+  const lastRejectedManual = breakdown?.lastRejectedManual ?? null;
   const paymentInFlight =
-    !!pendingPayment || !!breakdown?.awaitingConfirmationPayment;
+    !!pendingPayment ||
+    !!breakdown?.awaitingConfirmationPayment ||
+    !!manualSubmission;
+
+  // B6: which ways to pay are open right now (server decides).
+  const channels = breakdown?.paymentChannels ?? null;
+  const onlineEnabled = channels?.online ?? true;
+  const canReport = (channels?.mfs?.length ?? 0) > 0 || !!channels?.bank;
+  // "bKash / Nagad / Bank deposit" — only what the society actually published.
+  const offlineChannelNames = [
+    ...(channels?.mfs ?? []).map((a) => PROVIDER_LABELS[a.provider] ?? a.provider),
+    ...(channels?.bank ? [t("report.method.bank")] : []),
+  ].join(" / ");
   const creditBalance = breakdown?.creditBalance ?? 0;
   const unpaidMonthCount = realMonthCount;
   const remainingAfterSelection = totalDue - chargesSelectedTotal;
@@ -609,8 +657,58 @@ export default function PaymentSection({ onPaymentSuccess }) {
   const shortfall = breakdown?.shortfall ?? null;
   const advanceLock = breakdown?.advanceLock ?? { locked: false, reason: null };
 
+  const cancelOnlineSession = async () => {
+    if (!pendingPayment) return;
+    setCancelStep("busy");
+    try {
+      const token = await getToken();
+      // The server asks the payment gateway first (it may timeout ~10 s).
+      const { data } = await axios.post(
+        `/api/payments/me/sessions/${pendingPayment.paymentId}/cancel`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` }, timeout: 30_000 },
+      );
+      if (data.result === "PAID") toast.success(t("pending.foundPaid"), { duration: 6000 });
+      else toast.success(t("pending.cancelled"));
+      fetchBreakdown();
+    } catch (e) {
+      const unavailable = e?.response?.data?.code === "GATEWAY_CHECK_UNAVAILABLE";
+      toast.error(unavailable ? t("pending.unavailable") : t("pending.cancelFailed"), { duration: 6000 });
+      fetchBreakdown();
+    } finally {
+      setCancelStep("idle");
+    }
+  };
+
+  const openReportForSelection = () => {
+    if (!hasSelection) {
+      toast.error(t("toast.selectSomething"));
+      return;
+    }
+    setReportTarget({
+      amount: selectedTotal,
+      selection: {
+        selectedMonthlyIds,
+        selectedExtraIds,
+        advanceAmount: totalAdvanceAmount,
+      },
+    });
+  };
+
   const handleTopUp = async () => {
     if (creditShortfall <= 0) return;
+    if (!onlineEnabled) {
+      if (!canReport) return;
+      setReportTarget({
+        amount: creditShortfall,
+        selection: {
+          selectedMonthlyIds: [],
+          selectedExtraIds: [],
+          advanceAmount: creditShortfall,
+        },
+      });
+      return;
+    }
     setPaying(true);
     try {
       const token = await getToken();
@@ -621,7 +719,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
           selectedExtraIds: [],
           advanceAmount: creditShortfall,
         },
-        { headers: { Authorization: `Bearer ${token}` } },
+        { headers: { Authorization: `Bearer ${token}` }, timeout: CREATE_SESSION_TIMEOUT_MS },
       );
       if (data.success && data.url && redirectToGateway(data.url)) {
         return; // leaving for the gateway; keep the button disabled
@@ -701,7 +799,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
               </p>
             </div>
             <div className="ml-auto text-right">
-              <p className="text-[10px] text-emerald-500 uppercase tracking-wide">
+              <p className="text-[11px] text-emerald-500 uppercase tracking-wide">
                 {t("summary.monthlyFee")}
               </p>
               <p className="text-xl font-bold text-emerald-700 font-playfair">
@@ -734,10 +832,18 @@ export default function PaymentSection({ onPaymentSuccess }) {
                   <p className="text-xs text-gray-500 mt-1 max-w-xs leading-relaxed">
                     {dueDescription}
                   </p>
+                  {shortfall && (
+                    <p className="text-xs font-semibold text-indigo-700 mt-1 max-w-xs leading-relaxed">
+                      {t("summary.netAfterCredit", {
+                        credit: formatAmount(creditBalance),
+                        net: formatAmount(Math.max(0, totalDue - creditBalance)),
+                      })}
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="text-right flex-shrink-0">
-                <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+                <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                   {t("summary.monthlyFee")}
                 </p>
                 <p className="text-xl font-bold text-gray-700 font-playfair">
@@ -749,7 +855,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
 
           <div className="grid grid-cols-2 divide-x divide-gray-100 border-t border-gray-100">
             <div className="p-3.5 text-center">
-              <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+              <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                 {t("summary.monthlyDues")}
               </p>
               <p className="text-sm font-bold text-gray-800 mt-0.5">
@@ -757,7 +863,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
               </p>
             </div>
             <div className="p-3.5 text-center">
-              <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+              <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                 {t("summary.extraCharges")}
               </p>
               <p className="text-sm font-bold text-gray-800 mt-0.5">
@@ -773,7 +879,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
             >
               {paidThroughMonth && (
                 <div>
-                  <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+                  <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                     {t("paidThroughLabel")}
                   </p>
                   <p className="text-xs font-semibold text-gray-700 mt-0.5">
@@ -783,7 +889,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
               )}
               {nextDueMonth && (
                 <div>
-                  <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+                  <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                     {t("summary.nextDue")}
                   </p>
                   <p className="text-xs font-semibold text-gray-700 mt-0.5">
@@ -794,7 +900,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
               )}
               {lastPayment && (
                 <div>
-                  <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+                  <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                     {t("summary.lastPayment")}
                   </p>
                   <p className="text-xs font-semibold text-gray-700 mt-0.5">
@@ -808,7 +914,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
               )}
               {lastPayment?.receiptNumber && (
                 <div>
-                  <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+                  <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                     {t("summary.receipt")}
                   </p>
                   <p className="text-[11px] font-mono font-semibold text-gray-600 mt-0.5">
@@ -839,7 +945,13 @@ export default function PaymentSection({ onPaymentSuccess }) {
               </span>
             </p>
             <p className="text-gray-500 text-xs mt-0.5">
-              {t("credit.autoApplied")}
+              {shortfall
+                ? t("credit.waitingForShortfall", {
+                    month: monthName(shortfall.month),
+                    year: shortfall.year,
+                    amount: formatAmount(shortfall.amount),
+                  })
+                : t("credit.autoApplied")}
             </p>
           </div>
         </div>
@@ -848,7 +960,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
       {/* ── Credit top-up ──────────────────────────────────────────── */}
       {!loadingData && shortfall && (
         <div
-          className="flex items-center justify-between gap-4 p-4
+          className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 p-4
           bg-indigo-50 border border-indigo-200 rounded-xl"
         >
           <div className="text-sm">
@@ -868,15 +980,17 @@ export default function PaymentSection({ onPaymentSuccess }) {
           </div>
           <button
             onClick={handleTopUp}
-            disabled={paying || paymentInFlight}
-            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white
+            disabled={paying || paymentInFlight || (!onlineEnabled && !canReport)}
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 text-white
               text-xs font-semibold rounded-lg hover:bg-indigo-700
-              disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0"
+              disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0 self-start sm:self-auto"
           >
             {paying ? (
               <Loader2 className="animate-spin h-3.5 w-3.5" />
             ) : (
-              t("topUp.button", { amount: formatAmount(creditShortfall) })
+              t(onlineEnabled ? "topUp.button" : "topUp.reportButton", {
+                amount: formatAmount(creditShortfall),
+              })
             )}
           </button>
         </div>
@@ -889,12 +1003,93 @@ export default function PaymentSection({ onPaymentSuccess }) {
           border-amber-200 rounded-xl"
         >
           <Info className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
-          <div className="text-sm">
+          <div className="text-sm min-w-0 flex-1">
             <p className="font-semibold text-amber-800">{t("pending.title")}</p>
             <p className="text-amber-600 text-xs mt-0.5">
               {t("pending.body", {
                 amount: formatAmount(pendingPayment.amount),
               })}
+            </p>
+            {cancelStep === "idle" ? (
+              <button
+                type="button"
+                onClick={() => setCancelStep("confirm")}
+                className="mt-2 text-xs font-semibold text-amber-800 underline underline-offset-2"
+              >
+                {t("pending.cancel")}
+              </button>
+            ) : (
+              <div className="mt-2 p-3 bg-white border border-amber-200 rounded-lg">
+                <p className="text-xs text-gray-700">{t("pending.cancelConfirm")}</p>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <button
+                    type="button"
+                    onClick={cancelOnlineSession}
+                    disabled={cancelStep === "busy"}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white
+                      bg-amber-600 rounded-lg hover:bg-amber-700 disabled:opacity-50"
+                  >
+                    {cancelStep === "busy" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    {cancelStep === "busy" ? t("pending.checking") : t("pending.cancelYes")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCancelStep("idle")}
+                    disabled={cancelStep === "busy"}
+                    className="px-3 py-1.5 text-xs font-medium text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50"
+                  >
+                    {t("pending.cancelNo")}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── B6: reported payment waiting for the office ───────────────── */}
+      {!loadingData && manualSubmission && (
+        <div
+          className="flex items-start gap-3 p-4 bg-blue-50 border
+          border-blue-200 rounded-xl"
+        >
+          <Clock className="h-4 w-4 text-blue-600 flex-shrink-0 mt-0.5" />
+          <div className="text-sm min-w-0">
+            <p className="font-semibold text-blue-800">
+              {t("reported.title")}
+            </p>
+            <p className="text-blue-700 text-xs mt-0.5">
+              {t("reported.body", {
+                amount: formatAmount(manualSubmission.amount),
+              })}
+            </p>
+            {manualSubmission.externalRef && (
+              <p className="text-blue-600 text-xs mt-1 break-all">
+                {t("reported.ref", { ref: manualSubmission.externalRef })}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── B6: last report the office could not accept ────────────────── */}
+      {!loadingData && lastRejectedManual && (
+        <div
+          className="flex items-start gap-3 p-4 bg-red-50 border
+          border-red-200 rounded-xl"
+        >
+          <XCircle className="h-4 w-4 text-red-600 flex-shrink-0 mt-0.5" />
+          <div className="text-sm min-w-0">
+            <p className="font-semibold text-red-800">
+              {t("reportRejected.title", {
+                amount: formatAmount(lastRejectedManual.amount),
+              })}
+            </p>
+            <p className="text-red-700 text-xs mt-0.5 break-words">
+              {t("reportRejected.reason", { reason: lastRejectedManual.reason })}
+            </p>
+            <p className="text-red-600 text-xs mt-1">
+              {t("reportRejected.next")}
             </p>
           </div>
         </div>
@@ -922,7 +1117,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
       {/* ── 12-month history strip ─────────────────────────────────────── */}
       <div>
         <p
-          className="text-[10px] font-semibold text-gray-400 uppercase
+          className="text-[11px] font-semibold text-gray-400 uppercase
   tracking-widest mb-2"
         >
           {t("historyStripTitle")}
@@ -1011,21 +1206,57 @@ export default function PaymentSection({ onPaymentSuccess }) {
 
           {!loadingData && realMonthCount > 0 && (
             <>
-              <div className="flex flex-wrap gap-2 mb-4">
+              {/* Many unpaid months (e.g. 138 from 2015): one tap selects
+                  them all, and the list scrolls inside a fixed-height box
+                  instead of pushing the page down. Same FIFO rule. */}
+              {realMonthCount > 1 && !shortfall && (
+                <div className="flex items-center justify-between gap-3 mb-3">
+                  <p className="text-xs text-gray-500">
+                    {t("monthly.unpaidCount", { count: realMonthCount })}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      allRealMonthsSelected
+                        ? setSelectedMonthlyIds([])
+                        : handleRealMonthClick(realMonthCount - 1)
+                    }
+                    disabled={paymentInFlight}
+                    className="text-xs font-semibold text-[var(--color-primary)] hover:underline disabled:opacity-50"
+                  >
+                    {allRealMonthsSelected ? t("monthly.clearSelection") : t("monthly.selectAll")}
+                  </button>
+                </div>
+              )}
+              <div
+                className={`flex flex-wrap gap-2 mb-4 ${
+                  realMonthCount > 12
+                    ? "max-h-64 overflow-y-auto overscroll-contain p-2 -m-2 rounded-xl border border-gray-100"
+                    : ""
+                }`}
+              >
                 {realMonths.map((m, idx) => {
                   const isSelected = selectedMonthlyIds.includes(m.id);
+                  // While credit is short of the oldest month, that month is
+                  // settled only by the top-up above (credit is used first);
+                  // the backend enforces the same rule.
+                  const lockedByShortfall = !!shortfall;
                   return (
                     <button
                       key={m.id}
+                      type="button"
                       onClick={() => handleRealMonthClick(idx)}
+                      disabled={lockedByShortfall}
                       title={`${monthName(m.month)} ${m.year} — ৳${formatAmount(m.amount)}`}
                       className={`relative flex flex-col items-center px-4 py-2
                   rounded-xl text-xs font-semibold border
                   transition-all duration-150
                   ${
-                    isSelected
-                      ? "bg-[var(--color-primary)] border-[var(--color-primary)] text-white shadow-sm scale-105"
-                      : "bg-white border-gray-200 text-gray-600 hover:border-blue-300 hover:bg-blue-50"
+                    lockedByShortfall
+                      ? "bg-gray-50 border-gray-200 text-gray-400 cursor-not-allowed"
+                      : isSelected
+                        ? "bg-[var(--color-primary)] border-[var(--color-primary)] text-white shadow-sm scale-105"
+                        : "bg-white border-gray-200 text-gray-600 hover:border-blue-300 hover:bg-blue-50"
                   }`}
                     >
                       <span>
@@ -1033,12 +1264,19 @@ export default function PaymentSection({ onPaymentSuccess }) {
                         {m.year}
                       </span>
                       <span
-                        className={`text-[10px] mt-0.5 font-normal ${
+                        className={`text-[11px] mt-0.5 font-normal ${
                           isSelected ? "text-white/80" : "text-gray-400"
                         }`}
                       >
                         ৳{formatAmount(m.amount)}
                       </span>
+                      {lockedByShortfall && idx === 0 && (
+                        <span className="text-[11px] mt-0.5 font-medium text-indigo-600">
+                          {t("monthly.shortfallChip", {
+                            credit: formatAmount(shortfall.creditBalance),
+                          })}
+                        </span>
+                      )}
                       {isSelected && (
                         <span
                           className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5
@@ -1053,6 +1291,16 @@ export default function PaymentSection({ onPaymentSuccess }) {
                   );
                 })}
               </div>
+
+              {shortfall && (
+                <p className="text-xs text-indigo-700 mb-4">
+                  {t(onlineEnabled ? "monthly.shortfallLocked" : "monthly.shortfallLockedReport", {
+                    amount: formatAmount(shortfall.amount),
+                    month: monthName(shortfall.month),
+                    year: shortfall.year,
+                  })}
+                </p>
+              )}
 
               {selectedMonthlyIds.length > 0 && (
                 <p className="text-xs text-gray-500 mb-4">
@@ -1087,20 +1335,39 @@ export default function PaymentSection({ onPaymentSuccess }) {
                   paymentInFlight ||
                   prepay.options.length === 0
                 }
-                className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-300 bg-white min-w-[220px] disabled:bg-gray-50 disabled:text-gray-300 disabled:cursor-not-allowed"
+                className="w-full sm:w-auto px-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-300 bg-white sm:min-w-[260px] disabled:bg-gray-50 disabled:text-gray-300 disabled:cursor-not-allowed"
               >
                 <option value={0}>{t("prepay.none")}</option>
-                {prepay.options.map((o, i) => (
-                  <option key={`${o.year}-${o.month}`} value={i + 1}>
-                    {t("prepay.option", {
-                      month: monthName(o.month, "short"),
-                      year: o.year,
-                      amount: formatAmount(o.cost),
-                    })}
-                  </option>
+                {prepayGroups.map((group) => (
+                  <optgroup key={group.year} label={String(group.year)}>
+                    {group.items.map(({ o, value }) => (
+                      <option key={`${o.year}-${o.month}`} value={value}>
+                        {t("prepay.option", {
+                          month: monthName(o.month, "short"),
+                          year: o.year,
+                          count: value,
+                          amount: formatAmount(o.cost),
+                        })}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>
+
+            {creditBalance > 0 &&
+              prepay.options.length > 0 &&
+              prepay.options[0].cost < prepay.options[0].fee && (
+                <p className="text-[11px] text-gray-500 mt-2">
+                  {t("prepay.creditFirst", {
+                    credit: formatAmount(prepay.options[0].fee - prepay.options[0].cost),
+                    month: monthName(prepay.options[0].month),
+                    year: prepay.options[0].year,
+                    fee: formatAmount(prepay.options[0].fee),
+                    amount: formatAmount(prepay.options[0].cost),
+                  })}
+                </p>
+              )}
 
             {prepay.coveredThrough && (
               <p className="text-[11px] text-gray-400 mt-2">
@@ -1121,9 +1388,12 @@ export default function PaymentSection({ onPaymentSuccess }) {
               </p>
             )}
 
-            {prepay.options.length === 0 && !loadingData && (
-              <p className="text-[11px] text-gray-400 mt-2">
-                {t("prepay.maxReached", { count: maxPrepayMonths })}
+            {prepay.options.length === 0 && !loadingData && prepay.limit && (
+              <p className="text-[11px] text-gray-500 mt-2">
+                {t("prepay.maxReached", {
+                  month: monthName(prepay.limit.month),
+                  year: prepay.limit.year,
+                })}
               </p>
             )}
             {!allRealMonthsSelected && (
@@ -1231,7 +1501,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
         >
           <div className="flex items-center justify-between gap-4">
             <div>
-              <p className="text-[10px] text-gray-400 uppercase tracking-wide">
+              <p className="text-[11px] text-gray-400 uppercase tracking-wide">
                 {hasSelection ? t("pay.totalSelected") : t("pay.selectAbove")}
               </p>
               <p
@@ -1277,27 +1547,86 @@ export default function PaymentSection({ onPaymentSuccess }) {
               )}
             </div>
 
-            <button
-              onClick={handlePay}
-              disabled={!hasSelection || paying || paymentInFlight}
-              className="flex items-center gap-2 px-6 py-3
-                bg-[var(--color-primary)] text-white text-sm font-semibold
-                rounded-xl shadow-sm hover:bg-blue-700 active:scale-95
-                transition-all disabled:opacity-40 disabled:cursor-not-allowed
-                disabled:active:scale-100 flex-shrink-0"
-            >
-              {paying ? (
-                <>
-                  <Loader2 className="animate-spin h-4 w-4" />{" "}
-                  {t("pay.processing")}
-                </>
+            <div className="flex flex-col items-end gap-2 flex-shrink-0">
+              {onlineEnabled ? (
+                <button
+                  onClick={handlePay}
+                  disabled={!hasSelection || paying || paymentInFlight}
+                  className="flex items-center gap-2 px-6 py-3
+                    bg-[var(--color-primary)] text-white text-sm font-semibold
+                    rounded-xl shadow-sm hover:bg-blue-700 active:scale-95
+                    transition-all disabled:opacity-40 disabled:cursor-not-allowed
+                    disabled:active:scale-100"
+                >
+                  {paying ? (
+                    <>
+                      <Loader2 className="animate-spin h-4 w-4" />{" "}
+                      {t("pay.processing")}
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard className="h-4 w-4" /> {t("pay.payNow")}
+                    </>
+                  )}
+                </button>
               ) : (
-                <>
-                  <CreditCard className="h-4 w-4" /> {t("pay.payNow")}
-                </>
+                <button
+                  onClick={openReportForSelection}
+                  disabled={!hasSelection || paymentInFlight || !canReport}
+                  className="flex items-center gap-2 px-5 py-3
+                    bg-[var(--color-primary)] text-white text-sm font-semibold
+                    rounded-xl shadow-sm hover:bg-blue-700 active:scale-95
+                    transition-all disabled:opacity-40 disabled:cursor-not-allowed
+                    disabled:active:scale-100"
+                >
+                  <Smartphone className="h-4 w-4" /> {t("report.open")}
+                </button>
               )}
-            </button>
+            </div>
           </div>
+
+          {/* Gateway live: offline payment stays available, as its own
+              clearly separated option (not a small link under Pay Now). */}
+          {onlineEnabled && canReport && (
+            <div className="mt-5">
+              <div className="flex items-center gap-3 mb-3" aria-hidden="true">
+                <span className="h-px flex-1 bg-gray-200" />
+                <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-widest">
+                  {t("offline.divider")}
+                </span>
+                <span className="h-px flex-1 bg-gray-200" />
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="p-2 rounded-lg bg-white border border-gray-200 flex-shrink-0">
+                    <Smartphone className="h-4 w-4 text-gray-600" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-gray-800">
+                      {t("offline.title", { channels: offlineChannelNames })}
+                    </p>
+                    <p className="text-xs text-gray-500 mt-0.5">{t("offline.body")}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={openReportForSelection}
+                  disabled={!hasSelection || paying || paymentInFlight}
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold
+                    text-gray-800 bg-white border border-gray-300 rounded-xl hover:bg-gray-50
+                    disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0"
+                >
+                  {t("offline.button")}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!onlineEnabled && (
+            <p className="text-xs text-gray-500 mt-3">
+              {canReport ? t("report.onlinePaused") : t("report.noChannels")}
+            </p>
+          )}
         </motion.div>
       )}
 
@@ -1389,6 +1718,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                                 month: "short",
                                 year: "numeric",
                               })}
+                              <span className="ml-2">· {channelOf(payment, t)}</span>
                               {payment.receiptNumber && (
                                 <span className="ml-2 font-mono">
                                   {payment.receiptNumber}
@@ -1418,7 +1748,7 @@ export default function PaymentSection({ onPaymentSuccess }) {
                             payment.breakdown.length > 0 ? (
                               <div className="px-5 py-3 space-y-2">
                                 <p
-                                  className="text-[10px] font-semibold text-gray-400
+                                  className="text-[11px] font-semibold text-gray-400
                                   uppercase tracking-wide mb-2"
                                 >
                                   {t("history.covered")}
@@ -1493,6 +1823,15 @@ export default function PaymentSection({ onPaymentSuccess }) {
           )}
         </AnimatePresence>
       </div>
+
+      <ReportPaymentModal
+        open={!!reportTarget}
+        onClose={() => setReportTarget(null)}
+        amount={reportTarget?.amount ?? 0}
+        selection={reportTarget?.selection ?? {}}
+        channels={channels}
+        onSubmitted={fetchBreakdown}
+      />
     </div>
   );
 }

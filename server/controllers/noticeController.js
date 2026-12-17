@@ -49,7 +49,7 @@ const SUPABASE_BUCKET = "notice-attachments";
 // ─── Cloudinary helpers (images only now) ──────────────────────────────────
 
 const uploadImageToCloudinary = async (file) => {
-  const result = await uploadImage(file, "notices");
+  const result = await uploadImage(file, "housing-system/notices");
   return { url: result.secure_url, publicId: result.public_id };
 };
 
@@ -139,13 +139,106 @@ const parseNoticeDate = (value) => {
 
 // ─── getNotices ───────────────────────────────────────────────────────────────
 
+// Archive = NOT a deletion and NOT a separate collection. Every notice stays
+// in the same collection forever; the list is only split by date when shown:
+//   scope=recent  → dated within the last RECENT_NOTICE_DAYS days
+//   scope=archive → older ones, one year at a time, ARCHIVE_PAGE_SIZE a page
+//   scope=search  → title/summary text and/or date range over ALL notices
+//   (no scope)    → every notice (admin list); `limit` for short previews
+const RECENT_NOTICE_DAYS = 90;
+const ARCHIVE_PAGE_SIZE = 20;
+// Public endpoint: never send storage keys or the staff member's Clerk ID.
+const NOTICE_LIST_FIELDS = "-content -imagePublicId -attachmentPublicId -createdBy";
+
+const recentCutoff = () => new Date(Date.now() - RECENT_NOTICE_DAYS * 24 * 60 * 60 * 1000);
+
+const toPage = (value) => {
+  const page = Number.parseInt(value, 10);
+  return Number.isSafeInteger(page) && page >= 1 && page <= 10_000 ? page : 1;
+};
+
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const parseDay = (value, endOfDay = false) => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}Z`);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const paged = async (filter, page) => {
+  const total = await Notice.countDocuments(filter);
+  const totalPages = Math.max(1, Math.ceil(total / ARCHIVE_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const notices = await Notice.find(filter)
+    .sort({ date: -1, _id: -1 })
+    .skip((safePage - 1) * ARCHIVE_PAGE_SIZE)
+    .limit(ARCHIVE_PAGE_SIZE)
+    .select(NOTICE_LIST_FIELDS)
+    .lean();
+  return { notices, page: safePage, totalPages, total, pageSize: ARCHIVE_PAGE_SIZE };
+};
+
 export const getNotices = async (req, res) => {
   try {
-    const notices = await Notice
-      .find()
-      .sort({ date: -1 })
-      .select("-content")
-      .lean();
+    const scope = typeof req.query.scope === "string" ? req.query.scope : "";
+
+    if (scope === "recent") {
+      const notices = await Notice.find({ date: { $gte: recentCutoff() } })
+        .sort({ date: -1, _id: -1 })
+        .select(NOTICE_LIST_FIELDS)
+        .lean();
+      return res.status(200).json({ success: true, notices, recentDays: RECENT_NOTICE_DAYS });
+    }
+
+    if (scope === "archive") {
+      const cutoff = recentCutoff();
+      const years = await Notice.aggregate([
+        { $match: { date: { $lt: cutoff } } },
+        { $group: { _id: { $year: "$date" }, count: { $sum: 1 } } },
+        { $sort: { _id: -1 } },
+      ]);
+      const yearList = years.map((y) => ({ year: y._id, count: y.count }));
+      if (yearList.length === 0) {
+        return res.status(200).json({
+          success: true, years: [], year: null, notices: [], page: 1, totalPages: 1, total: 0,
+          pageSize: ARCHIVE_PAGE_SIZE,
+        });
+      }
+
+      const requested = Number.parseInt(req.query.year, 10);
+      const year = yearList.some((y) => y.year === requested) ? requested : yearList[0].year;
+      const filter = {
+        date: {
+          $gte: new Date(Date.UTC(year, 0, 1)),
+          $lt: new Date(Math.min(Date.UTC(year + 1, 0, 1), cutoff.getTime())),
+        },
+      };
+      const result = await paged(filter, toPage(req.query.page));
+      return res.status(200).json({ success: true, years: yearList, year, ...result });
+    }
+
+    if (scope === "search") {
+      const text = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
+      const from = parseDay(req.query.from);
+      const to = parseDay(req.query.to, true);
+      const filter = {};
+      if (text) {
+        const pattern = new RegExp(escapeRegex(text), "i");
+        filter.$or = [{ title: pattern }, { summary: pattern }];
+      }
+      if (from || to) {
+        filter.date = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
+      }
+      const result = await paged(filter, toPage(req.query.page));
+      return res.status(200).json({ success: true, ...result });
+    }
+
+    // Default (admin list, previews). `limit` keeps the home page and the
+    // dashboard from downloading every notice ever posted.
+    const limit = Number.parseInt(req.query.limit, 10);
+    const query = Notice.find().sort({ date: -1, _id: -1 }).select(NOTICE_LIST_FIELDS);
+    if (Number.isSafeInteger(limit) && limit >= 1 && limit <= 50) query.limit(limit);
+    const notices = await query.lean();
 
     return res.status(200).json({ success: true, notices });
   } catch (error) {
@@ -158,7 +251,10 @@ export const getNotices = async (req, res) => {
 
 export const getNoticeById = async (req, res) => {
   try {
-    const notice = await Notice.findById(req.params.id).lean();
+    // Public endpoint: storage keys and the staff Clerk ID stay server-side.
+    const notice = await Notice.findById(req.params.id)
+      .select("-imagePublicId -attachmentPublicId -createdBy")
+      .lean();
     if (!notice) {
       return res.status(404).json({ success: false, message: "Notice not found" });
     }

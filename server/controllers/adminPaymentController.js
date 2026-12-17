@@ -11,10 +11,12 @@
 //      best-effort AFTER commit, so a notification failure can no longer
 //      turn a successful rejection into a 500.
 
+import { NEEDS_RECONCILE } from "../utils/paymentFilters.js";
 import Payment from "../models/Payment.js";
 import Member from "../models/Member.js";
 import Notification from "../models/Notification.js";
 import { writeAuditLog } from "../services/auditService.js";
+import { attachCoverage } from "../services/paymentService.js";
 import { createMonthlyChargesForMonth } from "../services/chargeService.js";
 import { allocatePayment } from "../services/allocationService.js";
 import { enqueueEmail } from "../services/emailQueueService.js";
@@ -75,7 +77,9 @@ export const triggerMonthlyDue = async (req, res) => {
 
 export const getPendingPayments = async (req, res) => {
   try {
-    const payments = await Payment.find({ status: "pending" })
+    // Open/abandoned GATEWAY sessions only; manual submissions have their
+    // own "awaiting verification" list.
+    const payments = await Payment.find({ status: "pending", gateway: { $ne: "manual" } })
       .populate("member", "name email membershipNo phone")
       .sort({ createdAt: -1 })
       .lean();
@@ -92,9 +96,79 @@ export const getVerifiedPayments = async (req, res) => {
       .populate("member", "name email membershipNo phone")
       .sort({ verifiedAt: -1 })
       .lean();
-    return res.status(200).json({ success: true, payments });
+    return res.status(200).json({ success: true, payments: await attachCoverage(payments) });
   } catch (error) {
     console.error("getVerifiedPayments error:", error.message);
+    return res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+// ─── Gateway money received after its session was closed ──────────────────
+// A session that expired (60 min) or that the member cancelled is "failed".
+// If SSLCommerz later confirms REAL money for it while the member already has
+// another payment in progress (e.g. a reported bKash payment), it cannot be
+// "verified" at that moment (one active payment per member). It then stays
+// "failed" WITH gatewayValidationId — that combination means "money received,
+// not in the ledger yet". These lists come from the payment itself, not from
+// the activity feed, so they cannot be cleared or scrolled away.
+// (filter shared with the admin "needs attention" counts)
+
+// GET /api/payments/reconcile
+export const getPaymentsToReconcile = async (req, res) => {
+  try {
+    const payments = await Payment.find(NEEDS_RECONCILE)
+      .populate("member", "name membershipNo")
+      .select("member amount advanceAmount transactionId method provider externalRef verifiedAt createdAt riskLevel pendingMonthlyIds pendingExtraIds")
+      .sort({ verifiedAt: 1 })
+      .lean();
+    return res.status(200).json({ success: true, payments: await attachCoverage(payments) });
+  } catch (error) {
+    console.error("getPaymentsToReconcile error:", error.message);
+    return res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+// PUT /api/payments/:id/reconcile — failed (money received) → verified.
+// After this it is an ordinary verified payment: Confirm gives receipt,
+// email and allocation (months already paid become credit, F37); Reject
+// with a reason if it was refunded. Nothing is allocated here.
+export const moveToVerified = async (req, res) => {
+  try {
+    let payment;
+    try {
+      payment = await Payment.findOneAndUpdate(
+        { _id: req.params.id, ...NEEDS_RECONCILE },
+        { $set: { status: "verified" } },
+        { new: true },
+      );
+    } catch (error) {
+      if (error?.code !== 11000) throw error;
+      return res.status(409).json({
+        success: false,
+        message:
+          "This member has another payment in progress. Approve or reject it first, then try again.",
+      });
+    }
+
+    if (!payment) {
+      return res.status(404).json({ success: false, message: "Nothing to reconcile for this payment" });
+    }
+
+    await writeAuditLog({
+      action: "PAYMENT_RECONCILED",
+      performedBy: req.clerkUserId,
+      targetId: payment._id,
+      description:
+        `Gateway payment ৳${payment.amount} (${payment.transactionId}) received after its session ` +
+        "was closed — moved to Verified for confirmation",
+      before: { status: "failed" },
+      after: { status: "verified" },
+      metadata: { memberId: String(payment.member), transactionId: payment.transactionId },
+    });
+
+    return res.status(200).json({ success: true, message: "Added to Verified Payments. Confirm or reject it there." });
+  } catch (error) {
+    console.error("moveToVerified error:", error.message);
     return res.status(500).json({ success: false, message: "Server error" });
   }
 };
@@ -107,8 +181,27 @@ export const getVerifiedPayments = async (req, res) => {
 
 export const approvePayment = async (req, res) => {
   try {
+    // SSLCommerz flagged the transaction as risky (risk_level = 1): the
+    // gateway asks merchants to hold it and verify the customer first. The
+    // admin must tick "I have checked" (riskChecked: true) to confirm.
+    const target = await Payment.findById(req.params.id).select("riskLevel").lean();
+    if (target?.riskLevel === 1 && req.body?.riskChecked !== true) {
+      return res.status(409).json({
+        success: false,
+        code: "RISK_CHECK_REQUIRED",
+        message:
+          "SSLCommerz flagged this payment as risky. Check it with the member/SSLCommerz, " +
+          "then confirm again with \"I have checked\" ticked.",
+      });
+    }
+
+    // Claimable: gateway payments the gateway verified, and manual payments
+    // awaiting the admin's verification. Same atomic claim for both.
     const claimed = await Payment.findOneAndUpdate(
-      { _id: req.params.id, status: "verified" },
+      {
+        _id: req.params.id,
+        $or: [{ status: "verified" }, { status: "pending", gateway: "manual" }],
+      },
       { $set: { status: "processing", processingAt: new Date() } },
       { new: true },
     );
@@ -144,7 +237,9 @@ export const approvePayment = async (req, res) => {
 
       return res.status(400).json({
         success: false,
-        message: `Cannot confirm a payment with status "${existing.status}" — only gateway-verified payments can be confirmed`,
+        message:
+          `Cannot confirm a payment with status "${existing.status}". Only gateway-verified ` +
+          "payments and manual payments awaiting verification can be confirmed.",
       });
     }
 
@@ -165,10 +260,20 @@ export const approvePayment = async (req, res) => {
       allocations = result.allocations;
       paidAt = result.paidAt;
       creditBefore = result.creditBefore;
+      // F37: part of the payment may have become credit during allocation.
+      // Keep the in-memory copy in step so the credit reconcile and the
+      // statement below read the committed numbers.
+      if (typeof result.advanceAmount === "number") {
+        claimed.advanceAmount = result.advanceAmount;
+      }
     } catch (allocationError) {
+      // Release the claim to where it came from.
       await Payment.updateOne(
         { _id: claimed._id, status: "processing" },
-        { $set: { status: "verified" }, $unset: { processingAt: "" } },
+        {
+          $set: { status: claimed.gateway === "manual" ? "pending" : "verified" },
+          $unset: { processingAt: "" },
+        },
       );
       throw allocationError;
     }
@@ -273,15 +378,6 @@ export const approvePayment = async (req, res) => {
     });
   } catch (error) {
     console.error("approvePayment error:", error.message);
-
-    if (/already processed/i.test(error.message)) {
-      return res.status(409).json({
-        success: false,
-        message:
-          "One or more charges in this payment were already cleared by another payment — this appears to be a duplicate. Please use Reject instead of Confirm for this transaction.",
-        isDuplicate: true,
-      });
-    }
 
     return res.status(500).json({ success: false, message: "Server error" });
   }

@@ -37,7 +37,6 @@
 // the previous version.
 
 import React, { useState, useEffect } from "react";
-import Title from "../../components/Title";
 import { motion } from "framer-motion";
 import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
@@ -61,8 +60,12 @@ import {
 } from "../../utils/prepareImageUpload";
 
 import usePageTitle from "../../hooks/usePageTitle";
+import AdminPageHeader from "../../components/admin/AdminPageHeader";
 
 import { cloudinaryImage, IMG } from "../../utils/cloudinary";
+// Same limit as the server (upload.array("images", 10) in galleryRoutes.js).
+const MAX_IMAGES = 10;
+
 const ManageGallery = () => {
   const { axios, getToken } = useAppContext();
   usePageTitle("Manage Gallery");
@@ -107,23 +110,42 @@ const ManageGallery = () => {
     setFormData({ ...formData, [name]: value });
   };
 
+  // Picking files ADDS to the current selection (up to the server's limit
+  // of MAX_IMAGES), so an admin can remove one photo and pick another
+  // without starting over. The input is cleared each time, so the same
+  // file can be picked again after removing it.
   const handleImages = (e) => {
     const files = Array.from(e.target.files || []);
+    e.target.value = "";
     if (files.length === 0) return;
     // FE-FIX-027: clear error before upload (same types as the backend).
     const problem = files.map(validateImageFile).find(Boolean);
     if (problem) {
       toast.error(problem);
-      e.target.value = "";
       return;
     }
-    // Release the previous blob previews (memory).
-    imagePreviews.forEach((u) => u?.startsWith?.("blob:") && URL.revokeObjectURL(u));
-    setFormData((prev) => ({ ...prev, images: files }));
-    setImagePreviews(files.map((f) => URL.createObjectURL(f)));
+    const current = formData.images;
+    const room = MAX_IMAGES - current.length;
+    if (room <= 0) {
+      toast.error(`You can add up to ${MAX_IMAGES} images at a time.`);
+      return;
+    }
+    const added = files.slice(0, room);
+    if (files.length > room) {
+      toast.error(`Only ${MAX_IMAGES} images can be added at a time. The first ${room} were added.`);
+    }
+    // Editing: the first new pick replaces the saved photos shown in the preview.
+    if (current.length === 0) {
+      imagePreviews.forEach((u) => u?.startsWith?.("blob:") && URL.revokeObjectURL(u));
+    }
+    const addedPreviews = added.map((f) => URL.createObjectURL(f));
+    setFormData((prev) => ({ ...prev, images: [...prev.images, ...added] }));
+    setImagePreviews((prev) => (current.length === 0 ? addedPreviews : [...prev, ...addedPreviews]));
   };
 
   const removeSelectedImage = (index) => {
+    const url = imagePreviews[index];
+    if (url?.startsWith?.("blob:")) URL.revokeObjectURL(url);
     setFormData((prev) => ({
       ...prev,
       images: prev.images.filter((_, i) => i !== index),
@@ -235,7 +257,7 @@ const ManageGallery = () => {
   // ---------- UI ----------
   return (
     <div className="w-full bg-white">
-      <Title title="Manage Gallery" subTitle="Add, edit or remove community gallery items." />
+      <AdminPageHeader title="Manage Gallery" description="Add, edit or remove photo albums shown in the public gallery." />
 
       {loading && (
         <div className="flex justify-center items-center h-[50vh]">
@@ -304,6 +326,11 @@ const ManageGallery = () => {
 
                 {/* Preview grid — shown above the dropzone once files
                     are chosen, or once an item is being edited.        */}
+                {hasNewSelection && (
+                  <p className="mb-2 text-xs text-gray-500">
+                    {formData.images.length} of {MAX_IMAGES} selected. Use × to remove one.
+                  </p>
+                )}
                 {imagePreviews.length > 0 && (
                   <div className="grid grid-cols-3 gap-2 mb-3">
                     {imagePreviews.map((src, i) => (
@@ -318,13 +345,14 @@ const ManageGallery = () => {
                           <button
                             type="button"
                             onClick={() => removeSelectedImage(i)}
-                            className="absolute -top-1.5 -right-1.5 bg-white
-                                       text-red-500 rounded-full w-5 h-5
-                                       flex items-center justify-center
-                                       shadow-sm border border-gray-200
-                                       hover:bg-red-50 transition-colors"
+                            aria-label={`Remove image ${i + 1}`}
+                            title="Remove"
+                            className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center
+                                       rounded-full bg-black/60 text-white shadow-sm transition-colors
+                                       hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2
+                                       focus-visible:ring-white"
                           >
-                            <X className="h-3 w-3" />
+                            <X className="h-4 w-4" />
                           </button>
                         )}
                       </div>

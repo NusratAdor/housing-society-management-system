@@ -16,7 +16,8 @@ import { getFeeForMonth } from "./feeService.js";
 import { reconcileMemberCredit } from "./creditService.js";
 import { runInTransactionWithRetry } from "../utils/transactionRetry.js";
 import { writeAuditLog } from "./auditService.js";
-import { getDhakaDateParts } from "../utils/dateTime.js";
+import { getDhakaDateParts, toMonthKey } from "../utils/dateTime.js";
+import { getPrepaidMembershipNos } from "./memberSeatService.js";
 import { notifyMonthlyFeeAdded } from "./paymentNotificationService.js";
 
 // ─── createMonthlyChargesForMonth ─────────────────────────────────────────────
@@ -47,15 +48,25 @@ export const createMonthlyChargesForMonth = async ({
   const fee = await getFeeForMonth(month, year);
 
   const result = await runInTransactionWithRetry(async (session) => {
-    const allMembers = await Member.find({ status: "active" })
+    // FIX F34: a member whose seat is already paid through this month (or
+    // later) is NOT billed for it. Registration creates no charge for such a
+    // month, so without this filter the run treated "no charge" as "not
+    // billed yet" and billed an already-paid month.
+    const prepaidNos = await getPrepaidMembershipNos(toMonthKey({ month, year }), session);
+
+    const allMembers = await Member.find({
+      status: "active",
+      ...(prepaidNos.length > 0 ? { membershipNo: { $nin: prepaidNos } } : {}),
+    })
       .select("_id")
       .session(session)
       .lean();
 
     if (allMembers.length === 0) {
-      return { created: 0, skipped: 0, totalMembers: 0 };
+      return { created: 0, skipped: 0, totalMembers: 0, prepaid: prepaidNos.length };
     }
 
+    const now = new Date();
     const operations = allMembers.map(({ _id }) => ({
       updateOne: {
         filter: { member: _id, month, year },
@@ -66,15 +77,21 @@ export const createMonthlyChargesForMonth = async ({
             year,
             amount: fee,
             status: "Unpaid",
+            createdAt: now,
+            updatedAt: now,
           },
         },
         upsert: true,
+        // Existing charges must not be touched: Mongoose would otherwise add
+        // $set.updatedAt to every matched charge on every run.
+        timestamps: false,
       },
     }));
 
     const bulkResult = await MonthlyCharge.bulkWrite(operations, {
       session,
       ordered: false,
+      timestamps: false,
     });
 
     const created = bulkResult.upsertedCount || 0;
@@ -95,13 +112,14 @@ export const createMonthlyChargesForMonth = async ({
           created,
           skipped,
           totalMembers: allMembers.length,
+          prepaidExcluded: prepaidNos.length,
         },
         session,
         required: true,
       });
     }
 
-    return { created, skipped, totalMembers: allMembers.length };
+    return { created, skipped, totalMembers: allMembers.length, prepaid: prepaidNos.length };
   });
 
    // Announce the new month BEFORE credit is applied, so a member's messages
@@ -147,6 +165,7 @@ export const createMonthlyChargesForMonth = async ({
   return {
     created: result.created,
     skipped: result.skipped,
+    prepaid: result.prepaid ?? 0,
     fee,
     month,
     year,

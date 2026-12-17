@@ -30,12 +30,14 @@ import {
 } from "../services/paymentService.js";
 import axiosLib from "axios";
 import { validatePaymentSelection } from "../services/paymentValidationService.js";
-import { recordGatewayConfirmation } from "../services/sslCommerzService.js";
+import { recordGatewayConfirmation, settleOpenSession } from "../services/sslCommerzService.js";
 
 import {
   getMemberFullDashboardData,
   getMemberTransactionHistory,
 } from "../services/dashboardService.js";
+import { isOnlinePaymentEnabled } from "../configs/paymentConfig.js";
+import { writeAuditLog } from "../services/auditService.js";
 
 // ─── GET /api/payments/me/breakdown ───────────────────────────────────────────
 
@@ -141,6 +143,68 @@ export const getMemberHistory = async (req, res) => {
 //   "history": [ ... ]
 // }
 
+// ─── POST /api/payments/me/sessions/:id/cancel ───────────────────────────────
+// The member closes their OWN unfinished online session (left the payment
+// page, wants to pay another way). We never just believe "I didn't pay":
+// SSLCommerz is asked first (settleOpenSession).
+//   PAID      → not cancelled; recorded as received (verified), lock stays
+//   CANCELLED → failed; the member can pay again (online or offline)
+//   UNKNOWN   → nothing changes; try again later (503)
+// Offline reports can never be cancelled here.
+export const cancelOwnPendingSession = async (req, res, next) => {
+  try {
+    const payment = await Payment.findOne({
+      _id: req.params.id,
+      member: req.member._id,
+      status: "pending",
+      gateway: { $ne: "manual" },
+    })
+      .select("_id amount transactionId")
+      .lean();
+
+    if (!payment) {
+      return res.status(404).json({ success: false, message: "No unfinished online payment to cancel" });
+    }
+
+    const outcome = await settleOpenSession(payment, { source: "CANCEL" });
+
+    if (outcome === "PAID") {
+      return res.status(200).json({
+        success: true,
+        result: "PAID",
+        message: "Your payment was received. It is waiting for office approval.",
+      });
+    }
+
+    if (outcome === "UNKNOWN") {
+      return res.status(503).json({
+        success: false,
+        code: "GATEWAY_CHECK_UNAVAILABLE",
+        message: "We couldn't confirm this payment with the gateway right now. Please try again in a few minutes.",
+      });
+    }
+
+    // Not money: the session never reached the ledger. Best-effort audit.
+    await writeAuditLog({
+      action: "PAYMENT_SESSION_CANCELLED",
+      performedBy: req.clerkUserId,
+      targetId: payment._id,
+      description: `Member cancelled an unpaid online payment of ৳${payment.amount} (${payment.transactionId}); gateway confirmed it was not paid`,
+      before: { status: "pending" },
+      after: { status: "failed" },
+      metadata: { memberId: String(req.member._id), transactionId: payment.transactionId },
+    });
+
+    return res.status(200).json({
+      success: true,
+      result: "CANCELLED",
+      message: "Online payment cancelled. You can pay again.",
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 // ─── GET /api/payments/:id/allocations ───────────────────────────────────────
 
 export const getPaymentAllocations = async (req, res) => {
@@ -211,6 +275,18 @@ export const createPaymentSession = async (req, res) => {
   let gatewayUrl = null; // haven't received payment pages link yet
 
   try {
+    // Online payment is OFF until the SSLCommerz merchant account is live.
+    // Enforced here, not only by hiding the button.
+    if (!isOnlinePaymentEnabled()) {
+      return res.status(503).json({
+        success: false,
+        code: "ONLINE_PAYMENT_DISABLED",
+        message:
+          "Online payment is not available yet. Please pay by bKash, Nagad, Rocket, Upay, " +
+          "bank deposit or cash at the office, then report the payment here.",
+      });
+    }
+
     const {
       selectedMonthlyIds = [],
       selectedExtraIds = [],
@@ -256,17 +332,20 @@ export const createPaymentSession = async (req, res) => {
       member: member._id,
       status: { $in: ["pending", "verified", "processing"] },
     })
-      .select("_id status")
+      .select("_id status gateway")
       .lean();
 
     if (existingActive) {
-      return res.status(409).json({
-        success: false,
-        message:
-          existingActive.status === "pending"
-            ? "You already have a payment in progress. Please complete it, or wait a moment and try again, before starting a new one."
-            : "You already have a payment awaiting admin confirmation. Please wait for it to be confirmed before starting a new one.",
-      });
+      let message =
+        "You already have a payment awaiting admin confirmation. Please wait for it to be confirmed before starting a new one.";
+      if (existingActive.gateway === "manual") {
+        message =
+          "You reported an offline payment that the office has not checked yet. Please wait until it is approved or rejected.";
+      } else if (existingActive.status === "pending") {
+        message =
+          "You already have an online payment in progress. Complete it, or cancel it on the payment page, before starting a new one.";
+      }
+      return res.status(409).json({ success: false, message });
     }
 
 //     if there is a already a pending payment then --

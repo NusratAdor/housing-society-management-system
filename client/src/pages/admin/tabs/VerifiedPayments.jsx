@@ -32,8 +32,9 @@ import { formatAmount } from "../../../utils/formatMoney";
 
 import { formatDate, DATE_TIME } from "../../../utils/formatDate";
 import { describePaymentContents } from "../../../utils/paymentSummary";
+import ReconcilePayments from "./ReconcilePayments";
 
-export default function VerifiedPayments({ onCountChange }) {
+export default function VerifiedPayments({ onCountChange, onAttentionChange }) {
   const { axios, getToken } = useAppContext();
 
   const [payments, setPayments] = useState([]);
@@ -43,6 +44,9 @@ export default function VerifiedPayments({ onCountChange }) {
   const [rejectDialog, setRejectDialog] = useState(null); // { paymentId, memberName, amount }
   const [rejectReason, setRejectReason] = useState("");
   const [rejecting, setRejecting] = useState(false);
+  // SSLCommerz marked the payment risky (risk_level 1): the server refuses
+  // to confirm until the admin says they checked it (B4).
+  const [riskTarget, setRiskTarget] = useState(null);
 
   const fetchVerified = useCallback(
     async (silent = false) => {
@@ -75,13 +79,18 @@ export default function VerifiedPayments({ onCountChange }) {
     return () => clearInterval(interval);
   }, [fetchVerified]);
 
-  const handleConfirm = async (payment) => {
+  const handleConfirm = async (payment, { riskChecked = false } = {}) => {
+    if (payment.riskLevel === 1 && !riskChecked) {
+      setRiskTarget(payment);
+      return;
+    }
+    setRiskTarget(null);
     setConfirming(payment._id);
     try {
       const token = await getToken();
       const { data } = await axios.put(
         `/api/payments/${payment._id}/confirm`,
-        {},
+        riskChecked ? { riskChecked: true } : {},
         { headers: { Authorization: `Bearer ${token}` } },
       );
       if (data.success) {
@@ -101,6 +110,10 @@ export default function VerifiedPayments({ onCountChange }) {
         toast.error(data.message || "Failed to confirm payment");
       }
     } catch (e) {
+      if (e.response?.data?.code === "RISK_CHECK_REQUIRED") {
+        setRiskTarget(payment); // flagged after the list loaded
+        return;
+      }
       toast.error(e.response?.data?.message || "Error confirming payment");
       fetchVerified(true); // list may be stale, e.g. another admin already confirmed it
     } finally {
@@ -186,16 +199,19 @@ export default function VerifiedPayments({ onCountChange }) {
         </Button>
       </div>
 
+      <ReconcilePayments
+        onMoved={() => fetchVerified(true)}
+        onCountChange={onAttentionChange}
+      />
+
       <div
         className="flex items-start gap-3 p-4 bg-emerald-50 border border-emerald-200
         rounded-xl mb-4 text-sm text-emerald-700"
       >
         <ShieldCheck className="h-4 w-4 flex-shrink-0 mt-0.5 text-emerald-600" />
         <p>
-          The payment gateway has confirmed these transactions. Confirming here
-          marks the selected dues as paid and/or adds money to the member's
-          credit balance, issues a receipt, and notifies them. Nothing is
-          applied to a member's account until you confirm.
+          The gateway has confirmed these payments. Confirming pays the dues (or adds credit),
+          sends a receipt and notifies the member. Nothing changes until you confirm.
         </p>
       </div>
 
@@ -228,6 +244,11 @@ export default function VerifiedPayments({ onCountChange }) {
                     <span className="text-xs text-gray-400 font-mono">
                       {payment.member?.membershipNo}
                     </span>
+                    {payment.riskLevel === 1 && (
+                      <span className="text-[10px] font-semibold text-red-700 bg-red-100 rounded px-1.5 py-0.5">
+                        Risky — check first
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-gray-500 mt-0.5">
                     ৳{formatAmount(payment.amount)} · verified{" "}
@@ -271,6 +292,37 @@ export default function VerifiedPayments({ onCountChange }) {
           </AnimatePresence>
         </div>
       )}
+
+      <AlertDialog
+        open={!!riskTarget}
+        onOpenChange={(open) => {
+          if (!open) setRiskTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Payment flagged as risky</AlertDialogTitle>
+            <AlertDialogDescription>
+              SSLCommerz marked this ৳{formatAmount(riskTarget?.amount)} payment from{" "}
+              <strong>{riskTarget?.member?.name}</strong> as risky (possible
+              stolen card or fraud). Check it in the SSLCommerz panel or with
+              the member before confirming.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Not yet</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                handleConfirm(riskTarget, { riskChecked: true });
+              }}
+              className="bg-emerald-600 hover:bg-emerald-700"
+            >
+              I have checked — confirm
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={!!rejectDialog}

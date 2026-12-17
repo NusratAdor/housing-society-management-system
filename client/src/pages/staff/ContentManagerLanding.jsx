@@ -7,7 +7,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { Bell, Image, Megaphone, MessageSquare } from "lucide-react";
-import Title from "../../components/Title";
+import AdminPageHeader from "../../components/admin/AdminPageHeader";
 import { useAppContext } from "../../context/AppContext";
 import usePageTitle from "../../hooks/usePageTitle";
 
@@ -23,14 +23,12 @@ const ContentManagerLanding = () => {
   usePageTitle("Content Manager");
 
   return (
-    <div className="w-full bg-white min-h-screen py-8">
-      <div className="max-w-5xl mx-auto px-4 md:px-8">
-        <div className="mb-8">
-          <Title
-            title={`Welcome${staffProfile?.name ? `, ${staffProfile.name}` : ""}`}
-            subTitle="Manage the society's public content."
-          />
-        </div>
+    <div className="w-full bg-white">
+      <div>
+        <AdminPageHeader
+          title={`Welcome${staffProfile?.name ? `, ${staffProfile.name}` : ""}`}
+          description="Manage the society's public content."
+        />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           {QUICK_LINKS.map(({ label, path, icon: Icon, color }) => (

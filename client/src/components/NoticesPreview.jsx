@@ -58,7 +58,7 @@ const NoticesPreview = () => {
     const fetchNotices = async () => {
       try {
         setLoading(true);
-        const response = await axios.get("/api/notices");
+        const response = await axios.get("/api/notices", { params: { limit: 3 } });
         if (response.data.success) {
           setNotices(response.data.notices);
         } else {

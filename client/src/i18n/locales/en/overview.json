@@ -39,6 +39,7 @@
     "welcome": "Welcome to GOMCS",
     "memberId": "Member ID",
     "plots": "Plots",
+    "plotWithSize": "{{plot}} (size {{size}})",
     "designation": "Designation",
     "stats": {
       "newNotices": "New Notices",
@@ -60,12 +61,14 @@
     "new": "New",
     "latestNotifications": "Latest Notifications",
     "noNotifications": "No notifications yet",
-    "paymentOverview": "Payment Overview",
-    "nextDue": "Next Due",
-    "dueAmount": "Due Amount",
+    "paymentOverview": "Payments",
+    "nextDue": "Next due",
+    "dueAmount": "Amount due",
     "dueUnavailable": "— (could not load)",
-    "dueAllClear": "৳0 — All clear!",
-    "lastPayment": "Last Payment",
-    "viewPaymentDetails": "View Payment Details"
+    "dueAllClear": "All paid",
+    "lastPayment": "Last payment",
+    "viewPaymentDetails": "View payment details",
+    "questionsWaiting_one": "{{count}} of your questions is waiting for an answer",
+    "questionsWaiting_other": "{{count}} of your questions are waiting for an answer"
   }
 }

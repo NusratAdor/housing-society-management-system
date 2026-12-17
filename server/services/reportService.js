@@ -17,6 +17,7 @@
 import mongoose from "mongoose";
 import Member from "../models/Member.js";
 import Payment from "../models/Payment.js";
+import { CASH_PAYMENT } from "../utils/paymentFilters.js";
 import PaymentAllocation from "../models/PaymentAllocation.js";
 import MonthlyCharge from "../models/MonthlyCharge.js";
 import ExtraCharge from "../models/ExtraCharge.js";
@@ -25,6 +26,7 @@ import { getMemberDueBreakdown, getMemberDueSummary } from "./paymentService.js"
 import { getMemberCreditBalance, getCreditBalanceMap } from "./creditService.js";
 import { getDirectAllocations, buildAdvanceItem } from "../utils/paymentBreakdown.js";
 import { getStartOfDhakaMonth } from "../utils/dateTime.js";
+import { channelLabel, paymentChannelShort } from "../utils/paymentChannel.js";
 
 const MONTH_NAMES = [
   "", "January", "February", "March", "April", "May", "June",
@@ -38,7 +40,7 @@ const SHORT_MONTHS = [
 
 const formatPlots = (plots = []) =>
   Array.isArray(plots) && plots.length > 0
-    ? plots.map((p) => `${p.plotNo} (${p.plotSize} )`).join(", ")
+    ? plots.map((p) => `${p.plotNo} (size ${p.plotSize})`).join(", ")
     : "-";
 
 const totalPlotArea = (plots = []) =>
@@ -88,7 +90,7 @@ export const getMemberReportData = async ({ memberId, startDate, endDate }) => {
 
       Payment.find({
         member: memberObjectId,
-        status: "completed",
+        ...CASH_PAYMENT,
         paidAt: { $gte: startDate, $lte: endOfDay },
       })
         .sort({ paidAt: 1 })
@@ -165,7 +167,7 @@ export const getMemberReportData = async ({ memberId, startDate, endDate }) => {
         if (charge) {
           monthlyItems.push({
             type: "monthly",
-            description: `Monthly Maintenance — ${MONTH_NAMES[charge.month]} ${charge.year}`,
+            description: `Monthly fee — ${MONTH_NAMES[charge.month]} ${charge.year}`,
             month: charge.month,
             year: charge.year,
             amount: alloc.amount,
@@ -272,13 +274,22 @@ export const getMemberReportData = async ({ memberId, startDate, endDate }) => {
 export const getAdminReportData = async ({ startDate, endDate }) => {
   const endOfDay = endDate; // already the last millisecond of the Dhaka end day
 
-  const payments = await Payment.find({
-    status: "completed",
-    paidAt: { $gte: startDate, $lte: endOfDay },
-  })
-    .populate("member", "name email membershipNo plots")
-    .sort({ paidAt: 1 })
-    .lean();
+  // Opening credit (office advance carried over at registration) is not cash
+  // in this period: shown as its own line so it can be matched with the
+  // office's old books, never added to "Total collected".
+  const [payments, openingAgg] = await Promise.all([
+    Payment.find({
+      ...CASH_PAYMENT,
+      paidAt: { $gte: startDate, $lte: endOfDay },
+    })
+      .populate("member", "name email membershipNo plots")
+      .sort({ paidAt: 1 })
+      .lean(),
+    Payment.aggregate([
+      { $match: { isOpeningCredit: true, paidAt: { $gte: startDate, $lte: endOfDay } } },
+      { $group: { _id: null, total: { $sum: "$amount" }, members: { $sum: 1 } } },
+    ]),
+  ]);
 
   const allocations =
     payments.length > 0
@@ -331,9 +342,40 @@ export const getAdminReportData = async ({ startDate, endDate }) => {
 
   const memberRows = [...memberTotals.values()].sort((a, b) => b.totalPaid - a.totalPaid);
 
+  // Reconciliation: totals per channel, to match the cash book, each MFS
+  // statement, the bank statement and the SSLCommerz settlement report.
+  // Cash received only — credit applied later is never counted here.
+  const byChannelMap = new Map();
+  for (const payment of payments) {
+    const source = payment.gateway === "manual" ? "manual" : "online";
+    const method = payment.method ?? "unknown";
+    const provider = payment.provider ?? "";
+    const key = `${source}|${method}|${provider}`;
+    const row = byChannelMap.get(key) ?? {
+      source, method, provider, label: channelLabel(source, method, provider), count: 0, amount: 0,
+    };
+    row.count += 1;
+    row.amount += payment.amount;
+    byChannelMap.set(key, row);
+  }
+  const byChannel = [...byChannelMap.values()].sort((a, b) => b.amount - a.amount);
+
+  // Approver/recorder names (admins are members): one batched lookup.
+  const staffIds = [...new Set(payments.flatMap((p) => [p.confirmedBy, p.recordedBy]).filter(Boolean))];
+  const staff = staffIds.length
+    ? await Member.find({ clerkUserId: { $in: staffIds } }).select("clerkUserId name").lean()
+    : [];
+  const nameByClerkId = new Map(staff.map((s) => [s.clerkUserId, s.name]));
+  for (const payment of payments) {
+    payment.approvedByName = nameByClerkId.get(payment.confirmedBy) ?? "";
+    payment.recordedByName =
+      payment.recordedByRole === "member" ? "Member" : nameByClerkId.get(payment.recordedBy) ?? "";
+  }
+
   return {
     payments,
     memberRows,
+    byChannel,
     summary: {
       totalCollection,
       totalMonthly,
@@ -342,6 +384,10 @@ export const getAdminReportData = async ({ startDate, endDate }) => {
       totalDuesApplied: totalCollection - totalAdvance,
       totalPayments: payments.length,
       membersWhoPaid: memberRows.length,
+      openingCredit: {
+        total: openingAgg[0]?.total ?? 0,
+        members: openingAgg[0]?.members ?? 0,
+      },
       periodStart: startDate,
       periodEnd: endOfDay,
     },
@@ -475,7 +521,10 @@ export const getMemberStatementData = async ({ memberId, startDate, endDate }) =
       .select("label amount createdAt")
       .lean(),
     Payment.find({ member: memberObjectId, status: "completed" })
-      .select("amount advanceAmount receiptNumber paidAt pendingMonthlyIds pendingExtraIds")
+      .select(
+        "amount advanceAmount receiptNumber paidAt pendingMonthlyIds pendingExtraIds " +
+          "gateway method provider isOpeningCredit",
+      )
       .lean(),
     PaymentAllocation.find({ member: memberObjectId })
       .select("payment chargeId amount allocatedAt")
@@ -492,7 +541,7 @@ export const getMemberStatementData = async ({ memberId, startDate, endDate }) =
     events.push({
       at: getStartOfDhakaMonth(c.year, c.month),
       order: 0,
-      description: `Monthly fee - ${MONTH_NAMES[c.month]} ${c.year}`,
+      description: `Monthly fee — ${MONTH_NAMES[c.month]} ${c.year}`,
       charge: c.amount,
     });
   }
@@ -501,17 +550,29 @@ export const getMemberStatementData = async ({ memberId, startDate, endDate }) =
   }
 
   for (const p of payments) {
+    // Office advance carried over at registration: credit, not cash received.
+    if (p.isOpeningCredit) {
+      events.push({
+        at: p.paidAt,
+        order: 1,
+        description: "Opening credit (office records)",
+        note: `Advance paid at the office before joining, added to credit ${p.amount.toLocaleString("en-US")}`,
+        creditDelta: p.amount,
+      });
+      continue;
+    }
+
     const toCredit = p.advanceAmount || 0;
     const applied = p.amount - toCredit;
     events.push({
       at: p.paidAt,
       order: 1,
-      description: `Payment ${p.receiptNumber || ""}`.trim(),
+      description: [`Payment (${paymentChannelShort(p)})`, p.receiptNumber].filter(Boolean).join(" "),
       note:
         toCredit > 0
           ? applied > 0
-            ? `Applied to charges ${applied.toLocaleString("en-US")} | Added to credit ${toCredit.toLocaleString("en-US")}`
-            : `Added to credit balance ${toCredit.toLocaleString("en-US")}`
+            ? `Used for dues ${applied.toLocaleString("en-US")} | Added to credit ${toCredit.toLocaleString("en-US")}`
+            : `Added to credit ${toCredit.toLocaleString("en-US")}`
           : undefined,
       cash: p.amount,
       cashToCredit: toCredit,
@@ -528,8 +589,8 @@ export const getMemberStatementData = async ({ memberId, startDate, endDate }) =
       at: app.at,
       order: 2,
       description: app.month
-        ? `Credit applied - ${MONTH_NAMES[app.month]} ${app.year}`
-        : "Credit applied",
+        ? `${SHORT_MONTHS[app.month]} ${app.year} fee paid from credit`
+        : "Paid from credit",
       creditUsed: app.amount,
       dueDelta: -app.amount,
       creditDelta: -app.amount,
@@ -632,6 +693,9 @@ export const getSingleReceiptData = async ({ paymentId, memberId }) => {
   if (payment.status !== "completed") {
     throw new Error("Receipts can only be generated for completed payments");
   }
+  if (payment.isOpeningCredit) {
+    throw new Error("Opening credit from the office records has no receipt");
+  }
 
   const allocations = getDirectAllocations(
     payment,
@@ -668,7 +732,7 @@ export const getSingleReceiptData = async ({ paymentId, memberId }) => {
         return c
           ? {
               type: "monthly",
-              description: `Monthly Maintenance — ${MONTH_NAMES[c.month]} ${c.year}`,
+              description: `Monthly fee — ${MONTH_NAMES[c.month]} ${c.year}`,
               month: c.month,
               year: c.year,
               amount: alloc.amount,

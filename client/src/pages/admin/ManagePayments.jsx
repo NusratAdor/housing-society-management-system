@@ -8,17 +8,20 @@
 // Verified.
 
 import React, { useState } from "react";
-import Title            from "../../components/Title";
+import { useSearchParams } from "react-router-dom";
 import PendingPayments  from "./tabs/PendingPayments";
 import VerifiedPayments from "./tabs/VerifiedPayments";
+import ManualPayments   from "./tabs/ManualPayments";
 import CustomCharges    from "./tabs/CustomCharges";
 import FeeSettings      from "./tabs/FeeSettings";
 import FeeHistory       from "./tabs/FeeHistory";
 
 import usePageTitle from "../../hooks/usePageTitle";
+import AdminPageHeader from "../../components/admin/AdminPageHeader";
 
 const TABS = [
   { label: "Verified Payments", key: "verified" },
+  { label: "Reported Payments", key: "manual"   },
   { label: "Pending Sessions",  key: "pending"  },
   { label: "Custom Charges",    key: "charges"  },
   { label: "Fee Settings",      key: "settings" },
@@ -26,26 +29,35 @@ const TABS = [
 ];
 
 const ManagePayments = () => {
-  const [activeTab,      setActiveTab]      = useState("verified");
+  // ?tab=manual opens a tab directly (used by the dashboard "Needs your
+  // attention" links). Unknown values fall back to Verified.
+  const [searchParams] = useSearchParams();
+  const [activeTab,      setActiveTab]      = useState(() =>
+    TABS.some((tab) => tab.key === searchParams.get("tab")) ? searchParams.get("tab") : "verified",
+  );
   const [pendingCount,   setPendingCount]   = useState(0);
   const [verifiedCount,  setVerifiedCount]  = useState(0);
+  // Late online payments waiting to be moved into Verified (amber badge).
+  const [attentionCount, setAttentionCount] = useState(0);
+  const [manualCount,    setManualCount]    = useState(0);
   // FE-FIX-021: tabs stay mounted, so Fee History fetched once and showed
   // the OLD fee after a change. Bumping the key reloads it.
   const [feeVersion,     setFeeVersion]     = useState(0);
   usePageTitle("Manage Payments");
 
   return (
-    <div className="min-h-screen bg-white pb-12">
-      <Title
+    <div className="bg-white pb-12">
+      <AdminPageHeader
         title="Manage Payments"
-        subTitle="Review and confirm payments, assign charges, and manage fee settings."
+        description="Review and confirm payments, add charges and manage the monthly fee."
       />
 
       {/* Tab bar */}
-      <div className="flex gap-0.5 mt-6 border-b border-gray-200 overflow-x-auto scrollbar-hide">
+      <div className="flex gap-0.5 border-b border-gray-200 overflow-x-auto scrollbar-hide">
         {TABS.map(tab => {
           const count =
-            tab.key === "verified" ? verifiedCount :
+            tab.key === "verified" ? verifiedCount + attentionCount :
+            tab.key === "manual"   ? manualCount   :
             tab.key === "pending"  ? pendingCount  :
             0;
           return (
@@ -63,7 +75,8 @@ const ManagePayments = () => {
               {count > 0 && (
                 <span className={`ml-1.5 text-white text-[10px]
                   font-bold rounded-full px-1.5 py-0.5 align-middle ${
-                  tab.key === "verified" ? "bg-emerald-500" : "bg-amber-500"
+                  tab.key === "verified" ? (attentionCount > 0 ? "bg-amber-500" : "bg-emerald-500") :
+                  tab.key === "manual"   ? "bg-blue-500"    : "bg-amber-500"
                 }`}>
                   {count}
                 </span>
@@ -77,7 +90,10 @@ const ManagePayments = () => {
           polling in each tab stays alive and badge counts update even
           when the admin is on another tab. */}
       <div className={activeTab === "verified" ? "" : "hidden"}>
-        <VerifiedPayments onCountChange={setVerifiedCount} />
+        <VerifiedPayments onCountChange={setVerifiedCount} onAttentionChange={setAttentionCount} />
+      </div>
+      <div className={activeTab === "manual"   ? "" : "hidden"}>
+        <ManualPayments onCountChange={setManualCount} />
       </div>
       <div className={activeTab === "pending"  ? "" : "hidden"}>
         <PendingPayments onCountChange={setPendingCount} />

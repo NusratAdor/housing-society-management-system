@@ -16,7 +16,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { ChevronDown, LayoutDashboard } from "lucide-react";
+import { Check, ChevronDown, ShieldCheck, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useAppContext } from "../context/AppContext";
 
@@ -46,9 +46,19 @@ export function useWorkspaceLabel() {
   };
 }
 
-export default function WorkspaceSwitcher({ variant = "light" }) {
+// One icon per workspace, shown on the button and in the list, so the
+// button still says where you are when its text is hidden on phones.
+const WORKSPACE_ICONS = { admin: ShieldCheck, "super-admin": ShieldCheck, member: UserRound };
+
+// collapseOnMobile: used by the dashboard / admin top bars, where space is
+// tight. Below 640 px the button shows only the current workspace's icon
+// (+ arrow), like the account / workspace switchers in Google, Slack or
+// GitHub apps; the full names are in the list it opens. The public navbar
+// does not pass it (its phone menu has its own full-width buttons).
+export default function WorkspaceSwitcher({ variant = "light", collapseOnMobile = false }) {
   const { availableWorkspaces } = useAppContext();
   const workspaceLabel = useWorkspaceLabel();
+  const { t } = useTranslation("navbar");
   const navigate = useNavigate();
   const location = useLocation();
   const [open, setOpen] = useState(false);
@@ -58,8 +68,15 @@ export default function WorkspaceSwitcher({ variant = "light" }) {
     const onClickOutside = (e) => {
       if (ref.current && !ref.current.contains(e.target)) setOpen(false);
     };
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
     document.addEventListener("mousedown", onClickOutside);
-    return () => document.removeEventListener("mousedown", onClickOutside);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onClickOutside);
+      document.removeEventListener("keydown", onKey);
+    };
   }, []);
 
     // This component ONLY handles the multi-workspace dropdown case now.
@@ -88,32 +105,66 @@ export default function WorkspaceSwitcher({ variant = "light" }) {
       ? "bg-white/15 text-white border border-white/25 hover:bg-white/25"
       : "bg-gray-100 text-gray-700 border border-gray-200 hover:bg-gray-200";
 
+  const CurrentIcon = WORKSPACE_ICONS[current.key] ?? UserRound;
+  const currentLabel = workspaceLabel(current);
+  // Admin panels are English-only by decision.
+  const inStaffPanel =
+    location.pathname.startsWith("/admin") || location.pathname.startsWith("/super-admin");
+  const listTitle = inStaffPanel ? "Switch workspace" : t("switchWorkspace");
+
   return (
     <div className="relative" ref={ref}>
-            <button
+      <button
+        type="button"
         onClick={() => setOpen((v) => !v)}
-        className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-sm font-medium transition-colors ${pillClass}`}
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-label={collapseOnMobile ? `${listTitle}: ${currentLabel}` : undefined}
+        title={collapseOnMobile ? currentLabel : undefined}
+        className={`flex items-center gap-1.5 whitespace-nowrap rounded-md py-1.5 text-sm font-medium transition-colors ${
+          collapseOnMobile ? "px-2 sm:px-3.5" : "px-3.5"
+        } ${pillClass}`}
       >
-        <LayoutDashboard className="h-4 w-4" />
-        {workspaceLabel(current)}
-        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
+        <CurrentIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className={collapseOnMobile ? "hidden sm:inline" : undefined}>{currentLabel}</span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+          aria-hidden="true"
+        />
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-2 min-w-[180px] rounded-lg border border-gray-200 bg-white shadow-lg py-1 z-50">
-          {availableWorkspaces.map((w) => (
-            <button
-              key={w.key}
-              onClick={() => { navigate(w.path); setOpen(false); }}
-              className={`w-full text-left px-4 py-2 text-sm transition-colors ${
-                w.key === current.key
-                  ? "bg-emerald-50 text-emerald-700 font-medium"
-                  : "text-gray-700 hover:bg-gray-50"
-              }`}
-            >
-              {workspaceLabel(w)}
-            </button>
-          ))}
+        // Phones (collapsed button): the list spans the screen under the
+        // 56 px top bar, so it can never run off the left edge.
+        <div
+          className={`z-50 rounded-lg border border-gray-200 bg-white py-1 shadow-lg ${
+            collapseOnMobile
+              ? "fixed inset-x-3 top-[3.75rem] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-max sm:min-w-[200px]"
+              : "absolute right-0 top-full mt-2 w-max min-w-[200px]"
+          }`}
+        >
+          <p className="px-4 pb-1.5 pt-2 text-xs font-medium text-gray-500">{listTitle}</p>
+          {availableWorkspaces.map((w) => {
+            const Icon = WORKSPACE_ICONS[w.key] ?? UserRound;
+            const isCurrent = w.key === current.key;
+            return (
+              <button
+                type="button"
+                key={w.key}
+                onClick={() => { navigate(w.path); setOpen(false); }}
+                aria-current={isCurrent ? "page" : undefined}
+                className={`flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm transition-colors ${
+                  isCurrent
+                    ? "bg-emerald-50 font-medium text-emerald-700"
+                    : "text-gray-700 hover:bg-gray-50"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="flex-1">{workspaceLabel(w)}</span>
+                {isCurrent && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

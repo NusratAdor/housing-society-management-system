@@ -84,6 +84,23 @@ export const getFeesForMonths = async (periods, session = null) => {
 // ─── getCurrentFee ────────────────────────────────────────────────────────────
 // Fee of the current Dhaka business month.
 
+// Earliest seat paidThroughMonth the system can bill from ("YYYY-MM"), or null
+// when no fee exists yet. The first billed month is paidThrough + 1 and must
+// have a fee in FeeHistory, so paidThrough may be at most one month before
+// the first fee. Checked when seats are created/edited/imported, so a bad
+// value fails there with a clear message instead of blocking the member's
+// registration later.
+export const getEarliestPaidThroughMonth = async (session = null) => {
+  const query = FeeHistory.findOne().sort({ effectiveFrom: 1 }).select("effectiveFrom");
+  if (session) query.session(session);
+  const first = await query.lean();
+  if (!first) return null;
+
+  const d = new Date(first.effectiveFrom);
+  const before = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1));
+  return `${before.getUTCFullYear()}-${String(before.getUTCMonth() + 1).padStart(2, "0")}`;
+};
+
 export const getCurrentFee = async () => {
   const { month, year } = getDhakaDateParts();
   return getFeeForMonth(month, year);
@@ -115,7 +132,11 @@ export const getFeeHistory = async () => {
 //   option "through Oct" costs 400 − 300 = ৳100
 //   option "through Nov" costs 800 − 300 = ৳500
 //
-// Returns { fees, capacity, options: [{ month, year, fee, cost }], coveredThrough }
+// Window: from the first unbilled month up to `limit` = current Dhaka month +
+// MAX_PREPAY_MONTHS (rolling 5 years). Credit + advance can never go past it.
+//
+// Returns { fees, capacity, options: [{ month, year, fee, cost }],
+//           coveredThrough, limit: { month, year } }
 
 const monthIndex = ({ month, year }) => year * 12 + (month - 1);
 
@@ -129,7 +150,11 @@ const shiftMonth = ({ month, year }, n) => {
 // shiftMonth({12,2026}, 1) -> { month: 1, year: 2027 }
 // shiftMonth({9,2026}, 3) ->{ month: 12, year: 2026 }
 
-export const getPrepayPlan = async ({ newestCharge = null, creditBalance = 0 }) => {
+export const getPrepayPlan = async ({
+  newestCharge = null,
+  creditBalance = 0,
+  paidThrough = null, // seat paidThroughMonth { month, year } (FIX F34)
+}) => {
   const { year, month } = getDhakaDateParts();
   const current = { month, year };  // { month: 11, year: 2026 }
 
@@ -137,7 +162,13 @@ export const getPrepayPlan = async ({ newestCharge = null, creditBalance = 0 }) 
 
   // First month not billed yet: the month after the newest charge, never
   // earlier than the current Dhaka month.
-  const afterNewest = newestCharge ? shiftMonth(newestCharge, 1) : current;  
+  // The seat's paidThroughMonth counts as "billed and paid" too: a member who
+  // joined paid through the current month has no charge for it, and must not
+  // be offered that month again (FIX F34).
+  const latestKnown = [newestCharge, paidThrough]
+    .filter(Boolean)
+    .reduce((a, b) => (a && monthIndex(a) >= monthIndex(b) ? a : b), null);
+  const afterNewest = latestKnown ? shiftMonth(latestKnown, 1) : current;
   
   //newestCharge = { month: 9, year: 2026 }
   // → shiftMonth(..., 1) → October -2026
@@ -152,9 +183,10 @@ export const getPrepayPlan = async ({ newestCharge = null, creditBalance = 0 }) 
 
 // firstUnbilled = { month: 11, year: 2026 }
 
-  const periods = Array.from({ length: MAX_PREPAY_MONTHS }, (_, i) =>
-    shiftMonth(firstUnbilled, i),
-  );
+  // Rolling limit, the same for every member: current month + 60.
+  const limit = shiftMonth(current, MAX_PREPAY_MONTHS);
+  const count = Math.max(0, monthIndex(limit) - monthIndex(firstUnbilled) + 1);
+  const periods = Array.from({ length: count }, (_, i) => shiftMonth(firstUnbilled, i));
 
 //   periods = [
 //   { month: 11, year: 2026 }, // i=0
@@ -216,6 +248,7 @@ export const getPrepayPlan = async ({ newestCharge = null, creditBalance = 0 }) 
       covered > 0
         ? { month: fees[covered - 1].month, year: fees[covered - 1].year }
         : null,
+    limit,
   };
 };
 
@@ -233,30 +266,23 @@ export const getPrepayPlan = async ({ newestCharge = null, creditBalance = 0 }) 
 // }
 
 // ─── createFeeRecord ─────────────────────────────────────────────────────────
-// effectFromNext: true → effective the 1st of NEXT Dhaka month (default)
-//                 false → the 1st of the CURRENT Dhaka month
-// FeeHistory is append-only: a duplicate effective date is rejected.
-// Pass `session` to run inside the caller's transaction.
+// Effective from the 1st of `effectiveMonth` ({ month, year }). The caller
+// validates the month range (feeController). A duplicate effective date is
+// rejected. Pass `session` to run inside the caller's transaction.
 
 export const createFeeRecord = async ({
   amount,
   reason,
   createdBy,
-  effectFromNext = true,
+  effectiveMonth,
   session = null,
 }) => {
-  const { year, month } = getDhakaDateParts();
-
-  // Date.UTC(year, 12, 1) rolls over to January of next year.
-  const monthIdx = effectFromNext ? month : month - 1;
-  const effectiveFrom = new Date(Date.UTC(year, monthIdx, 1));
+  const effectiveFrom = new Date(Date.UTC(effectiveMonth.year, effectiveMonth.month - 1, 1));
 
   const duplicateMessage = (existingAmount) =>
     `A fee change is already recorded effective ${effectiveFrom.toISOString().slice(0, 10)}` +
     (existingAmount !== undefined ? ` (৳${existingAmount})` : "") +
-    `. FeeHistory is append-only. To correct a mistake, set the ` +
-    `corrected amount effective next month, or make a deliberate, manually-audited ` +
-    `correction directly if this one truly needs to change.`;
+    `. If it is a scheduled change that is wrong, cancel it in Fee History first.`;
 
   const existingQuery = FeeHistory.findOne({ effectiveFrom });
   if (session) existingQuery.session(session);

@@ -21,6 +21,7 @@
 // with a clear reason — never by silently marking this charge partial.
 
 import mongoose from "mongoose";
+import { wholeTakaValidator } from "../utils/money.js";
 
 const monthlyChargeSchema = new mongoose.Schema(
   {
@@ -40,7 +41,11 @@ const monthlyChargeSchema = new mongoose.Schema(
     year: {
       type:     Number,
       required: true,
-      min:      [2020, "Year must be 2020 or later"],
+      // Sanity bound only (typo guard). The real lower limit is the start of
+      // the fee history: a charge is never created before it (the office's
+      // history starts July 2015). Same bound as reports and fee-for-month.
+      min:      [2000, "Year must be 2000 or later"],
+      max:      [2100, "Year must be 2100 or earlier"],
     },
 
     // Locked at creation from FeeHistory — never changes after creation.
@@ -48,6 +53,7 @@ const monthlyChargeSchema = new mongoose.Schema(
       type:     Number,
       required: true,
       min:      [1, "Charge amount must be at least 1 BDT"],
+      validate: wholeTakaValidator,
     },
 
     status: {
@@ -73,7 +79,8 @@ const monthlyChargeSchema = new mongoose.Schema(
 
 
 monthlyChargeSchema.index({ member: 1, status: 1 });
-monthlyChargeSchema.index({ member: 1, year: -1, month: -1 });
+// {member, year:-1, month:-1} removed: the unique {member, year, month}
+// index below serves the same queries read backwards.
 
 monthlyChargeSchema.index(
   { member: 1, year: 1, month: 1 },

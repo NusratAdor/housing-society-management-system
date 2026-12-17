@@ -11,6 +11,10 @@ import { supabase } from "../configs/connectSupabase.js";
 
 export const PRIVATE_BUCKET = "member-documents";
 export const PUBLIC_BUCKET = "notice-attachments";
+// PRIVATE bucket for manual-payment proofs (screenshots / deposit slips).
+// Create it in Supabase as Private, 5 MB limit, MIME image/jpeg, image/png,
+// image/webp, application/pdf. Files are only streamed through the backend.
+export const PROOF_BUCKET = "payment-proofs";
 
 // Storage key: random + sanitized name. The original (possibly Bangla) name
 // is kept in MongoDB for display; the key never needs to be readable.
@@ -31,6 +35,23 @@ export const uploadPdf = async ({ bucket, folder, file }) => {
   return path;
 };
 
+// Generic private upload (proofs): keeps the verified MIME type.
+export const uploadPrivateFile = async ({ bucket, folder, file }) => {
+  const path = buildPath(folder, file.originalname);
+  const { error } = await supabase.storage.from(bucket).upload(path, file.buffer, {
+    contentType: file.mimetype,
+    upsert: false,
+  });
+  if (error) throw error;
+  return path;
+};
+
+export const downloadFile = async ({ bucket, path }) => {
+  const { data, error } = await supabase.storage.from(bucket).download(path);
+  if (error) throw error;
+  return Buffer.from(await data.arrayBuffer());
+};
+
 export const publicUrlFor = (path) =>
   supabase.storage.from(PUBLIC_BUCKET).getPublicUrl(path).data.publicUrl;
 
@@ -42,6 +63,16 @@ export const downloadPdf = async ({ bucket, path }) => {
 
 // Best-effort: logs and never throws (an orphan file is harmless; a failed
 // request after the DB already changed is not).
+// Supabase pauses a Free-plan project after a week without database
+// activity. This project uses Supabase only for files, so a quiet week (no
+// upload, no private download) could pause it and every PDF link would stop
+// working. Listing one object is a real Storage API call (it reads the
+// storage tables in Supabase's database). Runs once a day from the jobs.
+export const keepStorageActive = async () => {
+  const { error } = await supabase.storage.from(PRIVATE_BUCKET).list("", { limit: 1 });
+  if (error) throw error;
+};
+
 export const removeFile = async ({ bucket, path }) => {
   if (!path) return;
   try {

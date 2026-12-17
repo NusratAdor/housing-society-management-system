@@ -52,6 +52,8 @@
 
 import { createHash } from "node:crypto";
 import { Resend } from "resend";
+import { getDhakaDateParts } from "../utils/dateTime.js";
+import { groupMonthRows } from "../utils/monthGroups.js";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -109,7 +111,7 @@ const emailError = (message, { name = "email_error", statusCode = null, transien
       statusCode >= 500);
   return error;
 };
-const SOCIETY = "Government Officer's Housing Scheme";
+const SOCIETY = "Government Officers' Housing Scheme";
 const MONTH_NAMES = [
   "",
   "January",
@@ -265,7 +267,7 @@ const emailLayout = ({ title, preheader, bodyContent }) => `
         <tr>
           <td style="padding:18px 0;text-align:center;font-size:12px;
                      line-height:1.6;color:#9ca3af;">
-            © ${new Date().getFullYear()} ${SOCIETY}<br/>
+            © ${getDhakaDateParts().year} ${SOCIETY}<br/>
             This is an automated message — please do not reply directly.
           </td>
         </tr>
@@ -274,40 +276,6 @@ const emailLayout = ({ title, preheader, bodyContent }) => `
   </table>
 </body>
 </html>
-`;
-
-// ─── Row builders (reused across email types) ─────────────────────────────────
-
-const chargeRow = ({ description, subtext, amount, isBold = false }) => `
-  <tr>
-    <td style="padding:10px 16px;border-bottom:1px solid #f1f5f9;
-               font-size:14px;color:#374151;line-height:1.5;">
-      ${esc(description)}
-      ${
-        subtext
-          ? `<br/><span style="font-size:12px;color:#9ca3af;">${esc(subtext)}</span>`
-          : ""
-      }
-    </td>
-    <td style="padding:10px 16px;border-bottom:1px solid #f1f5f9;
-               font-size:14px;text-align:right;white-space:nowrap;
-               font-weight:${isBold ? "700" : "400"};
-               color:${isBold ? "#111827" : "#374151"};">
-      ৳${fmt(amount)}
-    </td>
-  </tr>
-`;
-
-const totalRow = ({ label, amount, color = "#065f46" }) => `
-  <tr style="background:#f0fdf4;">
-    <td style="padding:14px 16px;font-weight:700;font-size:15px;color:${color};">
-      ${label}
-    </td>
-    <td style="padding:14px 16px;text-align:right;font-weight:800;
-               font-size:16px;color:${color};white-space:nowrap;">
-      ৳${fmt(amount)}
-    </td>
-  </tr>
 `;
 
 // ─── Public functions ─────────────────────────────────────────────────────────
@@ -681,149 +649,89 @@ export const sendDueReminderEmail = async ({
   creditShortfall = 0,
   idempotencyKey,
 }) => {
-  const monthlyRows = unpaidMonths
-    .map((m) =>
-      chargeRow({
-        description: `Monthly Maintenance — ${MONTH_NAMES[m.month]} ${m.year}`,
-        amount: m.amount,
-      }),
-    )
-    .join("");
+  // Same minimal statement style as the receipt emails (project rule:
+  // plain white card, description/amount rows, no emoji, no alarm colours).
+  const { month: thisMonth, year: thisYear } = getDhakaDateParts();
+  const monthEnd = `${MONTH_NAMES[thisMonth]} ${thisYear}`;
 
-  const extraRows = unpaidCharges
-    .map((c) =>
-      chargeRow({
-        description: c.label,
-        subtext: c.purpose,
-        amount: c.amount,
-      }),
-    )
-    .join("");
-
-  const hasMonthly = unpaidMonths.length > 0;
-  const hasExtra = unpaidCharges.length > 0;
-
-  const creditNote =
-    creditBalance > 0
-      ? `<p style="margin:0 0 24px;font-size:13px;line-height:1.6;color:#4b5563;">
-           You have ${money(creditBalance)} in credit.
-           ${
-             creditShortfall > 0
-               ? `Add ${money(creditShortfall)} to cover your oldest unpaid month with it, or pay the full amount above and keep your credit.`
-               : "Credit is applied to monthly fees only, not to extra charges."
-           }
-         </p>`
+  const monthlySection =
+    unpaidMonths.length > 0
+      ? statementSection(
+          "Monthly fees",
+          [
+            // Consecutive months at the same fee on one line (138 months → 2 lines).
+            ...groupMonthRows(unpaidMonths).map((g) =>
+              lineRow({
+                label: `Monthly maintenance — ${g.label}`,
+                amount: g.amount,
+              }),
+            ),
+            lineRow({ label: "Monthly fees total", amount: totalMonthlyDue, bold: true }),
+          ].join(""),
+        )
       : "";
 
+  const extraSection =
+    unpaidCharges.length > 0
+      ? statementSection(
+          "Extra charges",
+          [
+            ...unpaidCharges.map((c) =>
+              lineRow({ label: c.label, detail: c.purpose, amount: c.amount }),
+            ),
+            lineRow({ label: "Extra charges total", amount: totalExtraDue, bold: true }),
+          ].join(""),
+        )
+      : "";
+
+  // Must match the payment rules: credit is used first and only clears a
+  // whole month, so with a shortfall the member pays just the difference.
+  const oldest = unpaidMonths[0];
+  const creditNote =
+    creditBalance <= 0
+      ? ""
+      : creditShortfall > 0 && oldest
+        ? noteParagraph(
+            `You have ${money(creditBalance)} in credit. It is used first for ` +
+              `${MONTH_NAMES[oldest.month]} ${oldest.year}: pay only the remaining ` +
+              `${money(creditShortfall)} for that month.`,
+          )
+        : noteParagraph(
+            `You have ${money(creditBalance)} in credit. Credit is used for monthly fees only, not for extra charges.`,
+          );
+
   const bodyContent = `
-    <div style="text-align:center;margin-bottom:28px;">
-      <div style="display:inline-block;background:#fef9c3;border-radius:50%;
-                  width:64px;height:64px;line-height:64px;font-size:32px;">
-        ⏰
-      </div>
-      <p style="margin:12px 0 0;font-size:20px;font-weight:700;color:#854d0e;">
-        Payment Reminder
-      </p>
-      <p style="margin:4px 0 0;font-size:14px;color:#a16207;">
-        Please clear your dues before month-end
-      </p>
-    </div>
-
-    <p style="font-size:15px;color:#374151;margin:0 0 16px;">
-      Dear <strong>${esc(name)}</strong>,
+    <p style="margin:0 0 6px;font-size:15px;color:#111827;">Dear ${esc(name)},</p>
+    <p style="margin:0;font-size:14px;line-height:1.7;color:#4b5563;">
+      You have <strong style="color:#111827;">${money(totalDue)}</strong> outstanding.
+      Please pay it by the end of ${monthEnd}.
     </p>
-    <p style="font-size:14px;color:#6b7280;margin:0 0 24px;line-height:1.7;">
-      This is a friendly reminder that you have outstanding dues of
-      <strong style="font-size:18px;color:#dc2626;">৳${fmt(totalDue)}</strong>
-      that should be cleared before the end of this month.
-    </p>
-
-    ${
-      hasMonthly
-        ? `
-      <p style="font-size:13px;font-weight:600;color:#374151;
-                text-transform:uppercase;letter-spacing:0.5px;margin:0 0 8px;">
-        Monthly Dues
-      </p>
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-             style="border:1px solid #fde68a;border-radius:10px;
-                    overflow:hidden;margin-bottom:20px;background:#fffbeb;">
-        <tbody>
-          ${monthlyRows}
-          ${totalRow({ label: "Monthly Total", amount: totalMonthlyDue, color: "#92400e" })}
-        </tbody>
-      </table>
-    `
-        : ""
-    }
-
-    ${
-      hasExtra
-        ? `
-      <p style="font-size:13px;font-weight:600;color:#374151;
-                text-transform:uppercase;letter-spacing:0.5px;margin:0 0 8px;">
-        Additional Charges
-      </p>
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-             style="border:1px solid #fde68a;border-radius:10px;
-                    overflow:hidden;margin-bottom:20px;background:#fffbeb;">
-        <tbody>
-          ${extraRows}
-          ${totalRow({ label: "Charges Total", amount: totalExtraDue, color: "#92400e" })}
-        </tbody>
-      </table>
-    `
-        : ""
-    }
-
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-           style="border:2px solid #dc2626;border-radius:10px;
-                  overflow:hidden;margin-bottom:28px;">
-      <tr style="background:#fee2e2;">
-        <td style="padding:16px 20px;font-size:16px;font-weight:700;color:#991b1b;">
-          Total Outstanding
-        </td>
-        <td style="padding:16px 20px;text-align:right;font-size:20px;
-                   font-weight:800;color:#dc2626;white-space:nowrap;">
-          ৳${fmt(totalDue)}
-        </td>
-      </tr>
-    </table>
-
-      ${creditNote}
-
-    <div style="text-align:center;">
-      <a href="${FRONTEND}/dashboard"
-         style="display:inline-block;background:#dc2626;color:#ffffff;
-                padding:14px 40px;border-radius:8px;font-size:15px;
-                font-weight:700;text-decoration:none;">
-        Pay Now
-      </a>
-                  <p style="margin:14px 0 0;font-size:12px;color:#9ca3af;">
-        You will receive this reminder once a month while dues remain outstanding.
-      </p>
-    </div>
+    ${monthlySection}
+    ${extraSection}
+    ${statementSection(
+      "Summary",
+      lineRow({ label: "Total outstanding", amount: totalDue, bold: true }),
+    )}
+    ${creditNote}
+    ${noteParagraph(
+      "You receive this reminder once a month while dues remain outstanding. " +
+        "If you have already paid, please ignore it.",
+    )}
+    ${dashboardButton()}
   `;
 
   return sendEmail({
     to,
-    subject: `⏰ Payment Reminder — ৳${fmt(totalDue)} Due`,
+    subject: `Payment reminder: ${money(totalDue)} due`,
     html: emailLayout({
-      title: "Payment Reminder",
-      preheader: `You have ৳${fmt(totalDue)} outstanding. Please review your outstanding balance.`,
+      title: "Payment reminder",
+      preheader: `${money(totalDue)} outstanding · please pay by the end of ${monthEnd}`,
       bodyContent,
     }),
     idempotencyKey,
   });
 };
 
-/**
- * sendContactMessageEmail
- * Forwards a public Contact-page message to the society office.
- * The visitor's address is set as Reply-To, so "Reply" answers them directly.
- * No confirmation is sent to the visitor, so the form cannot be used to
- * email arbitrary third parties.
- */
 export const sendContactMessageEmail = async ({ name, email, subject, message }) => {
   const recipient = process.env.CONTACT_RECIPIENT_EMAIL;
   if (!recipient) {

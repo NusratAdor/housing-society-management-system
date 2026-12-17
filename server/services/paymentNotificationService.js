@@ -90,6 +90,16 @@ export const notifyFeeChanged = ({
       `Advance credit is applied to each month at that month's fee.`,
   });
 
+// Broadcast: a scheduled change that members were told about is cancelled.
+export const notifyFeeChangeCancelled = ({ recordId, cancelledFee, feeAfter, effectiveFrom }) =>
+  createNotificationOnce({
+    eventKey: `FEE_CHANGE_CANCELLED:${recordId}`,
+    content:
+      `The planned monthly fee change to ${money(cancelledFee)} from ` +
+      `${monthLabel(effectiveFrom.getUTCMonth() + 1, effectiveFrom.getUTCFullYear())} is cancelled. ` +
+      `The fee stays ${money(feeAfter)} from that month.`,
+  });
+
 export const notifyCreditApplied = ({
   clerkUserId,
   chargeId,

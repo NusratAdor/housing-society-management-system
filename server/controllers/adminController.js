@@ -21,7 +21,7 @@ import { deactivateMember, lockAdminRoster } from "../services/memberService.js"
 import { runInTransactionWithRetry } from "../utils/transactionRetry.js";
 import { httpError } from "../utils/httpError.js";
 import { normalizePhone } from "../utils/phoneUtils.js";
-import { cleanText, normalizeEmail, normalizePlots } from "../utils/memberValidation.js";
+import { cleanText, normalizeOptionalEmail, normalizePlots } from "../utils/memberValidation.js";
 
 const sendError = (res, label, error) => {
   if (error.statusCode) {
@@ -96,10 +96,11 @@ const normalizeNominee = (nominee) => {
   const phone = normalizePhone(nominee.phone);
   if (!phone) return { error: "Invalid nominee phone number" };
 
-  const email = normalizeEmail(nominee.email);
-  if (!email) return { error: "Invalid nominee email" };
+  // Optional: an empty email removes it.
+  const emailResult = normalizeOptionalEmail(nominee.email);
+  if (emailResult.error) return { error: "Invalid nominee email" };
 
-  return { value: { name, phone, email } };
+  return { value: { name, phone, ...(emailResult.email ? { email: emailResult.email } : {}) } };
 };
 
 const snapshot = (m) => ({

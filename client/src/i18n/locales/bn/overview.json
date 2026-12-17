@@ -39,6 +39,7 @@
     "welcome": "জিওএমসিএস-এ স্বাগতম",
     "memberId": "সদস্য নম্বর",
     "plots": "প্লট",
+    "plotWithSize": "{{plot}} (সাইজ {{size}})",
     "designation": "পদবি",
     "stats": {
       "newNotices": "নতুন নোটিস",
@@ -60,12 +61,14 @@
     "new": "নতুন",
     "latestNotifications": "সর্বশেষ নোটিফিকেশন",
     "noNotifications": "এখনো কোনো নোটিফিকেশন নেই",
-    "paymentOverview": "পেমেন্টের সারসংক্ষেপ",
+    "paymentOverview": "পেমেন্ট",
     "nextDue": "পরবর্তী বকেয়া",
     "dueAmount": "বকেয়ার পরিমাণ",
     "dueUnavailable": "— (লোড করা যায়নি)",
-    "dueAllClear": "৳0 — সব পরিশোধিত!",
+    "dueAllClear": "সব পরিশোধিত",
     "lastPayment": "সর্বশেষ পেমেন্ট",
-    "viewPaymentDetails": "পেমেন্টের বিস্তারিত দেখুন"
+    "viewPaymentDetails": "পেমেন্টের বিস্তারিত দেখুন",
+    "questionsWaiting_one": "আপনার {{count}}টি প্রশ্নের উত্তর এখনো বাকি",
+    "questionsWaiting_other": "আপনার {{count}}টি প্রশ্নের উত্তর এখনো বাকি"
   }
 }

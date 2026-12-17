@@ -46,6 +46,16 @@ const notificationSchema = new mongoose.Schema(
 // lookups, so it replaces the old index (drop "clerkUserId_1" in prod).
 notificationSchema.index({ clerkUserId: 1, createdAt: -1 });
 
+// Retention: notifications are short-lived messages ("your payment was
+// approved", "new notice"), not records. MongoDB deletes each one 180 days
+// after it was created. Nothing is lost: payments, receipts, charges,
+// notices and audit logs are separate collections and are kept for good.
+// (Same 180 days as the email queue.)
+notificationSchema.index(
+  { createdAt: 1 },
+  { expireAfterSeconds: 180 * 24 * 60 * 60 },
+);
+
 notificationSchema.index(
   { eventKey: 1 },
   { unique: true, partialFilterExpression: { eventKey: { $type: "string" } } },

@@ -15,11 +15,14 @@
 
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
+// Imported as a module so the production build fingerprints it (a
+// hard-coded "/src/assets/..." path is not part of the built site).
+import heroImage from "../assets/heroImage8.webp";
 import { useNavigate } from "react-router-dom";
 import { useUser, useClerk } from "@clerk/clerk-react";
 import { useAppContext } from "../context/AppContext";
 import { useTranslation } from "react-i18next";
-
+
 import { useWorkspaceLabel } from "./WorkspaceSwitcher";
 const containerVariants = {
   hidden: {},
@@ -81,11 +84,32 @@ const Hero = () => {
     : t("hero.cta.createProfile");
 
   return (
-    <div className="relative h-screen w-full overflow-hidden">
+    // Full screen, as in the original design (no white band under the
+    // hero). The gate photo has extra plain road added at the bottom, so it
+    // is tall enough for wide screens: on laptops and desktops the whole
+    // gate, sign and both side pillars stay in view; only road is cropped.
+    // svh = the height the phone really shows; 100vh is the fallback.
+    <div className="relative h-screen supports-[height:100svh]:h-svh min-h-[520px] w-full overflow-hidden">
+      {/* The photo is already colour-graded (bright, light cool tone), so no
+          CSS filter. Readability comes from two soft gradients: one behind
+          the transparent navbar (the gate beam behind it is light grey, so
+          white menu text needs it) and one behind the title. */}
       <div
-        className="absolute inset-0 bg-[url('/src/assets/heroImage8.webp')] bg-cover bg-center bg-no-repeat"
-        style={{ filter: "brightness(80%)" }}
-      ></div>
+        // Anchored to the top (the sign must never be cut; extra road at the
+        // bottom is what gets cropped). 52.5% keeps the GOHS pillar centred
+        // when the sides are cropped (narrow screens, phones).
+        className="absolute inset-0 bg-cover bg-[position:52.5%_top] bg-no-repeat"
+        style={{ backgroundImage: `url(${heroImage})` }}
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-black/70 via-black/35 to-transparent"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/50 via-black/15 to-transparent"
+        aria-hidden="true"
+      />
 
       {/* Heading + subheading + CTA button — synced to the loading
           overlay via loadingProfile instead of scroll position. */}

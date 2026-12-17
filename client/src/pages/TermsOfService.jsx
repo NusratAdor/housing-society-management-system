@@ -2,13 +2,17 @@
 //
 // Same pattern as PrivacyPolicy.jsx. Content reflects the actual
 // registration flow, role system, and payment confirmation process
-// already built into this system.
+// already built into this system. Update LAST_UPDATED whenever the
+// text changes.
 
 import React from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ChevronRight } from "lucide-react";
 import usePageTitle from "../hooks/usePageTitle";
+
+// A legal page shows the date its TEXT last changed, never today's date.
+const LAST_UPDATED = "17 December 2026";
 
 const Section = ({ title, children }) => (
   <div className="mb-8 last:mb-0">
@@ -66,64 +70,79 @@ const TermsOfService = () => {
 
           <div className="p-6 md:p-10">
             <p className="text-xs text-gray-400 mb-8">
-              Last updated: {new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}
+              Last updated: {LAST_UPDATED}
             </p>
 
             <Section title="1. Acceptance of Terms">
               <p>
-                By registering for and using this platform, you agree to these
-                Terms of Service. If you do not agree, please do not use the
-                System.
+                These Terms apply to the online platform ("the System") of the
+                Government Officers' Housing Scheme ("GOHS," "the Society"). By
+                registering for and using the System, you agree to these Terms. If
+                you do not agree, please do not use the System.
               </p>
             </Section>
 
             <Section title="2. Eligibility & Membership Verification">
               <p>
-                Registration is limited to individuals holding a membership number
-                pre-approved by the Society. Providing false information, or
-                attempting to register using a membership number that does not
-                belong to you, may result in your account being removed.
+                Registration is limited to members whose membership number and
+                phone number are already in the Society's records. Providing false
+                information, or attempting to register using a membership number
+                that does not belong to you, may result in your account being
+                removed.
               </p>
             </Section>
 
             <Section title="3. Your Account">
               <p>
-                You are responsible for maintaining the confidentiality of your
-                account credentials and for all activity that occurs under your
-                account. Your membership number, once registered, is permanent and
-                cannot be changed — it is the key record tying your profile to your
-                dues and payment history.
+                You are responsible for keeping your login details confidential and
+                for all activity under your account. Please keep your contact
+                details up to date so that you receive receipts and reminders.
+              </p>
+              <p>
+                Your membership number, once registered, is permanent and cannot be
+                changed. It is the key record tying your profile to your dues and
+                payment history.
               </p>
             </Section>
 
             <Section title="4. Membership Dues & Payments">
               <ul className="list-disc pl-5 space-y-1">
                 <li>
-                  Monthly maintenance dues are generated automatically each month
-                  at the fee rate approved by the Society at that time.
+                  Monthly dues are added on the first day of each month at the fee
+                  the Society has set for that month. Dues from before you joined
+                  the System are taken from the Society office's records.
                 </li>
                 <li>
-                  Payments made through the System are first confirmed by the
-                  payment gateway, then reviewed and approved by an authorized
-                  Admin before being applied to your account. A receipt is issued
-                  once a payment is confirmed.
+                  You can pay at the Society office, or by bank or mobile transfer
+                  and then uploading proof of the payment. Online payment will be
+                  offered when it is available.
                 </li>
                 <li>
-                  Advance payments may be made and will be automatically applied
-                  to future dues as they become due.
+                  Every payment is checked and confirmed by an authorized Admin
+                  before it is applied to your account. A receipt is issued once a
+                  payment is confirmed.
+                </li>
+                <li>Unpaid months are settled in order, starting with the oldest.</li>
+                <li>
+                  Payments made in advance are kept as credit, up to five years
+                  ahead. Credit pays each month's fee automatically at the fee set
+                  for that month; if the fee has increased, you pay the difference.
                 </li>
                 <li>
-                  The Society reserves the right to change the monthly fee, with
-                  reasonable notice, and to add one-off charges for specific
-                  Society expenses.
+                  The Society may change the monthly fee for future months, with
+                  advance notice through the System. Fees for past months are never
+                  changed.
+                </li>
+                <li>
+                  The Society may add one-off charges for specific Society expenses.
                 </li>
               </ul>
             </Section>
 
             <Section title="5. Roles & Access">
               <p>
-                The System operates with distinct access levels — Member, Admin,
-                Content Manager, and Super Admin — each with defined permissions.
+                The System operates with distinct access levels (Member, Admin,
+                Content Manager, and Super Admin), each with defined permissions.
                 Access beyond the standard Member role is granted solely at the
                 discretion of the Society's authorized administrators.
               </p>
@@ -132,7 +151,11 @@ const TermsOfService = () => {
             <Section title="6. Acceptable Use">
               <p>You agree not to:</p>
               <ul className="list-disc pl-5 space-y-1">
-                <li>Submit false, misleading, or abusive content through the notices, gallery, or question features</li>
+                <li>Upload false, altered, or another person's payment proofs</li>
+                <li>
+                  Submit false, misleading, or abusive content in your profile,
+                  questions, service requests, or contact messages
+                </li>
                 <li>Attempt to access another member's account or data</li>
                 <li>Attempt to interfere with or disrupt the System's normal operation</li>
               </ul>
@@ -141,9 +164,9 @@ const TermsOfService = () => {
             <Section title="7. Suspension & Termination">
               <p>
                 The Society may suspend or remove a member's account for violation
-                of these Terms, non-payment of dues, or at the Society's reasonable
-                discretion. If your membership is removed, your associated System
-                records will be deleted in accordance with our Privacy Policy.
+                of these Terms or in accordance with the Society's rules. If your
+                membership is removed, your account is closed, but your payment and
+                audit records are kept as described in our Privacy Policy.
               </p>
             </Section>
 
@@ -154,7 +177,9 @@ const TermsOfService = () => {
                 Society and its System administrators are not liable for
                 temporary service interruptions, delays in email delivery, or
                 third-party payment gateway issues outside the System's direct
-                control.
+                control. If you believe your dues or payments are shown
+                incorrectly, contact the Society office and the records will be
+                checked.
               </p>
             </Section>
 
@@ -167,17 +192,18 @@ const TermsOfService = () => {
 
             <Section title="10. Changes to These Terms">
               <p>
-                These Terms may be updated from time to time. Continued use of the
-                System after changes take effect constitutes acceptance of the
-                revised Terms.
+                These Terms may be updated from time to time. Material changes will
+                be announced through a notice on the System, and the date at the
+                top of this page will change. Continued use of the System after
+                changes take effect constitutes acceptance of the revised Terms.
               </p>
             </Section>
 
             <Section title="11. Contact Us">
               <p>
                 For questions about these Terms, please contact the Society office
-                through the Contact page or the in-app question feature on your
-                member dashboard.
+                through the Contact page or the question feature on your member
+                dashboard.
               </p>
             </Section>
           </div>

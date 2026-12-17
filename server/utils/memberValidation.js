@@ -19,6 +19,16 @@ export const normalizeEmail = (value) => {
   return email;
 };
 
+// Optional email (e.g. the nominee's): empty or missing → { email: undefined };
+// anything else must be a valid email → { email }, otherwise { error: true }.
+export const normalizeOptionalEmail = (value) => {
+  if (value === undefined || value === null) return { email: undefined };
+  if (typeof value !== "string") return { error: true };
+  if (!value.trim()) return { email: undefined };
+  const email = normalizeEmail(value);
+  return email ? { email } : { error: true };
+};
+
 // Membership number: digits only, no leading zeros, never 0.
 // Accepts 101 or "101" or "010". Always returns a canonical STRING ("10"), or null.
 export const normalizeMembershipNo = (value) => {

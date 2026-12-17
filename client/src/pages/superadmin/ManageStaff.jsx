@@ -8,7 +8,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "react-hot-toast";
 import { ShieldCheck, Trash2 } from "lucide-react";
-import Title from "../../components/Title";
+import AdminPageHeader from "../../components/admin/AdminPageHeader";
 import { useAppContext } from "../../context/AppContext";
 import usePageTitle from "../../hooks/usePageTitle";
 
@@ -117,9 +117,7 @@ const ManageStaff = () => {
 
   return (
     <div className="w-full">
-      <div className="mb-8">
-        <Title title="Manage Staff" subTitle="Grant or revoke Super Admin and Content Manager access." />
-      </div>
+      <AdminPageHeader title="Manage Staff" description="Grant or remove Super Admin and Content Manager access." />
 
       <form
         onSubmit={handleInvite}

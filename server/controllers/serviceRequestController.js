@@ -3,6 +3,7 @@ import Notification from "../models/Notification.js";
 import { parseDateString, getDhakaDateParts } from "../utils/dateTime.js";
 import { normalizePhone, isValidPhone } from "../utils/phoneUtils.js";
 import { httpError } from "../utils/httpError.js";
+import { getGuestHouseRate, setGuestHouseRate } from "../services/serviceRateService.js";
 
 const SERVICE_NAMES = {
   "guest-house": "guest house booking",
@@ -134,6 +135,31 @@ export const getServiceRequests = async (req, res) => {
     return res.status(200).json({ success: true, requests });
   } catch (error) {
     return sendError(res, "getServiceRequests", error);
+  }
+};
+
+// ─── Public: GET /api/service-requests/rates ────────────────────────────────
+// Rate shown on the Services pages (no login needed, like the pages).
+export const getServiceRates = async (req, res) => {
+  try {
+    const guestHouse = await getGuestHouseRate();
+    return res.status(200).json({ success: true, guestHouse });
+  } catch (error) {
+    return sendError(res, "getServiceRates", error);
+  }
+};
+
+// ─── Admin: PUT /api/admin/service-rates/guest-house ───────────────────────
+// Only `amount` is read from the body.
+export const updateGuestHouseRate = async (req, res) => {
+  try {
+    const result = await setGuestHouseRate({
+      amount: req.body?.amount,
+      performedBy: req.clerkUserId,
+    });
+    return res.status(200).json({ success: true, guestHouse: { amount: result.amount } });
+  } catch (error) {
+    return sendError(res, "updateGuestHouseRate", error);
   }
 };
 

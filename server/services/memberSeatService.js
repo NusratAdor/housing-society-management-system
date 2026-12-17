@@ -26,6 +26,8 @@
 import mongoose from "mongoose";
 
 import MonthlyCharge from "../models/MonthlyCharge.js";
+import MemberSeat from "../models/MemberSeat.js";
+import Member from "../models/Member.js";
 
 import { getDhakaDateParts } from "../utils/dateTime.js";
 import { getFeesForMonths } from "./feeService.js";
@@ -64,6 +66,42 @@ const addOneMonth = ({ year, month }) => {
     year,
     month: month + 1,
   };
+};
+
+// ─── Seat paid-through lookups ──────────────────────────────────────────────
+//
+// A claimed seat is locked (memberSeatController refuses edits), so its
+// paidThroughMonth is a stable fact: "dues settled outside the system through
+// this month". Every place that bills or prices months must respect it, not
+// only registration (FIX F34: the daily billing run used to bill a member who
+// registered with paidThroughMonth = the current month).
+
+// Membership numbers whose claimed seat is already paid through `monthKey`
+// ("YYYY-MM") or later. ONE query; "YYYY-MM" strings compare correctly.
+export const getPrepaidMembershipNos = async (monthKey, session = null) => {
+  const query = MemberSeat.find({
+    isClaimed: true,
+    paidThroughMonth: { $gte: monthKey },
+  }).select("membershipNo");
+  if (session) query.session(session);
+
+  const seats = await query.lean();
+  return seats.map((seat) => seat.membershipNo);
+};
+
+// The member's seat paidThroughMonth as { month, year }, or null.
+export const getSeatPaidThrough = async (memberId) => {
+  const member = await Member.findById(memberId).select("membershipNo").lean();
+  if (!member) return null;
+
+  const seat = await MemberSeat.findOne({
+    membershipNo: member.membershipNo,
+    isClaimed: true,
+  })
+    .select("paidThroughMonth")
+    .lean();
+
+  return parsePaidThroughMonth(seat?.paidThroughMonth);
 };
 
 // ─── generateBackdatedCharges ───────────────────────────────────────────────

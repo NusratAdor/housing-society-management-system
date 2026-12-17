@@ -21,6 +21,7 @@ const auditLogSchema = new mongoose.Schema(
       required: true,
       enum: [
         "FEE_CHANGED",
+        "FEE_CHANGE_CANCELLED",
         "CHARGE_CREATED",
         "CHARGE_CANCELLED",
         "PAYMENT_APPROVED",
@@ -32,6 +33,11 @@ const auditLogSchema = new mongoose.Schema(
         "MEMBER_REMOVED",
         "MEMBER_ROLE_CHANGED",
         "MONTHLY_DUES_ADDED",
+        "MONTHLY_CHARGE_VOIDED",
+        "PAYMENT_SUBMITTED",
+        "PAYMENT_RECORDED",
+        "PAYMENT_SESSION_CANCELLED",
+        "PAYMENT_RECONCILED",
         "STAFF_INVITED",
         "STAFF_ROLE_CHANGED",
         "STAFF_REVOKED",
@@ -41,6 +47,7 @@ const auditLogSchema = new mongoose.Schema(
         "SEAT_DELETED",
         "SEAT_IMPORTED",
         "STAFF_ACTIVATED",
+        "SERVICE_RATE_CHANGED",
       ],
     },
 

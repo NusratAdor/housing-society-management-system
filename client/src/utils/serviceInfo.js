@@ -5,8 +5,8 @@
 // it stays in English and must not be translated or renamed; .key only
 // picks the label shown in the member's language.
 
-// Shown to members only. Billing is handled by the office.
-export const GUEST_HOUSE_RATE = 200; // BDT per night
+// The guest house rate is set by an admin (Service Requests page) and read
+// with hooks/useGuestHouseRate.js. Billing is handled by the office.
 
 export const UTILITY_SERVICES = {
   water: {

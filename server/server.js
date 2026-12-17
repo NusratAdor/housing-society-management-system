@@ -13,6 +13,9 @@
 //     a second, unused client: removed.
 //   - Graceful shutdown on SIGTERM/SIGINT (deploys/restarts): stop accepting
 //     requests, let in-flight ones finish, close MongoDB, exit.
+// Error monitoring first, so it is active before anything else runs.
+import "./instrument.js";
+import * as Sentry from "@sentry/node";
 import express from "express";
 import mongoose from "mongoose";
 import "dotenv/config";
@@ -72,6 +75,15 @@ app.use(
     exposedHeaders: ["Content-Disposition"],
   })
 );
+
+// Health check for uptime monitoring (Sentry Uptime, Coolify). Public, cheap,
+// before auth and the rate limiter. Says only whether the API and the
+// database are up: 200 {"status":"ok"} or 503 {"status":"unavailable"}.
+app.get("/health", (req, res) => {
+  const dbUp = mongoose.connection.readyState === 1;
+  res.set("Cache-Control", "no-store");
+  res.status(dbUp ? 200 : 503).json({ status: dbUp ? "ok" : "unavailable" });
+});
 
 // Clerk webhook — must be mounted before express.json() so
 // verifyWebhook() receives the raw request body.
@@ -159,6 +171,7 @@ const shutdown = (signal) => {
   setTimeout(() => process.exit(1), 10_000).unref();
   server.close(async () => {
     await mongoose.connection.close().catch(() => {});
+    await Sentry.close(2000).catch(() => {}); // send any queued error reports
     process.exit(0);
   });
 };

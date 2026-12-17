@@ -31,5 +31,20 @@
     "startDate": "Start date",
     "endDate": "End date",
     "clear": "Clear"
+  },
+  "board": {
+    "recentTitle": "Recent notices",
+    "recentHint": "Posted in the last {{days}} days",
+    "recentEmpty": "No new notices in the last {{days}} days.",
+    "archiveTitle": "Archive",
+    "archiveHint": "Older notices, by year",
+    "archiveEmpty": "No archived notices yet.",
+    "results_one": "{{count}} result",
+    "results_other": "{{count}} results",
+    "noResults": "No notices match your search.",
+    "page": "Page {{page}} of {{total}}",
+    "previous": "Previous",
+    "next": "Next",
+    "loadFailed": "Could not load notices. Try again."
   }
 }

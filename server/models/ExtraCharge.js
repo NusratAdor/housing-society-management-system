@@ -18,6 +18,7 @@
 //   - Each charge tracks its own payment status independently
 
 import mongoose from "mongoose";
+import { wholeTakaValidator } from "../utils/money.js";
 
 const extraChargeSchema = new mongoose.Schema(
   {
@@ -45,6 +46,7 @@ const extraChargeSchema = new mongoose.Schema(
       type:     Number,
       required: true,
       min:      [1, "Charge amount must be at least 1 BDT"],
+      validate: wholeTakaValidator,
     },
 
     dueDate: {

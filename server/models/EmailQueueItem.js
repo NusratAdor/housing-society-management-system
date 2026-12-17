@@ -38,6 +38,9 @@ const emailQueueItemSchema = new mongoose.Schema(
     // First failed send attempt. Transient errors are retried for ~23 h from
     // here (Resend keeps an idempotency key for 24 h from the first request).
     firstAttemptAt: { type: Date },
+    // Earliest time the dispatcher may try this item again (backoff after a
+    // failed attempt). Missing = due now.
+    nextAttemptAt: { type: Date },
         // Optional idempotency key: one email per business event, independent of
     // whether the in-app notification already exists.
     dedupeKey:  { type: String, trim: true },
@@ -50,6 +53,19 @@ emailQueueItemSchema.index({ type: 1, status: 1 });
 emailQueueItemSchema.index(
   { dedupeKey: 1 },
   { unique: true, partialFilterExpression: { dedupeKey: { $type: "string" } } },
+);
+
+// Retention: delivered and skipped emails are removed after 180 days. They
+// hold personal data (name, email, amounts) and are only needed for the daily
+// caps (today) and dedupe of recent events. Failed and pending items are kept.
+// The receipt itself stays forever in Payment / PaymentAllocation.
+emailQueueItemSchema.index(
+  { updatedAt: 1 },
+  {
+    name: "retention_sent_skipped_180d",
+    expireAfterSeconds: 180 * 24 * 60 * 60,
+    partialFilterExpression: { status: { $in: ["sent", "skipped"] } },
+  },
 );
 
 export default mongoose.model("EmailQueueItem", emailQueueItemSchema);

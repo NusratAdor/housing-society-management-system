@@ -1,20 +1,29 @@
 // client/src/pages/admin/tabs/FeeHistory.jsx
-// Read-only audit view of all fee changes.
-// Most recent change highlighted as "Current".
+// Every fee change, newest first. Status (current / scheduled / past) and
+// whether a change can be cancelled come from the server (Dhaka calendar),
+// not the device clock. Only a scheduled change can be cancelled.
 
 import React, { useState, useEffect, useCallback } from "react";
 import { motion } from "framer-motion";
 import { toast } from "react-hot-toast";
-import { History, TrendingUp, TrendingDown, Minus } from "lucide-react";
+import { History, TrendingUp, TrendingDown, Minus, X } from "lucide-react";
 import { useAppContext } from "../../../context/AppContext";
+import ConfirmActionDialog from "../../../components/admin/ConfirmActionDialog";
 import { formatAmount } from "../../../utils/formatMoney";
 import { formatDate } from "../../../utils/formatDate";
+import { getApiErrorMessage } from "../../../utils/apiError";
+
+const monthLabel = (iso) =>
+  new Date(iso).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
 export default function FeeHistory() {
   const { axios, getToken } = useAppContext();
 
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelling, setCancelling] = useState(false);
 
   const fetchHistory = useCallback(async () => {
     try {
@@ -35,6 +44,33 @@ export default function FeeHistory() {
     fetchHistory();
   }, [fetchHistory]);
 
+  const closeCancel = () => {
+    if (cancelling) return;
+    setCancelTarget(null);
+    setCancelReason("");
+  };
+
+  const confirmCancel = async () => {
+    if (!cancelTarget || cancelling) return;
+    setCancelling(true);
+    try {
+      const token = await getToken();
+      const { data } = await axios.delete(`/api/settings/fee-history/${cancelTarget._id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        data: { reason: cancelReason.trim() },
+      });
+      toast.success(data.message || "Scheduled fee change cancelled");
+      setCancelTarget(null);
+      setCancelReason("");
+      fetchHistory();
+    } catch (e) {
+      toast.error(getApiErrorMessage(e, "Could not cancel the fee change"));
+      fetchHistory(); // it may have started meanwhile
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="mt-6 space-y-3 max-w-xl">
@@ -45,12 +81,6 @@ export default function FeeHistory() {
     );
   }
 
-  const now = new Date();
-  // history is sorted newest first, so the first record already in effect is "current"
-  const currentIndex = history.findIndex(
-    (r) => new Date(r.effectiveFrom) <= now,
-  );
-
   return (
     <div className="mt-6 max-w-xl">
       <div className="flex items-center gap-2 mb-5">
@@ -60,8 +90,8 @@ export default function FeeHistory() {
             Fee Change History
           </h3>
           <p className="text-xs text-gray-400 mt-0.5">
-            Every change is permanent. Historical charges always use the fee
-            that was active when they were created.
+            A fee that has started is permanent: charges keep the fee of their
+            month. A scheduled change can be cancelled until its month starts.
           </p>
         </div>
       </div>
@@ -77,8 +107,8 @@ export default function FeeHistory() {
       ) : (
         <div className="space-y-3">
           {history.map((record, idx) => {
-            const isCurrent = idx === currentIndex;
-            const isScheduled = new Date(record.effectiveFrom) > now;
+            const isCurrent = record.status === "current";
+            const isScheduled = record.status === "scheduled";
             const prevAmount = history[idx + 1]?.amount;
             const diff = prevAmount ? record.amount - prevAmount : null;
             const TrendIcon =
@@ -159,13 +189,7 @@ export default function FeeHistory() {
                     <p className="text-xs text-gray-500 mt-0.5">
                       Effective from:{" "}
                       <span className="font-medium text-gray-700">
-                        {new Date(record.effectiveFrom).toLocaleDateString(
-                          "en-GB",
-                          {
-                            month: "long",
-                            year: "numeric",
-                          },
-                        )}
+                        {monthLabel(record.effectiveFrom)}
                       </span>
                     </p>
                     {record.reason && (
@@ -177,12 +201,56 @@ export default function FeeHistory() {
                       Set on {formatDate(record.createdAt)}
                     </p>
                   </div>
+                  {record.cancellable && (
+                    <button
+                      type="button"
+                      onClick={() => setCancelTarget(record)}
+                      className="flex-shrink-0 inline-flex items-center gap-1 rounded-lg border
+                        border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-600
+                        hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                    >
+                      <X className="h-3.5 w-3.5" /> Cancel
+                    </button>
+                  )}
                 </div>
               </motion.div>
             );
           })}
         </div>
       )}
+
+      <ConfirmActionDialog
+        open={Boolean(cancelTarget)}
+        title="Cancel this scheduled fee change?"
+        description={
+          cancelTarget && (
+            <>
+              <p>
+                <strong>৳{formatAmount(cancelTarget.amount)}</strong> from{" "}
+                <strong>{monthLabel(cancelTarget.effectiveFrom)}</strong> will not start.
+                The fee before it stays in force. Members are notified.
+              </p>
+              <label htmlFor="cancel-reason" className="block text-xs font-medium text-gray-500 mt-3 mb-1">
+                Reason <span className="text-gray-400 font-normal">(optional, kept in the audit log)</span>
+              </label>
+              <input
+                id="cancel-reason"
+                type="text"
+                maxLength={500}
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="e.g. Entered by mistake"
+                className="w-full p-2 border border-gray-300 rounded-lg text-sm
+                  focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-primary)]"
+              />
+            </>
+          )
+        }
+        confirmLabel="Cancel fee change"
+        busy={cancelling}
+        onConfirm={confirmCancel}
+        onCancel={closeCancel}
+      />
     </div>
   );
 }

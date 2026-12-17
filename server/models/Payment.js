@@ -24,6 +24,7 @@
 //   any re-derivation or ambiguity about what was actually paid for.
 
 import mongoose from "mongoose";
+import { wholeTakaValidator } from "../utils/money.js";
 
 const paymentSchema = new mongoose.Schema(
   {
@@ -38,6 +39,7 @@ const paymentSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: [1, "Payment amount must be at least 1 BDT"],
+      validate: wholeTakaValidator,
     },
 
     // Unique transaction ID — from SSLCommerz for gateway payments,
@@ -160,19 +162,64 @@ const paymentSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       min: [0, "Advance amount cannot be negative"],
-      validate: {
-        validator: function (value) {
-          // 'this' is the document being validated — amount must already
-          // be set (it always is, both are set together at creation).
-          return value <= this.amount;
+      validate: [
+        wholeTakaValidator,
+        {
+          validator: function (value) {
+            // 'this' is the document being validated — amount must already
+            // be set (it always is, both are set together at creation).
+            return value <= this.amount;
+          },
+          message: "Advance amount cannot exceed the total payment amount",
         },
-        message: "Advance amount cannot exceed the total payment amount",
-      },
+      ],
     },
 
     processingAt: {
       type: Date,
     },
+
+    // ── Channel details (same ledger for every channel) ────────────────────
+    // `gateway` above is the SOURCE: "sslcommerz" (verified by the gateway's
+    // validation API) or "manual" (verified by an admin against the
+    // society's own statement / cash book).
+    method: {
+      type: String,
+      enum: ["mobile_banking", "card", "internet_banking", "bank_transfer", "cash"],
+    },
+    // bkash | nagad | rocket | upay | visa | mastercard | amex | bank name …
+    provider: { type: String, trim: true, lowercase: true, maxlength: 60 },
+    // MFS TrxID / bank reference / SSLCommerz bank_tran_id. UNIQUE per channel
+    // (index below): one real money reference can be recorded only once.
+    externalRef: { type: String, trim: true, maxlength: 80 },
+    // Cash only: the office's own receipt-book number, free text, optional.
+    // Deliberately NOT unique — how the office numbers its books is unknown
+    // (books may restart each year), so it is a note for people, not a key.
+    receiptBookNo: { type: String, trim: true, maxlength: 30 },
+    // Sender MFS number or account hint (manual only).
+    payerAccount: { type: String, trim: true, maxlength: 40 },
+    // When the money actually moved (may differ from when it was entered).
+    receivedAt: { type: Date },
+    // Optional screenshot/slip in the PRIVATE "payment-proofs" bucket.
+    proofFile: {
+      path: { type: String },
+      mimeType: { type: String },
+      size: { type: Number },
+      originalName: { type: String, maxlength: 120 },
+    },
+    // Maker: Clerk user id of whoever submitted/recorded it.
+    recordedBy: { type: String },
+    recordedByRole: { type: String, enum: ["member", "admin", "system"] },
+    // Gateway only: raw card_type for reconciliation, and SSLCommerz
+    // risk_level (1 = risky: admin must check before confirming).
+    gatewayCardType: { type: String, maxlength: 80 },
+    riskLevel: { type: Number },
+
+    // Credit carried over from the office records at registration (the
+    // seat's openingCredit). Counts as credit, never as cash received:
+    // cash reports and totals use CASH_PAYMENT (utils/paymentFilters.js).
+    // No receipt. At most one per member (transactionId "OPENING-<memberId>").
+    isOpeningCredit: { type: Boolean },
   },
   {
     timestamps: true,
@@ -199,5 +246,23 @@ paymentSchema.index(
     },
   },
 );
+
+// One money reference is recorded once per channel: the same bKash TrxID can't
+// be reported twice (typo, double submit, two members). A rejected or failed
+// record frees the reference, so a corrected resubmission works.
+paymentSchema.index(
+  { gateway: 1, provider: 1, externalRef: 1 },
+  {
+    unique: true,
+    name: "unique_external_reference",
+    partialFilterExpression: {
+      externalRef: { $type: "string" },
+      status: { $in: ["pending", "verified", "processing", "completed"] },
+    },
+  },
+);
+
+// Admin "awaiting verification" list (manual, pending, oldest first).
+paymentSchema.index({ gateway: 1, status: 1, createdAt: 1 });
 
 export default mongoose.model("Payment", paymentSchema);

@@ -33,7 +33,16 @@ import {
   normalizePhone,
   isValidPhone,
 } from "../utils/phoneUtils.js";
-import { getDhakaDateParts } from "../utils/dateTime.js";
+import {
+  getLatestAllowedPaidThroughMonth,
+  checkLatestPaidThrough,
+} from "../utils/paidThroughMonth.js";
+import { getEarliestPaidThroughMonth } from "./feeService.js";
+import {
+  parseOpeningCredit,
+  getOpeningCreditLimit,
+  checkOpeningCreditLimit,
+} from "./openingCreditService.js";
 
 const PAID_THROUGH_MONTH_REGEX =
   /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -57,16 +66,6 @@ const normalizeHeader = (value) => {
     .toLowerCase();
 };
 
-const getCurrentMonth = () => {
-  const { year, month } = getDhakaDateParts();
-
-  return `${year}-${String(month).padStart(2, "0")}`;
-};
-
-const isFuturePaidThroughMonth = (value) => {
-  return value > getCurrentMonth();
-};
-
 const normalizeRowKeys = (row) => {
   const normalized = {};
 
@@ -77,7 +76,13 @@ const normalizeRowKeys = (row) => {
   return normalized;
 };
 
-const validateRow = (row, line) => {
+const validateRow = (
+  row,
+  line,
+  earliestPaidThrough = null,
+  latestPaidThrough = getLatestAllowedPaidThroughMonth(),
+  creditLimit = null,
+) => {
   const errors = [];
 
   const membershipNo = normalizeMembershipNo(
@@ -123,10 +128,22 @@ const validateRow = (row, line) => {
     errors.push(
       "paidThroughMonth must be in YYYY-MM format",
     );
-  } else if (isFuturePaidThroughMonth(paidThroughMonth)) {
+  } else if (paidThroughMonth > latestPaidThrough) {
+    // Advance paid at the office goes in the openingCredit column instead.
+    errors.push(checkLatestPaidThrough(paidThroughMonth, latestPaidThrough));
+  } else if (earliestPaidThrough && paidThroughMonth < earliestPaidThrough) {
     errors.push(
-      "paidThroughMonth cannot be in the future",
+      `paidThroughMonth cannot be before ${earliestPaidThrough} (fee history starts the month after)`,
     );
+  }
+
+  // Optional column. Empty = 0.
+  const credit = parseOpeningCredit(row.openingcredit);
+  if (credit.error) {
+    errors.push(credit.error);
+  } else {
+    const limitError = checkOpeningCreditLimit(credit.value, creditLimit);
+    if (limitError) errors.push(limitError);
   }
 
   return {
@@ -134,6 +151,7 @@ const validateRow = (row, line) => {
     membershipNo,
     phone,
     paidThroughMonth,
+    openingCredit: credit.value ?? 0,
     errors,
   };
 };
@@ -171,6 +189,11 @@ export const importMemberSeats = async ({
 
   const normalizedRows = [];
   const errors = [];
+  const earliestPaidThrough = await getEarliestPaidThroughMonth(session);
+  // Computed once, so every row of one import is checked against the same
+  // month and fee (two reads for the whole file, not per row).
+  const latestPaidThrough = getLatestAllowedPaidThroughMonth();
+  const creditLimit = await getOpeningCreditLimit(session);
 
   for (let index = 0; index < rows.length; index += 1) {
     const line = index + 2; // row 1 is the header
@@ -180,6 +203,9 @@ export const importMemberSeats = async ({
     const result = validateRow(
       normalizedInput,
       line,
+      earliestPaidThrough,
+      latestPaidThrough,
+      creditLimit,
     );
 
     if (result.errors.length > 0) {
@@ -192,6 +218,7 @@ export const importMemberSeats = async ({
       membershipNo: result.membershipNo,
       phone: result.phone,
       paidThroughMonth: result.paidThroughMonth,
+      openingCredit: result.openingCredit,
     });
   }
 
@@ -456,6 +483,7 @@ export const importMemberSeats = async ({
             registeredPhone: row.phone,
             paidThroughMonth:
               row.paidThroughMonth,
+            openingCredit: row.openingCredit,
             isClaimed: false,
             claimedByClerkId: null,
             claimedAt: null,
@@ -471,7 +499,7 @@ export const importMemberSeats = async ({
     }
 
     // Existing but still unclaimed:
-    // atomically sync phone and paidThroughMonth.
+    // atomically sync phone, paidThroughMonth and openingCredit.
     operations.push({
       updateOne: {
         filter: {
@@ -484,6 +512,7 @@ export const importMemberSeats = async ({
             registeredPhone: row.phone,
             paidThroughMonth:
               row.paidThroughMonth,
+            openingCredit: row.openingCredit,
           },
         },
       },

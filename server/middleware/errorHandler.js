@@ -1,4 +1,5 @@
 // server/middleware/errorHandler.js
+import * as Sentry from "@sentry/node";
 // Central error handler. Every thrown error / next(error) ends up here.
 // Keep it LAST in server.js, after all routes and the /api 404.
 //
@@ -57,6 +58,15 @@ export const errorHandler = (err, req, res, next) => {
         : "Server error";
   } else if (!isOurError) {
     console.warn(`[${req.method} ${req.originalUrl}] ${err.name}: ${err.message}`);
+    // A Mongoose ValidationError that reaches here usually means OUR code
+    // built bad data (the user sees only "Invalid data"). Example: the old
+    // MonthlyCharge year limit that broke 2015 registrations. Report it.
+    if (err.name === "ValidationError") {
+      Sentry.captureException(err, {
+        level: "warning",
+        tags: { route: `${req.method} ${req.baseUrl || req.path}` },
+      });
+    }
   }
 
   return res.status(status).json({ success: false, message });

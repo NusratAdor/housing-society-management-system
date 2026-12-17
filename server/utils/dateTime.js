@@ -2,13 +2,16 @@ const TIMEZONE = "Asia/Dhaka";
 const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000; // Asia/Dhaka is UTC+6, no DST
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// Built once and reused (it is called per row in reports and per member in jobs).
+const DHAKA_DATE_FMT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: TIMEZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 export const getDhakaDateParts = (date = new Date()) => {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: TIMEZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
+  const parts = DHAKA_DATE_FMT.formatToParts(date);
 
   const values = Object.fromEntries(
     parts
@@ -65,3 +68,12 @@ export const getDhakaDayBounds = ({ year, month, day }) => {
   const startMs = Date.UTC(year, month - 1, day) - DHAKA_OFFSET_MS;
   return { start: new Date(startMs), end: new Date(startMs + DAY_MS - 1) };
 };
+// Hour of the day (0-23) in Dhaka. Used for scheduling decisions such as
+// email quiet hours; never for money.
+export const getDhakaHour = (date = new Date()) =>
+  new Date(date.getTime() + DHAKA_OFFSET_MS).getUTCHours();
+
+// { month: 12, year: 2026 } → "2026-12". Same shape as MemberSeat.paidThroughMonth,
+// so two keys compare correctly as plain strings ("2026-09" < "2026-12").
+export const toMonthKey = ({ month, year }) =>
+  `${year}-${String(month).padStart(2, "0")}`;
