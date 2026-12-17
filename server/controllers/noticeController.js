@@ -49,7 +49,7 @@ const SUPABASE_BUCKET = "notice-attachments";
 // ─── Cloudinary helpers (images only now) ──────────────────────────────────
 
 const uploadImageToCloudinary = async (file) => {
-  const result = await uploadImage(file, "notices");
+  const result = await uploadImage(file, "housing-system/notices");
   return { url: result.secure_url, publicId: result.public_id };
 };
 
