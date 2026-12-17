@@ -1,4 +1,8 @@
-import { parsePhoneNumberFromString } from "libphonenumber-js";
+// "max" metadata: checks each country's real number ranges, not only the
+// length. With the default ("min") data, 06598003786 (right length, but not a
+// real Bangladeshi number) was accepted. Server only: the browser bundle keeps
+// the small data, the server is the authority and its message is shown.
+import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 
 /**
  * Normalize a phone number into canonical E.164 format.

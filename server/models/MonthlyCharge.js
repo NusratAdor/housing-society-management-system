@@ -41,7 +41,11 @@ const monthlyChargeSchema = new mongoose.Schema(
     year: {
       type:     Number,
       required: true,
-      min:      [2020, "Year must be 2020 or later"],
+      // Sanity bound only (typo guard). The real lower limit is the start of
+      // the fee history: a charge is never created before it (the office's
+      // history starts July 2015). Same bound as reports and fee-for-month.
+      min:      [2000, "Year must be 2000 or later"],
+      max:      [2100, "Year must be 2100 or earlier"],
     },
 
     // Locked at creation from FeeHistory — never changes after creation.
