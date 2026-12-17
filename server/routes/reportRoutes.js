@@ -2,7 +2,7 @@
 import express from "express";
 import rateLimit from "express-rate-limit";
 import { protect } from "../middleware/authMiddleware.js";
-import { isAdmin } from "../middleware/adminMiddleware.js";
+import { canManageContent } from "../middleware/staffMiddleware.js";
 import { requireActiveMember } from "../middleware/memberStatusMiddleware.js";
 import { validateObjectId } from "../middleware/validateObjectId.js";
 import {
@@ -12,6 +12,7 @@ import {
   downloadAdminPdf,
   downloadAdminCsv,
   serveAdminReport,
+  listMembersForReports,
 } from "../controllers/reportController.js";
 
 const router = express.Router();
@@ -31,11 +32,14 @@ router.get("/me/pdf", protect, requireActiveMember, downloadMemberPdf);
 router.get("/me/csv", protect, requireActiveMember, downloadMemberCsv);
 
 // ── Admin ────────────────────────────────────────────────────────────────────
-router.use("/admin", protect, isAdmin, adminReportLimiter);
+// Society reports: Admin or Content Manager.
+router.use("/admin", protect, canManageContent, adminReportLimiter);
 
 router.get("/admin/pdf", downloadAdminPdf);   // existing collection endpoints
 router.get("/admin/csv", downloadAdminCsv);
 
+// Member picker for the statement report: id, name, number, status only.
+router.get("/admin/members", listMembersForReports);
 router.get("/admin/directory", serveAdminReport("directory"));
 router.get("/admin/collection", serveAdminReport("collection"));
 router.get("/admin/outstanding", serveAdminReport("outstanding"));

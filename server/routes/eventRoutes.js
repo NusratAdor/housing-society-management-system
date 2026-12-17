@@ -1,7 +1,7 @@
 // routes/eventRoutes.js
 import express from "express";
 import { protect } from "../middleware/authMiddleware.js";
-import { isAdmin } from "../middleware/adminMiddleware.js";
+import { canManageContent } from "../middleware/staffMiddleware.js";
 // Event images are photos: the photo-only middleware (no PDFs).
 import upload from "../middleware/imageUploadMiddleware.js";
 import { validateObjectId } from "../middleware/validateObjectId.js";
@@ -22,7 +22,8 @@ router.get("/public", getPublicEvents);
 router.get("/public/:id", validateObjectId(), getPublicEventById);
 
 // Admin only
-router.use(protect, isAdmin);
+// Admin or Content Manager (content, no money).
+router.use(protect, canManageContent);
 router.get("/", getEvents);
 router.post("/", upload.single("image"), verifyUploadedFiles, createEvent);
 router.put("/:id", validateObjectId(), upload.single("image"), verifyUploadedFiles, updateEvent);

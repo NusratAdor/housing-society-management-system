@@ -18,7 +18,7 @@ import { ChevronRight } from "lucide-react";
 import usePageTitle from "../hooks/usePageTitle";
 
 // A legal page shows the date its TEXT last changed, never today's date.
-const LAST_UPDATED = "17 December 2026";
+const LAST_UPDATED = "18 December 2026";
 
 const Section = ({ title, children }) => (
   <div className="mb-8 last:mb-0">
@@ -189,9 +189,13 @@ const PrivacyPolicy = () => {
                   and payments as part of Society administration.
                 </li>
                 <li>
-                  <strong>Content Managers</strong> (Society staff handling notices,
-                  gallery, and announcements) cannot access member dues, payment
-                  records, or financial data.
+                  <strong>Content Managers</strong> are Society staff who manage the
+                  website's content (notices, events, gallery, committee, and
+                  announcements), maintain the membership records used for
+                  registration, and prepare Society reports. To do this they can
+                  view membership details and dues and payment reports. They
+                  cannot confirm or change payments, change fees, or edit member
+                  profiles.
                 </li>
                 <li>
                   <strong>Other members</strong> cannot view your personal details,

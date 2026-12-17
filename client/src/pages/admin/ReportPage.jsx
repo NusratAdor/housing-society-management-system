@@ -375,7 +375,7 @@ const MemberPicker = ({ value, onSelect }) => {
     (async () => {
       try {
         const token = await getToken();
-        const { data } = await axios.get("/api/admin/members", {
+        const { data } = await axios.get("/api/reports/admin/members", {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (alive && data.success) {
