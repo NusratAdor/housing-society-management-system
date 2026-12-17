@@ -36,13 +36,16 @@ const RESOURCE_LINKS = [
   { labelKey: "contact", path: "/contact" },
 ];
 
-// TODO: replace these with the society's real pages (remove any it doesn't have).
+// The Society's real social pages. Put the full page URL in `url`, e.g.
+//   url: "https://www.facebook.com/<society-page>"
+// A network with an empty url is not shown, and the whole icon row is
+// hidden while none is set (never link to a network's home page).
 const SOCIAL_LINKS = [
-  { icon: FaInstagram, url: "https://instagram.com", label: "Instagram" },
-  { icon: FaFacebookF, url: "https://facebook.com", label: "Facebook" },
-  { icon: FaXTwitter, url: "https://x.com", label: "X" },
-  { icon: FaLinkedinIn, url: "https://linkedin.com", label: "LinkedIn" },
-];
+  { icon: FaFacebookF, url: "", label: "Facebook" },
+  { icon: FaInstagram, url: "", label: "Instagram" },
+  { icon: FaXTwitter, url: "", label: "X" },
+  { icon: FaLinkedinIn, url: "", label: "LinkedIn" },
+].filter((link) => link.url);
 
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950";
@@ -113,7 +116,8 @@ const Footer = () => {
             <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
           </Link>
 
-          {/* Social links */}
+          {/* Social links (only those with a real URL) */}
+          {SOCIAL_LINKS.length > 0 && (
           <div className="mt-7 flex items-center gap-2.5">
             {SOCIAL_LINKS.map(({ icon: Icon, url, label }) => {
               const ariaLabel = t("footer.followOn", { network: label });
@@ -135,6 +139,7 @@ const Footer = () => {
               );
             })}
           </div>
+          )}
         </div>
 
         <div className="lg:col-span-2">

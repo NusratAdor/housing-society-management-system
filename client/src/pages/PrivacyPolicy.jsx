@@ -6,14 +6,19 @@
 //
 // Content reflects the ACTUAL system: real data fields collected at
 // registration, real third-party services in use (Clerk, MongoDB
-// Atlas, Cloudinary, Supabase, SSLCommerz, Resend), and the real
-// two-step payment confirmation flow — not generic template text.
+// Atlas, Cloudinary, Supabase, Resend, Sentry, SSLCommerz), the real
+// admin-confirmed payment flow and the real removal rule (records are
+// kept, the membership number is retired). Update LAST_UPDATED whenever
+// the text changes.
 
 import React from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ChevronRight } from "lucide-react";
 import usePageTitle from "../hooks/usePageTitle";
+
+// A legal page shows the date its TEXT last changed, never today's date.
+const LAST_UPDATED = "17 December 2026";
 
 const Section = ({ title, children }) => (
   <div className="mb-8 last:mb-0">
@@ -73,13 +78,13 @@ const PrivacyPolicy = () => {
 
           <div className="p-6 md:p-10">
             <p className="text-xs text-gray-400 mb-8">
-              Last updated: {new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}
+              Last updated: {LAST_UPDATED}
             </p>
 
             <Section title="1. Introduction">
               <p>
-                This Privacy Policy explains how the Government Officers' Multipurpose
-                Cooperative Society ("the Society," "we," "us") collects, uses, and
+                This Privacy Policy explains how the Government Officers' Housing
+                Scheme ("GOHS," "the Society," "we," "us") collects, uses, and
                 protects the personal information of members who use this platform
                 ("the System") for membership registration, dues management, and
                 community communication.
@@ -87,17 +92,32 @@ const PrivacyPolicy = () => {
             </Section>
 
             <Section title="2. Information We Collect">
-              <p>When you register as a member, we collect:</p>
+              <p>When you register and use the System, we collect:</p>
               <ul className="list-disc pl-5 space-y-1">
-                <li>Full name, email address, and phone number</li>
-                <li>Residential address and plot number(s)</li>
-                <li>Membership number and designation (where applicable)</li>
-                <li>Payment and dues history within the System</li>
+                <li>Your name, email address, phone number, and designation</li>
+                <li>Your permanent and present addresses</li>
+                <li>Your membership number and plot details</li>
+                <li>
+                  Your nominee's name and phone number (and email address, if you
+                  provide it). Please let your nominee know that you have shared
+                  these details with the Society.
+                </li>
+                <li>Your dues, payments, receipts, and credit balance</li>
+                <li>
+                  Payment proofs you upload, such as bank deposit slips or mobile
+                  transfer screenshots
+                </li>
+                <li>
+                  Messages you send us through the Contact page, the question
+                  feature, or service requests
+                </li>
               </ul>
               <p>
-                Account authentication (sign-up and login) is handled by our
-                authentication provider, Clerk, which may collect standard sign-in
-                details such as your email address and session information.
+                Sign-up and login are handled by our authentication provider,
+                Clerk, which processes your email address, password or Google
+                sign-in, profile photo, and session information. Your dues balance
+                from before you joined the System is taken from the Society
+                office's records.
               </p>
             </Section>
 
@@ -106,31 +126,56 @@ const PrivacyPolicy = () => {
                 <li>To verify your membership and create your account</li>
                 <li>To calculate, track, and display your monthly dues and payment history</li>
                 <li>To send you notices, payment confirmations, receipts, and due reminders</li>
-                <li>To respond to questions you submit to the Society office</li>
+                <li>To respond to questions and requests you send to the Society office</li>
                 <li>To maintain accurate Society records for administrative and financial purposes</li>
+                <li>To keep the System secure and to find and fix technical errors</li>
               </ul>
+              <p>We do not sell your information or use it for advertising.</p>
             </Section>
 
-            <Section title="4. Payment Processing">
+            <Section title="4. Payments">
               <p>
-                Online payments are processed through SSLCommerz, a licensed payment
-                gateway. We do not collect or store your card, mobile banking, or
-                bank account details directly — these are handled entirely by
-                SSLCommerz's secure payment systems.
+                You can pay your dues at the Society office, or by bank or mobile
+                transfer and then uploading proof of the payment in the System. An
+                authorized Society Admin checks every payment before it is applied
+                to your account; nothing changes your dues without this review.
               </p>
               <p>
-                For added protection, payments are reviewed and confirmed by an
-                authorized Society Admin before they are applied to your account —
-                no payment affects your dues automatically without this review.
+                When online payment is available, it is processed by SSLCommerz, a
+                licensed payment gateway. Your card, mobile banking, and bank
+                account details are entered on SSLCommerz's secure pages; the
+                Society never receives or stores them.
               </p>
             </Section>
 
-            <Section title="5. Where Your Data Is Stored">
+            <Section title="5. Where Your Data Is Stored and Who Processes It">
               <p>
-                Your account and membership data is stored in a secured MongoDB
-                Atlas database. Photos and documents (such as notices or committee
-                photos) are stored via Cloudinary and Supabase Storage. All data
-                transmission between your device and our servers is encrypted.
+                We use the following service providers to run the System. Each
+                one receives only the information it needs for its task:
+              </p>
+              <ul className="list-disc pl-5 space-y-1">
+                <li><strong>Clerk</strong>: sign-up, login, and your profile photo</li>
+                <li><strong>MongoDB Atlas</strong>: the database holding your membership and payment records</li>
+                <li>
+                  <strong>Supabase Storage</strong>: documents and payment proofs.
+                  Payment proofs are stored privately and shown only to you and the
+                  Society's Admins.
+                </li>
+                <li>
+                  <strong>Cloudinary</strong>: public photos, such as the gallery,
+                  events, notices, and committee pages
+                </li>
+                <li><strong>Resend</strong>: sending emails such as receipts and reminders</li>
+                <li>
+                  <strong>Sentry</strong>: technical error reports, from which email
+                  addresses and phone numbers are removed
+                </li>
+                <li><strong>SSLCommerz</strong>: online payments, when available</li>
+              </ul>
+              <p>
+                Some of these providers may store data on servers outside
+                Bangladesh. All data sent between your device and our servers is
+                encrypted.
               </p>
             </Section>
 
@@ -161,36 +206,61 @@ const PrivacyPolicy = () => {
 
             <Section title="7. Data Retention">
               <p>
-                We retain your membership and payment records for as long as your
-                membership is active, and as needed to maintain accurate Society
-                financial records. If your membership is removed by an Admin, your
-                associated records are deleted from the System, and your membership
-                number is released for future use.
+                Membership and payment records are part of the Society's financial
+                records. We keep them for as long as your membership is active and
+                afterwards, for as long as the Society needs them for its accounts
+                and audits.
               </p>
-            </Section>
-
-            <Section title="8. Your Rights">
               <p>
-                You may contact the Society office at any time to request a
-                correction of inaccurate information in your profile, or to ask
-                questions about how your data is used. Certain fields (such as your
-                membership number) are permanently fixed once registered, to protect
-                the integrity of Society financial records.
+                If your membership is removed, your account is closed and you can
+                no longer sign in, but your payment history and audit records are
+                kept. Your membership number is retired and is not given to anyone
+                else.
               </p>
             </Section>
 
-            <Section title="9. Changes to This Policy">
+            <Section title="8. Your Rights and Choices">
+              <ul className="list-disc pl-5 space-y-1">
+                <li>
+                  You can update your name, designation, addresses, plot details,
+                  and nominee details yourself from your profile.
+                </li>
+                <li>You can change your profile photo from your account settings.</li>
+                <li>
+                  You can view and download your payment history and receipts from
+                  your dashboard at any time.
+                </li>
+                <li>
+                  To correct your phone number or other fixed details, or to ask
+                  how your data is used, contact the Society office. Your
+                  membership number cannot be changed, to protect the integrity of
+                  Society financial records.
+                </li>
+              </ul>
+            </Section>
+
+            <Section title="9. Cookies and Local Storage">
+              <p>
+                The System uses only what it needs to work: sign-in cookies from
+                Clerk that keep you logged in, and your language choice (English or
+                Bangla) saved on your device. We do not use advertising or tracking
+                cookies.
+              </p>
+            </Section>
+
+            <Section title="10. Changes to This Policy">
               <p>
                 We may update this Privacy Policy from time to time. Material
-                changes will be communicated via a notice on this platform.
+                changes will be communicated via a notice on this platform, and the
+                date at the top of this page will change.
               </p>
             </Section>
 
-            <Section title="10. Contact Us">
+            <Section title="11. Contact Us">
               <p>
                 For questions about this Privacy Policy or your personal data,
                 please contact the Society office through the Contact page or the
-                in-app question feature on your member dashboard.
+                question feature on your member dashboard.
               </p>
             </Section>
           </div>
